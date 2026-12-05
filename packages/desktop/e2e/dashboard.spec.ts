@@ -63,6 +63,26 @@ async function resize(app: ElectronApplication, width: number, height: number): 
   await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
 }
 
+async function expectSixColumnsFullyVisible(page: Page): Promise<void> {
+  const viewportWidth = await page.evaluate(() => window.innerWidth);
+  const headers = page.locator('[data-testid^="column-"] .column-header');
+  await expect(headers).toHaveCount(6);
+  for (let index = 0; index < 6; index += 1) {
+    const box = await headers.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    if (box === null) {
+      throw new Error(`第 ${index + 1} 列列头不可见`);
+    }
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(viewportWidth);
+  }
+  const board = await page.getByTestId('board').evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(board.scrollWidth).toBeLessThanOrEqual(board.clientWidth);
+}
+
 test('空账号与加载骨架可用，离线徽标与夹具标识可见', async () => {
   const { app, page } = await launch(fixtures.empty, { MEDESK_E2E_DELAY_MS: '2500' });
   try {
@@ -106,6 +126,7 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expect(page.getByTestId('agent-placeholder').locator('textarea')).toBeDisabled();
 
     await resize(app, 1440, 900);
+    await expectSixColumnsFullyVisible(page);
     await page.screenshot({
       path: join(EVIDENCE, 'desktop-populated-1440x900.png'),
       fullPage: false,
@@ -128,6 +149,7 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await page.getByTestId('invalid-card').click();
     await expect(page.getByTestId('detail-error-panel')).toBeVisible();
     await expect(page.getByTestId('detail-error-panel')).toContainText('MD_SCHEMA_INVALID');
+    await expectSixColumnsFullyVisible(page);
     await page.screenshot({
       path: join(EVIDENCE, 'desktop-error-1440x900.png'),
       fullPage: false,

@@ -3,14 +3,16 @@
 - 命令：`pnpm e2e:desktop`
 - Electron：45.6.1；Playwright：1.65.2
 - 夹具：sandbox/e2e-desktop（验收夹具，非真实业务数据）
-- 结果：4 passed (9.9s)
+- 结果：4 passed (10.7s)
 
   1. ok 空账号与加载骨架可用，离线徽标与夹具标识可见 (6.6s)
-  2. ok 两个账号切换、6 列看板、详情、非法卡与截图 (1.2s)
-  3. ok 空制片单状态与六列骨架 (616ms)
-  4. ok 安全边界、非法 IPC 入参与键盘可达 (798ms)
+  2. ok 两个账号切换、6 列看板、详情、非法卡与截图 (1.3s)
+  3. ok 空制片单状态与六列骨架 (792ms)
+  4. ok 安全边界、非法 IPC 入参与键盘可达 (982ms)
 
-- 断言摘要：DOM 6 列中文标签；账号切换；step 1-6；非法卡片和错误面板；`window.require/process/module/fs` 为 undefined；
+- 断言摘要：DOM 6 列中文标签；1440×900 下 6 个列头的 boundingBox 均满足
+  `x >= 0 && x + width <= viewportWidth`，且看板容器 `scrollWidth <= clientWidth`（无横向滚动）；
+  账号切换；step 1-6；非法卡片和错误面板；`window.require/process/module/fs` 为 undefined；
   非法 IPC 入参返回 `ok:false`；CSP 含 `default-src 'self'`、`script-src 'self'` 且不含 `unsafe-inline`；
   API Key 未进入渲染；ArrowRight / Enter / 1-6 / Ctrl+R 可用。
 - 截图：desktop-empty-1280x800.png、desktop-populated-1440x900.png、desktop-error-1440x900.png

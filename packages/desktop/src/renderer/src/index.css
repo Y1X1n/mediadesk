@@ -173,7 +173,7 @@ kbd {
 
 .three-columns {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 360px;
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
   min-height: 0;
   overflow: hidden;
 }
@@ -293,8 +293,8 @@ kbd {
 
 .board {
   display: grid;
-  grid-template-columns: repeat(6, minmax(200px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(6, minmax(130px, 1fr));
+  gap: 8px;
   min-width: 0;
   min-height: 0;
   overflow-x: auto;
@@ -303,7 +303,7 @@ kbd {
 
 .board-column {
   --tone: #8a8178;
-  min-width: 200px;
+  min-width: 130px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -720,7 +720,7 @@ kbd {
 
 .loading-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 360px;
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
   min-height: 0;
 }
 
