@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "radar": {
+    "enabled": true,
+    "low_fan_threshold": 10000,
+    "sources": [
+      {
+        "id": "youtube_search",
+        "enabled": true,
+        "source_kind": "youtube",
+        "license": "public_domain",
+        "rate_limit": { "per_minute": 6, "daily": 60 },
+        "requires_user_key": false
+      },
+      {
+        "id": "github_search",
+        "enabled": true,
+        "source_kind": "github",
+        "license": "public_domain",
+        "rate_limit": { "per_minute": 10, "daily": 100 },
+        "requires_user_key": false
+      },
+      {
+        "id": "ai_rss",
+        "enabled": true,
+        "source_kind": "rss",
+        "license": "public_domain",
+        "rate_limit": { "per_minute": 6, "daily": 60 },
+        "requires_user_key": false
+      },
+      {
+        "id": "user_import",
+        "enabled": true,
+        "source_kind": "user_import",
+        "license": "user_authorized",
+        "rate_limit": { "per_minute": 60, "daily": 1000 },
+        "requires_user_key": false
+      },
+      {
+        "id": "commercial_api_example",
+        "enabled": false,
+        "source_kind": "commercial_api",
+        "license": "licensed_api",
+        "rate_limit": { "per_minute": 2, "daily": 20 },
+        "requires_user_key": true
+      }
+    ]
+  }
+}

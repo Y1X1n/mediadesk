@@ -26,6 +26,14 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_SCRIPT_DEAI_FAILED', '去 AI 失败').exitCode).toBe(1);
     expect(new MdeskError('MD_SCRIPT_ACCOUNT_AMBIGUOUS', '账号歧义').exitCode).toBe(1);
     expect(new MdeskError('MD_SCRIPT_DEDUP_FAILED', '查重失败').exitCode).toBe(1);
+    expect(new MdeskError('MD_RADAR_SOURCE_DENIED', '源拒绝').exitCode).toBe(1);
+    expect(new MdeskError('MD_RADAR_DISABLED', '关闭').exitCode).toBe(1);
+    expect(new MdeskError('MD_RADAR_RATE_LIMITED', '限速').exitCode).toBe(4);
+    expect(new MdeskError('MD_RADAR_FETCH_FAILED', '失败').exitCode).toBe(6);
+    expect(new MdeskError('MD_RADAR_SOURCE_UNAVAILABLE', '不可用').exitCode).toBe(4);
+    expect(new MdeskError('MD_RADAR_STORE_INVALID', '存储').exitCode).toBe(1);
+    expect(new MdeskError('MD_RADAR_NOT_FOUND', '不存在').exitCode).toBe(1);
+    expect(new MdeskError('MD_RADAR_CONFIG', '配置').exitCode).toBe(3);
   });
 
   it('保留结构化 details 与 remediation', () => {

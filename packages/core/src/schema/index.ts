@@ -79,6 +79,18 @@ export {
 export { corpusMetaSchema, parseCorpusMeta, type CorpusMeta } from './corpus.js';
 export { asrSchema, asrSegmentSchema, parseAsr, type Asr, type AsrSegment } from './asr.js';
 export {
+  RADAR_FORMS,
+  RADAR_ITEM_ID_PATTERN,
+  RADAR_SOURCE_KINDS,
+  RADAR_STATUSES,
+  parseRadarItem,
+  radarItemSchema,
+  type RadarForm,
+  type RadarItem,
+  type RadarSourceKind,
+  type RadarStatus,
+} from './radar.js';
+export {
   MATERIAL_ID_PATTERN,
   assertMaterialUsable,
   materialItemSchema,

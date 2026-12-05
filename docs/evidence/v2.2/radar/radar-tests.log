@@ -1,0 +1,13 @@
+# Issue #40 雷达数据层测试证据
+
+- 日期：2026-12-06
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1；全部源为本地 fixture/CSV，无真实网络
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 244 / materials 35 / desktop 8 / radar 9 / pi-extension 6 / cli 53 passed；合计 355 passed
+- 命令：`pnpm --filter @mediadesk/radar test`（exit 0，2 files / 9 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，38 files / 355 tests passed）
+- coverage：全仓 lines 84.37%、branches 78.17%；`packages/radar/src` lines 89.03%、branches 81.29%
+- 比值：YouTube 100/1000=0.1、GitHub 24/120=0.2、用户导入 12/300=0.04、RSS 粉丝缺失=null；低粉阈值可配。
+- 查询：关键词、源、source_kind、form、日期、低粉、likes/followers/ratio/published/imported 排序、分页 hasMore、今日新增按 imported_at。
+- 去重：canonical URL + content_hash；重复采集 duplicates 增加、库不增长；TTL 过期过滤/重算。
+- 合规：未登记源拒绝；关闭开关零 adapter 请求；商业 API 仅骨架默认关闭且返回不可用原因；审计字段完整且脱敏；无 3052 数据。
