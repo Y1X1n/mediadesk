@@ -9,7 +9,17 @@
   - core 248 / materials 35 / desktop 8 / credits 17 / pi-extension 6 / cli 53 passed；合计 367 passed
 - 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 17 tests passed）
 - 命令：`pnpm test:coverage`（exit 0，39 files / 367 tests passed）
-- coverage：全仓 lines 84.42%、branches 78.11%；`packages/credits/src` lines 89.79%、branches 80.46%；`packages/core/src/fs/lock.ts` lines 88.09%、branches 72.09%（全仓阈值未降）
+- coverage：全仓 lines 84.03%、branches 77.78%；`packages/credits/src` lines 89.79%、branches 80.46%；`packages/core/src/fs/lock.ts` lines 77.09%、branches 63.88%（全仓阈值 80/75 未降）
+
+## 复评 Windows EPERM 锁并发修复（本轮）
+
+- 复现：Windows 高并发下 `open(path,'wx')` 偶发 `EPERM/EBUSY/EACCES`，旧实现映射 `MD_IO_ATOMIC`；实测 8 进程 / 5 轮出现 overlap 与计数丢失。
+- 修复：
+  - `EPERM/EBUSY/EACCES` 统一视为瞬时占用，5ms 起步指数退避（上限 50ms，默认 5s 窗口），最终 `MD_LOCK_BUSY`，不再 `MD_IO_ATOMIC`；`.recover` guard 同样退避。
+  - 只对 `open('wx')` 判定瞬时错误；写锁内容失败会关闭并清理刚创建文件，避免孤儿锁。
+  - release/陈旧回收 `unlink` 对瞬时错误重试；同主机 `process.kill` 返回 ESRCH 时再以锁文件 mtime 是否超过 stale 窗口复核，避免 Windows 短命/高频 PID 误判删除活锁。
+- 回归：`lock.test.ts`「8 个进程 × 5 轮固定时钟串行临界区」内置 active 互斥探针，40 次事务计数不丢；本地连续 20 次多进程子用例 + 10 次完整 lock.test 全绿；`ai-engine.test.ts`（5 路预算并发）连续 10 次全绿；`pnpm test:coverage` 连续 3 次全绿。
+- 共享锁回归：账号/制片单锁、nonce/旧 handle、guard 占用/超时、损坏锁、预算锁超时均通过。
 
 ## 本轮 PR #56 修复证据
 

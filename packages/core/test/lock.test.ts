@@ -92,6 +92,8 @@ describe('文件锁', () => {
         created_at: new Date().toISOString(),
         command: 'dead',
       });
+      const aged = new Date(Date.now() - 60 * 60 * 1000);
+      await utimes(path, aged, aged);
       const handle = await acquireAccountLock({ root, accountId: 'acc_a', command: 'test' });
       expect(handle.recovered).toBe(true);
       await handle.release();
@@ -167,6 +169,8 @@ describe('文件锁', () => {
       await corruptStale.release();
 
       await writeLock(path, { pid: 999999, hostname: hostname(), created_at: new Date(0).toISOString(), command: 'x' });
+      const agedAgain = new Date(Date.now() - 60 * 60 * 1000);
+      await utimes(path, agedAgain, agedAgain);
       const handle = await acquireAccountLock({ root, accountId: 'acc_a', command: 'test' });
       expect(handle.recovered).toBe(true);
       await handle.release();
@@ -210,6 +214,8 @@ describe('锁身份与陈旧回收回归', () => {
         created_at: FIXED_NOW().toISOString(),
         command: 'dead',
       });
+      const agedFirst = new Date(Date.now() - 60 * 60 * 1000);
+      await utimes(path, agedFirst, agedFirst);
       const first = await acquireAccountLock({
         root,
         accountId: 'acc_a',
@@ -254,6 +260,8 @@ describe('锁身份与陈旧回收回归', () => {
         created_at: FIXED_NOW().toISOString(),
         command: 'dead',
       });
+      const agedGuard = new Date(Date.now() - 60 * 60 * 1000);
+      await utimes(path, agedGuard, agedGuard);
       await writeFile(guardPath, 'busy', 'utf8');
       await expect(
         acquireAccountLock({
@@ -261,6 +269,7 @@ describe('锁身份与陈旧回收回归', () => {
           accountId: 'acc_a',
           command: 'waiter',
           staleAfterMs: 1_000,
+          retryTimeoutMs: 100,
           now: FIXED_NOW,
         }),
       ).rejects.toMatchObject({ code: 'MD_LOCK_BUSY' });
@@ -274,6 +283,7 @@ describe('锁身份与陈旧回收回归', () => {
         accountId: 'acc_a',
         command: 'recoverer',
         staleAfterMs: 1_000,
+        retryTimeoutMs: 500,
         now: FIXED_NOW,
       });
       expect(handle.recovered).toBe(true);
@@ -282,44 +292,69 @@ describe('锁身份与陈旧回收回归', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  });
+  }, 15_000);
 
-  it('8 个进程在固定时钟下串行临界区，计数不丢', async () => {
+  it('8 个进程 × 5 轮固定时钟串行临界区，计数不丢', async () => {
     const root = await makeWorkspace();
     const lockUrl = new URL('../dist/fs/lock.js', import.meta.url).href;
     const script = `
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { acquireAccountLock } from ${JSON.stringify(lockUrl)};
 const root = process.env.MDESK_LOCK_ROOT;
 const counter = root + '/mp-counter.txt';
-const deadline = Date.now() + 15_000;
-for (;;) {
-  try {
-    const handle = await acquireAccountLock({
-      root,
-      accountId: 'acc_a',
-      command: 'mp',
-      now: () => new Date('2026-01-02T00:00:00.000Z'),
-    });
-    let current = 0;
+const active = root + '/mp-active.txt';
+const deadline = Date.now() + 50_000;
+for (let round = 0; round < 5; round += 1) {
+  for (;;) {
     try {
-      current = Number(await readFile(counter, 'utf8'));
+      const handle = await acquireAccountLock({
+        root,
+        accountId: 'acc_a',
+        command: 'mp',
+        now: () => new Date('2026-01-02T00:00:00.000Z'),
+      });
+      for (;;) {
+        try {
+          await writeFile(active, String(process.pid), { encoding: 'utf8', flag: 'wx' });
+          break;
+        } catch (error) {
+          if (error.code === 'EEXIST') {
+            console.error('OVERLAP');
+            process.exit(4);
+          }
+          if (
+            error.code === 'EPERM' ||
+            error.code === 'EBUSY' ||
+            error.code === 'EACCES'
+          ) {
+            await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
+            continue;
+          }
+          throw error;
+        }
+      }
+      let current = 0;
+      try {
+        current = Number(await readFile(counter, 'utf8'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
+      await writeFile(counter, String(current + 1), 'utf8');
+      await unlink(active);
+      await handle.release();
+      break;
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (error.code !== 'MD_LOCK_BUSY') {
+        console.error(error);
+        process.exit(2);
+      }
+      if (Date.now() > deadline) process.exit(3);
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 2));
     }
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
-    await writeFile(counter, String(current + 1), 'utf8');
-    await handle.release();
-    process.exit(0);
-  } catch (error) {
-    if (error.code !== 'MD_LOCK_BUSY') {
-      console.error(error);
-      process.exit(2);
-    }
-    if (Date.now() > deadline) process.exit(3);
-    await new Promise((resolveDelay) => setTimeout(resolveDelay, 2));
   }
 }
+process.exit(0);
 `;
     const workers = Array.from(
       { length: 8 },
@@ -342,9 +377,9 @@ for (;;) {
       expect(results.map((result) => result.code), results.map((result) => result.stderr).join('\n')).toEqual(
         Array.from({ length: 8 }, () => 0),
       );
-      expect(Number(await readFile(join(root, 'mp-counter.txt'), 'utf8'))).toBe(8);
+      expect(Number(await readFile(join(root, 'mp-counter.txt'), 'utf8'))).toBe(40);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 30_000);
+  }, 60_000);
 });
