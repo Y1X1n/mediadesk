@@ -250,7 +250,7 @@ export class MaterialsStore {
         MATERIAL_STORE_INVALID,
         'material_id 冲突',
         { materialId },
-        6,
+        1,
         '重新计算 content_hash 或清理冲突文件',
       );
     }
