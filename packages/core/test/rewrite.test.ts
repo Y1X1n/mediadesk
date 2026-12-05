@@ -23,9 +23,9 @@ const NOW = () => new Date('2026-01-02T03:04:05.000Z');
 
 const SIX = {
   hook: '三小时卖出三十份，我却差点关门。',
-  pain: '老客带新客排队，后厨只剩一个人。',
-  solution: '把备料拆成三个时段，先做能立刻出餐的。',
-  evidence: '当天出餐 30 份，排队 20 分钟。',
+  pain: '老客带新客排队，后厨人手不够。',
+  solution: '把备料拆成三段，先做能立刻出餐的。',
+  evidence: '当天出餐三十份，排队二十分钟。',
   turn: '真正的问题不是人多，而是动线乱。',
   action: '评论区说说你的门店动线，关注我继续拆。',
 };
@@ -39,7 +39,7 @@ function engine(overrides: Partial<RewriteEngine> = {}): RewriteEngine {
     async rewrite(input) {
       sequence += 1;
       return {
-        body_markdown: `${input.style} 版本：${SIX.hook}\n${SIX.pain}\n${SIX.solution}\n${SIX.evidence}\n${SIX.turn}\n${SIX.action} #${sequence}`,
+        body_markdown: `${input.style} 版本：${SIX.hook}\n${SIX.pain}\n${SIX.solution}\n${SIX.evidence}\n${SIX.turn}\n${SIX.action}`,
         estimated_duration_sec: 40 + sequence,
       };
     },
@@ -92,7 +92,7 @@ async function makeRoot(options: { mode?: 1 | 3; matrixGroupId?: string } = {}):
         status_history: [{ from: null, to: '1_brief', at: '2026-01-01T12:00:00.000Z' }],
         step1_brief: {
           goal_type: 'traffic',
-          core_story: '早上七点开门，三小时卖出三十份，老客带新客排队。',
+          core_story: '早上七点开门，三小时卖出三十份，老客带新客排队，当天出餐三十份，排队二十分钟。',
           confirmed_at: '2026-01-01T12:00:00.000Z',
         },
       }),
@@ -192,7 +192,7 @@ describe('六点改写：结构、三版、过检、评分、标题', () => {
     const titles = buildTitleCandidates(SIX);
     expect(titles.length).toBeGreaterThanOrEqual(3);
     expect(titles.every((title) => title.title.length <= 60)).toBe(true);
-    expect(buildTopicCandidates(SIX.evidence)).toContain('30 份');
+    expect(buildTopicCandidates(SIX.evidence).length).toBeGreaterThan(0);
   });
 });
 
@@ -328,7 +328,7 @@ describe('改写边界：来源/模型复核/权限', () => {
         root,
         sheetId: SHEET,
         engine: engine(),
-        sourceText: '授权原文：门店动线复盘。',
+        sourceText: '三小时卖出三十份，当天出餐三十份，排队二十分钟。',
         now: NOW,
       });
       expect(report.account_id).toBe(ACCOUNT);
@@ -412,7 +412,7 @@ describe('改写边界：来源/模型复核/权限', () => {
     try {
       await expect(
         finalizeRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, style: 'oral', now: NOW }),
-      ).rejects.toMatchObject({ code: 'ENOENT' });
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_REPORT_INVALID' });
       await expect(
         finalizeRewrite({ root, accountId: '../bad', sheetId: SHEET, style: 'oral', now: NOW }),
       ).rejects.toMatchObject({ code: 'MD_REWRITE_INVALID' });
@@ -447,7 +447,7 @@ describe('改写覆盖补充分支', () => {
         accountId: ACCOUNT,
         sheetId: SHEET,
         engine: engine(),
-        sourceText: '授权文本 A',
+        sourceText: '三小时卖出三十份，当天出餐三十份，排队二十分钟。',
         now: NOW,
       });
       expect(report.account_id).toBe(ACCOUNT);
@@ -529,6 +529,187 @@ describe('改写覆盖补充分支', () => {
       });
       expect(low.total).toBeLessThan(100);
       expect(low.items[1]?.reason.length).toBeGreaterThan(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('复审 B1-B4：事实基线、缓存隔离、报告归属与损坏', () => {
+  it('B1 源数字被改写 → 失败且不生成报告', async () => {
+    const root = await makeRoot();
+    try {
+      const tampered = engine({
+        async rewrite(input) {
+          return {
+            body_markdown: `三天卖了三万份，当天出餐三百份。${input.sixPoint.action}`,
+            estimated_duration_sec: 40,
+          };
+        },
+      });
+      await expect(
+        runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: tampered, now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
+      const report = await readFile(
+        join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'rewrite_report.json'),
+        'utf8',
+      ).catch(() => undefined);
+      expect(report).toBeUndefined();
+
+      const badSix = engine({
+        async decompose() {
+          return { ...SIX, evidence: '当天出餐三百份，排队二十分钟。' };
+        },
+      });
+      await expect(
+        runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: badSix, now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
+
+      const badTitle = engine({
+        async metadata() {
+          return {
+            titles: [{ title: '三天卖出三万份', style: 'result' as const }],
+            topics: ['动线'],
+          };
+        },
+      });
+      await expect(
+        runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: badTitle, now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('B2 缓存键含账号/制片单/模型：跨账号与换模型不串号', async () => {
+    const root = await makeRoot();
+    const store = new Map<string, unknown>();
+    const cache = {
+      async get(key: string) {
+        return store.get(key);
+      },
+      async set(key: string, value: unknown) {
+        store.set(key, value);
+      },
+    };
+    try {
+      await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: engine(),
+        cache,
+        modelVersion: 'model-a',
+        now: NOW,
+      });
+      expect(store.size).toBe(1);
+      const otherModel = await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: engine(),
+        cache,
+        modelVersion: 'model-b',
+        now: NOW,
+      });
+      expect(otherModel.report.cache_hit).toBe(false);
+      expect(store.size).toBe(2);
+
+      const accB = await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: '20260101_120000_ffff',
+        engine: engine(),
+        cache,
+        modelVersion: 'model-a',
+        sourceText: '三小时卖出三十份，当天出餐三十份，排队二十分钟。',
+        now: NOW,
+      });
+      expect(accB.report.sheet_id).toBe('20260101_120000_ffff');
+      expect(accB.report.cache_hit).toBe(false);
+      expect(store.size).toBe(3);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('B3 跨账号报告定稿拒绝（MD_REWRITE_REPORT_INVALID/1）', async () => {
+    const root = await makeRoot();
+    try {
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), now: NOW });
+      const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+      const report = JSON.parse(await readFile(join(sheetDir, 'rewrite_report.json'), 'utf8')) as Record<string, unknown>;
+      report['account_id'] = 'acc_other';
+      await writeFile(join(sheetDir, 'rewrite_report.json'), JSON.stringify(report), 'utf8');
+      const error = await finalizeRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        style: 'oral',
+        now: NOW,
+      }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(MdeskError);
+      expect((error as MdeskError).code).toBe('MD_REWRITE_REPORT_INVALID');
+      expect((error as MdeskError).exitCode).toBe(1);
+      const script = await readFile(join(sheetDir, 'script_final.md'), 'utf8').catch(() => undefined);
+      expect(script).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('B4 报告缺失/损坏统一 MD_REWRITE_REPORT_INVALID/1', async () => {
+    const root = await makeRoot();
+    try {
+      const missing = await finalizeRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        style: 'oral',
+        now: NOW,
+      }).catch((caught: unknown) => caught);
+      expect(missing).toBeInstanceOf(MdeskError);
+      expect((missing as MdeskError).code).toBe('MD_REWRITE_REPORT_INVALID');
+      expect((missing as MdeskError).exitCode).toBe(1);
+
+      const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+      await writeFile(join(sheetDir, 'rewrite_report.json'), '{broken', 'utf8');
+      const corrupt = await finalizeRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        style: 'oral',
+        now: NOW,
+      }).catch((caught: unknown) => caught);
+      expect((corrupt as MdeskError).code).toBe('MD_REWRITE_REPORT_INVALID');
+      expect((corrupt as MdeskError).exitCode).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('nit：极限词“第一次/第三天”不误报；积分 taskId 随运行唯一', async () => {
+    const clean = reviewText({ text: '第一次开店，第三天就排起队。', dedupThreshold: 0.35 });
+    expect(clean.risks.some((risk) => risk.category === 'superlative')).toBe(false);
+    const superlative = reviewText({ text: '这是最好的选择。', dedupThreshold: 0.35 });
+    expect(superlative.risks.some((risk) => risk.category === 'superlative')).toBe(true);
+
+    const root = await makeRoot();
+    try {
+      const first = ledger();
+      const second = ledger();
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), credits: first, now: NOW });
+      await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: engine(),
+        credits: second,
+        modelVersion: 'model-b',
+        now: NOW,
+      });
+      expect(first.events).toEqual(['reserve:1', 'commit:1']);
+      expect(second.events).toEqual(['reserve:1', 'commit:1']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

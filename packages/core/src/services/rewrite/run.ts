@@ -17,7 +17,7 @@ import {
   type RewriteVariant,
 } from '../../schema/rewrite.js';
 import { parseSheet } from '../../schema/sheet.js';
-import { loadDeaiBlacklist, runDeaiStages, type DeaiBlacklist } from '../script/deai.js';
+import { extractNumberOccurrences, loadDeaiBlacklist, runDeaiStages, type DeaiBlacklist } from '../script/deai.js';
 import {
   DEDUP_THRESHOLD,
   evaluateDedup,
@@ -45,12 +45,133 @@ import type {
 export const REWRITE_REPORT_FILE = 'rewrite_report.json';
 const REWRITE_CACHE_VERSION = 'v1';
 
-function cacheKey(accountId: string, sheetId: string, text: string, commentText: string): string {
-  // 与 #38 约定一致：sha256(task_type + content_hash + params_version)。
-  const contentHash = createHash('sha256').update(`${text}\n${commentText}`).digest('hex');
-  return createHash('sha256')
-    .update(`rewrite${contentHash}${REWRITE_CACHE_VERSION}`)
+function cacheKey(input: {
+  accountId: string;
+  sheetId: string;
+  modelVersion: string;
+  text: string;
+  commentText: string;
+}): string {
+  // 与 #38 约定一致：sha256(task_type + content_hash + params_version)；
+  // 账号/制片单/模型版本全部进入键，避免跨账号或换模型串号。
+  const contentHash = createHash('sha256')
+    .update(`${input.text}
+${input.commentText}`)
     .digest('hex');
+  return createHash('sha256')
+    .update(
+      `rewrite
+${input.accountId}
+${input.sheetId}
+${input.modelVersion}
+${contentHash}
+${REWRITE_CACHE_VERSION}`,
+    )
+    .digest('hex');
+}
+
+const FACT_UNIT = /^(?:小时|分钟|天|秒|周|月|年|日|份|元|块|人|次|单|个|倍|点|岁|家|台|件|条|张|米|公里|斤|克|升|万|亿)/;
+const GENERIC_UNITS = new Set(['天', '年', '次', '点', '个', '些', '下', '起', '样', '位', '名', '种']);
+const CN_NUMERAL = /[零一二三四五六七八九十百千万亿两]+/g;
+const UNIT_PUNCT = /[\s，。！？；：、,.!?;:…—–\-“”‘’（）()【】《》「」『』〈〉·~～]/g;
+
+export interface FactToken {
+  index: number;
+  value: string;
+  unit: string;
+}
+
+const TWO_CHAR_UNITS = new Set(['小时', '分钟', '公里', '公斤', '厘米', '毫米']);
+
+function normalizeUnit(value: string): string {
+  const cleaned = value.replace(UNIT_PUNCT, '');
+  const pair = cleaned.slice(0, 2);
+  if (TWO_CHAR_UNITS.has(pair)) {
+    return pair;
+  }
+  return cleaned.slice(0, 1);
+}
+
+/**
+ * 事实 token：阿拉伯数字 + 中文数量词（仅当后接单位），保序带单位。
+ * 只收“数字+单位”形态，避免把“第一次/一起”等普通词误判为事实。
+ */
+export function factTokens(text: string): FactToken[] {
+  const tokens: FactToken[] = extractNumberOccurrences(text).map((occurrence, order) => ({
+    index: order,
+    value: occurrence.value,
+    unit: normalizeUnit(occurrence.unit),
+  }));
+  for (const match of text.matchAll(CN_NUMERAL)) {
+    const value = match[0];
+    const rest = text.slice(match.index + value.length);
+    const unitMatch = FACT_UNIT.exec(rest);
+    if (unitMatch === null) {
+      continue;
+    }
+    const unit = normalizeUnit(unitMatch[0]);
+    // “一天/一次/一些”等泛用量词不是事实，避免标题模板误报；三/百等仍按事实校验。
+    if (value === '一' && GENERIC_UNITS.has(unit)) {
+      continue;
+    }
+    tokens.push({ index: match.index, value, unit });
+  }
+  return tokens.sort((left, right) => left.index - right.index);
+}
+
+/** 输出中的事实 token 必须是源基线 token 的有序子序列：可省略，不可新增/改写/重排。 */
+export function numbersGrounded(baseline: string, output: string): boolean {
+  const source = factTokens(baseline);
+  const produced = factTokens(output);
+  let cursor = 0;
+  for (const token of produced) {
+    let matched = false;
+    while (cursor < source.length) {
+      const candidate = source[cursor] as FactToken;
+      cursor += 1;
+      if (candidate.value === token.value && candidate.unit === token.unit) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function factSections(sixPoint: RewriteSixPoint): string[] {
+  return [sixPoint.hook, sixPoint.pain, sixPoint.solution, sixPoint.evidence, sixPoint.turn, sixPoint.action];
+}
+
+/** 事实数字硬闸门：最终正文/六点/标题不得新增、删改或重排源数字。 */
+function assertFactsIntact(
+  baseline: string,
+  sections: { body: string; sixPoint: RewriteSixPoint; titles: string[] },
+): void {
+  if (!numbersGrounded(baseline, sections.body)) {
+    throw new MdeskError('MD_REWRITE_ENGINE_FAILED', '改写正文与源事实数字不一致', {
+      remediation: '保持源 core_story 的数字/单位与顺序；不得编造或改动事实',
+      details: { field: 'body_markdown' },
+    });
+  }
+  for (const text of factSections(sections.sixPoint)) {
+    if (!numbersGrounded(baseline, text)) {
+      throw new MdeskError('MD_REWRITE_ENGINE_FAILED', '六点结构与源事实数字不一致', {
+        remediation: '六点必须复用源事实，不得改动数字/单位',
+        details: { field: 'six_point' },
+      });
+    }
+  }
+  for (const title of sections.titles) {
+    if (!numbersGrounded(baseline, title)) {
+      throw new MdeskError('MD_REWRITE_ENGINE_FAILED', '标题与源事实数字不一致', {
+        remediation: '标题不得编造或改动事实数字',
+        details: { field: 'titles' },
+      });
+    }
+  }
 }
 
 function markdownFor(variant: RewriteVariant): string {
@@ -227,7 +348,14 @@ export async function runRewrite(options: RunRewriteOptions): Promise<RunRewrite
   });
   const accountId = source.accountId;
   const commentText = source.comments.map((comment) => comment.text).join('\n');
-  const key = cacheKey(accountId, options.sheetId, source.text, commentText);
+  const modelVersion = options.modelVersion ?? 'fixture-v1';
+  const key = cacheKey({
+    accountId,
+    sheetId: options.sheetId,
+    modelVersion,
+    text: source.text,
+    commentText,
+  });
   if (options.cache !== undefined) {
     const cached = await options.cache.get(key);
     if (cached !== undefined) {
@@ -250,7 +378,10 @@ export async function runRewrite(options: RunRewriteOptions): Promise<RunRewrite
   const reservation =
     options.credits === undefined
       ? undefined
-      : await options.credits.reserve({ taskId: `rewrite_${options.sheetId}`, units: 1 });
+      : await options.credits.reserve({
+          taskId: `rewrite_${accountId}_${options.sheetId}_${key.slice(0, 12)}`,
+          units: 1,
+        });
   let committed = false;
   try {
     let dedupCandidates: DedupCandidate[] = [];
@@ -273,6 +404,14 @@ export async function runRewrite(options: RunRewriteOptions): Promise<RunRewrite
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     assertSixPoint(sixPoint);
+    for (const text of factSections(sixPoint)) {
+      if (!numbersGrounded(source.text, text)) {
+        throw new MdeskError('MD_REWRITE_ENGINE_FAILED', '六点结构与源事实数字不一致', {
+          remediation: '六点必须复用源事实，不得改动数字/单位',
+          details: { field: 'six_point' },
+        });
+      }
+    }
 
     const variants = await Promise.all(
       REWRITE_STYLES.map((style) =>
@@ -329,6 +468,13 @@ export async function runRewrite(options: RunRewriteOptions): Promise<RunRewrite
     });
     const titles = metadata.titles.length > 0 ? metadata.titles : buildTitleCandidates(sixPoint);
     const topics = metadata.topics.length > 0 ? metadata.topics : buildTopicCandidates(source.text);
+    for (const variant of variants) {
+      assertFactsIntact(source.text, {
+        body: variant.body_markdown,
+        sixPoint: variant.six_point,
+        titles: titles.map((entry) => entry.title),
+      });
+    }
 
     const report: RewriteReport = parseRewriteReport({
       schema_version: 1,
@@ -398,7 +544,34 @@ export async function finalizeRewrite(options: FinalizeRewriteOptions): Promise<
     });
   }
   const reportPath = rewriteReportPath(options.root, options.accountId, options.sheetId);
-  const report = parseRewriteReport(JSON.parse(await readFile(reportPath, 'utf8')) as unknown);
+  const rawReport = await readFile(reportPath, 'utf8').catch((error: unknown) => {
+    throw new MdeskError('MD_REWRITE_REPORT_INVALID', 'rewrite_report 不存在或不可读', {
+      cause: error,
+      remediation: '先运行 mdesk sheet rewrite 生成报告',
+      details: { field: 'rewrite_report' },
+    });
+  });
+  let report: RewriteReport;
+  try {
+    report = parseRewriteReport(JSON.parse(rawReport) as unknown);
+  } catch (error) {
+    throw new MdeskError('MD_REWRITE_REPORT_INVALID', 'rewrite_report 非法', {
+      cause: error,
+      remediation: '重新生成 rewrite_report',
+      details: { field: 'rewrite_report' },
+    });
+  }
+  if (report.account_id !== options.accountId || report.sheet_id !== options.sheetId) {
+    throw new MdeskError('MD_REWRITE_REPORT_INVALID', 'rewrite_report 归属与目标不一致', {
+      remediation: '不要跨账号/跨制片单复用报告',
+      details: {
+        report_account_id: report.account_id,
+        report_sheet_id: report.sheet_id,
+        target_account_id: options.accountId,
+        target_sheet_id: options.sheetId,
+      },
+    });
+  }
   const variant = report.variants.find((entry) => entry.style === options.style);
   if (variant === undefined) {
     throw new MdeskError('MD_REWRITE_INVALID', `rewrite_report 缺少 ${options.style} 版本`, {

@@ -102,6 +102,8 @@ export interface RunRewriteOptions {
   now?: () => Date;
   appDir?: string;
   signal?: AbortSignal;
+  /** 模型/通道版本，参与缓存键；更换模型不会串用旧缓存。 */
+  modelVersion?: string;
 }
 
 export interface RunRewriteResult {

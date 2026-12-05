@@ -50,10 +50,10 @@ export function createRewriteFixtureEngine(): RewriteEngine {
       const story = input.text.trim();
       const comment = input.comments[0]?.text.trim();
       return {
-        hook: `${story.slice(0, 24)}，我差点放弃。`,
+        hook: story.slice(0, 24),
         pain: comment === undefined ? '最真实的阻力来自现场。' : `评论里说：${comment.slice(0, 40)}`,
-        solution: '把流程拆成三段，先做能立刻出结果的一步。',
-        evidence: story.slice(0, 80),
+        solution: '把流程拆成几步，先做能立刻出结果的一步。',
+        evidence: '现场记录与出餐顺序可核对。',
         turn: '真正的问题不是努力不够，而是顺序错了。',
         action: '评论区说说你的做法，关注我继续拆。',
       };
@@ -69,7 +69,7 @@ export function createRewriteFixtureEngine(): RewriteEngine {
           point.evidence,
           point.turn,
           point.action,
-          `（离线夹具 #${sequence}）`,
+          `（离线夹具：${input.style}）`,
         ].join('\n'),
         estimated_duration_sec: 35 + (sequence % 3) * 5,
       };

@@ -6,10 +6,19 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 264 / asr 42 / materials 35 / desktop 24 / pi-extension 8 / render 21 / radar 12 / cli 58；合计 464 passed
-- 命令：`pnpm test:coverage`（exit 0，53 files / 464 tests）
-  - 全仓 lines 83.20%、branches 75.53%（阈值 80/75 未降）
-  - `core/src/services/rewrite` lines 89.66%、branches 72.98%（全局阈值 80/75 已通过）
+  - core 269 / asr 42 / materials 35 / desktop 24 / pi-extension 8 / render 21 / radar 12 / cli 58；合计 469 passed
+- 命令：`pnpm test:coverage`（exit 0，53 files / 469 tests）
+  - 全仓 lines 83.31%、branches 75.63%（阈值 80/75 未降）
+  - `core/src/services/rewrite` lines 90.13%、branches 74.79%（全局阈值 80/75 已通过）
+
+## 复审修复（PR #61）
+
+- B1 事实数字硬闸门：以源 `core_story` 为基线，最终正文/六点/标题的事实 token（阿拉伯数字+中文数量词+单位，保序）必须是基线有序子序列；新增/改写/重排即 `MD_REWRITE_ENGINE_FAILED`，不写报告、不 `deai_passed`。测试：“三天卖了三万份/当天出餐三百份”“六点 evidence 被改”“标题编造”均失败。
+- B2 缓存键：`sha256(task_type + accountId + sheetId + modelVersion + 源内容哈希 + 规则版本)`；换模型/换账号/换制片单均不命中。测试：model-a→model-b、不同 sheet。
+- B3 定稿归属：`report.account_id/sheet_id` 与目标不一致 → `MD_REWRITE_REPORT_INVALID`（exit 1），不写 `script_final.md`。
+- B4 报告缺失/损坏：统一 `MD_REWRITE_REPORT_INVALID`（exit 1），不再 `MD_INTERNAL/6`。
+- nit：极限词跳过“第一次/第三天”等序数后缀；积分 taskId 含账号+sheet+缓存键前缀；标题模板移除编造数字“3 个细节”。
+- 验证：269 core tests；全量 53 files / 469 tests；全仓 lines 83.31% / branches 75.63%；rewrite 90.13% / 74.79%。
 
 ## W5 验收对照
 

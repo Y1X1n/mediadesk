@@ -68,12 +68,18 @@ function findTerms(
   category: RewriteRisk['category'],
   severity: RewriteRisk['severity'],
   suggestion: (term: string) => string,
+  allowSuffix: RegExp | null = null,
 ): RewriteRisk[] {
   const risks: RewriteRisk[] = [];
   const seen = new Set<string>();
   for (const term of terms) {
     let index = text.indexOf(term);
     while (index !== -1) {
+      const suffix = allowSuffix === null ? '' : text.slice(index + term.length, index + term.length + 1);
+      if (allowSuffix !== null && allowSuffix.test(suffix)) {
+        index = text.indexOf(term, index + term.length);
+        continue;
+      }
       const excerpt = excerptAround(text, index, term.length);
       if (!seen.has(`${category}:${excerpt}`)) {
         seen.add(`${category}:${excerpt}`);
@@ -99,8 +105,14 @@ export function reviewText(input: LocalReviewInput): { passed: boolean; risks: R
     ),
   );
   risks.push(
-    ...findTerms(input.text, SUPERLATIVE_TERMS, 'superlative', 'medium', (term) =>
-      `「${term}」属极限用语，改为可核对的事实或删除`,
+    ...findTerms(
+      input.text,
+      SUPERLATIVE_TERMS,
+      'superlative',
+      'medium',
+      (term) => `「${term}」属极限用语，改为可核对的事实或删除`,
+      // “第一次/第一年/第三天”等序数不是极限词。
+      /^[次天年周月日回趟届]/,
     ),
   );
   for (const pattern of DIVERSION_PATTERNS) {
@@ -234,7 +246,7 @@ const TITLE_TEMPLATES: Array<{
   { style: 'conflict', build: (subject) => `${subject}：被误解的现场细节` },
   { style: 'howto', build: (subject) => `我是怎么把${subject}讲清楚的` },
   { style: 'question', build: (subject) => `${subject}真的值得吗？` },
-  { style: 'list', build: (_subject, result) => `${result}背后的 3 个细节` },
+  { style: 'list', build: (_subject, result) => `${result}背后的细节` },
 ];
 
 /** 标题候选：基于原文事实模板生成，不编造数字；不承诺爆款。 */

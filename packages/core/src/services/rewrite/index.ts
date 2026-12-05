@@ -21,8 +21,11 @@ export {
   REWRITE_REPORT_FILE,
   REWRITE_STYLE_LABELS,
   REWRITE_STYLES,
+  factTokens,
   finalizeRewrite,
+  numbersGrounded,
   runRewrite,
+  type FactToken,
 } from './run.js';
 export type {
   FinalizeRewriteOptions,
