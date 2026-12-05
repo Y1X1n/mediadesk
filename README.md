@@ -1,6 +1,6 @@
 # mediadesk
 
-MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron）。
+MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron）。Sprint 1 已完成：CLI `doctor` / `account init` / `corpus add` / `sheet new`，以及 Electron 只读 6 步看板。v2.1 规范（Sprint 2–4）见 `docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、`docs/TASKS_v2.1.md`。
 
 ## 环境要求
 
@@ -12,12 +12,12 @@ MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron�
 ```text
 packages/
   core/          @mediadesk/core       错误/日志/根解析、Zod 契约、状态机、路径守卫、锁与原子写
-  cli/           @mediadesk/cli        mdesk 命令、自动发现与 JSON envelope
-  pi-extension/  @mediadesk/pi-extension  pi 会话工厂与扩展入口（I1 仅 mdesk_ping 冒烟）
-  desktop/       @mediadesk/desktop    占位；Electron/React 归 I7
+  cli/           @mediadesk/cli        mdesk 命令、自动发现与 JSON envelope（Sprint 1 已实现）
+  pi-extension/  @mediadesk/pi-extension  pi 会话工厂与扩展入口（Sprint 1 为 mdesk_ping 冒烟）
+  desktop/       @mediadesk/desktop    Electron + React 只读 6 步看板（Sprint 1 已实现）
 ```
 
-依赖方向严格向下：`core ← cli`、`core ← pi-extension`、`core ← desktop(main)`。
+依赖方向严格向下：`core ← cli`、`core ← pi-extension`、`core(main) ← desktop`。
 
 ## 开发命令
 
@@ -31,29 +31,73 @@ pnpm test:coverage
 ```
 
 > `typecheck` 使用 TypeScript project references；首次请先执行 `pnpm build`。
-> `test:coverage` 汇总全仓覆盖率（lines ≥80%、branches ≥75%；path-guard / state 100%）。
+> 测试默认离线；覆盖率门槛 lines ≥80%、branches ≥75%（path-guard / state 100%）。
 
-## CLI
+## CLI（Sprint 1 真实可用）
+
+先构建，然后用 `node packages/cli/dist/main.js` 或 pnpm 过滤执行：
 
 ```bash
-pnpm --filter @mediadesk/cli exec mdesk --help
+pnpm build
 node packages/cli/dist/main.js --help
-node packages/cli/dist/main.js --root ./sandbox --json <command>
+pnpm --filter @mediadesk/cli exec mdesk --help
 ```
 
-- 全局参数：`--root <dir>`（默认 `MEDIADESK_ROOT` 或 `~/.mediadesk/workspace`）、`--json`、`--verbose`、`--no-color`、`--version`、`--help`。
+```bash
+# 环境诊断（离线结构检查；--online 仅无凭证端点可达性）
+node packages/cli/dist/main.js doctor --root ./sandbox --json
+
+# 创建两个隔离账号（account_id 必须 3–32 位）
+node packages/cli/dist/main.js account init --id acc_a --mode 1 --root ./sandbox
+node packages/cli/dist/main.js account init --id acc_b --mode 3 --root ./sandbox
+
+# 语料入库（--file 与 --text 二选一；SHA-256 去重）
+node packages/cli/dist/main.js corpus add --account acc_a --text "门店今天真实发生的一件小事" --root ./sandbox --json
+
+# 创建制片单（1_brief；不调用 LLM）
+node packages/cli/dist/main.js sheet new --account acc_a --idea "同城夜生活门店引流" --goal persona --root ./sandbox --json
+```
+
+- 全局参数：`--root <dir>`、`--json`、`--verbose`、`--no-color`、`--version`、`--help`。
+- 默认工作区根：`MEDIADESK_ROOT` 或 `~/.mediadesk/workspace`；开发/测试请显式传 `--root`。
 - 命令由 `packages/cli/src/commands/*.command.ts` 自动发现；禁止集中注册表。
-- I1 的 `doctor` / `account init` / `corpus add` / `sheet new` 为占位：执行返回 `MD_NOT_IMPLEMENTED`、退出码 6。
-- 退出码：`0` 成功、`1` 用户/领域错误、`2` 用法、`3` 环境、`4` 冲突/锁、`5` 外部/网络、`6` 内部/未实现。
+- 退出码：`0` 成功、`1` 用户/领域错误、`2` 用法、`3` 环境、`4` 冲突/锁、`5` 外部/网络、`6` 内部。
+- 当前 `sheet new` 不生成脚本/图片；写稿、去 AI 味、素材、ASR、渲染属 v2.1（Sprint 2–4）。
+
+## 桌面（Sprint 1 真实可用）
+
+```bash
+# 开发模式（Electron + electron-vite）
+pnpm --filter @mediadesk/desktop dev
+
+# 预览构建产物
+pnpm --filter @mediadesk/desktop build
+pnpm --filter @mediadesk/desktop start
+
+# 只读看板 E2E + 截图
+pnpm e2e:desktop
+```
+
+- 桌面只读：展示账号、6 列看板（1440×900 CSS 视口六列全可见、无横向滚动）与制片单详情。
+- 自定义工作区：Electron 主进程接受 `--root <dir>`（打包后为 `MediaDesk.exe --root <dir>`）；开发脚本的参数透传以 electron-vite 为准。
+- 安全：`contextIsolation`、`sandbox`、无 Node 渲染进程、IPC 白名单 + Zod。
 
 ## pi 冒烟
 
 `pnpm --filter @mediadesk/pi-extension test` 在无 API key、`MEDIADESK_OFFLINE=1` 下创建
-`noTools: "builtin"` 会话，断言仅暴露 `mdesk_ping`、直接调用工具、零 fetch、并 dispose。
+`noTools: "builtin"` 会话，断言仅暴露 `mdesk_ping`、直接调用工具、零 fetch、并 dispose；不加载项目 `.pi` 扩展。
+
+## 配置
+
+- 示例：`config/providers.example.json`（与 `docs/DEV_SPEC.md` §4.2 一致）。
+- 模型 ID 为占位（`your-*-model`），按实际 provider/端点替换；不得写入不存在的模型。
+- 复制到工作区：`<root>/config/providers.json`；该文件含通道与 `task_routing`，不得提交真实密钥。
+- API key 只从环境变量读取（如 `OPENAI_COMPAT_API_KEY`）；OAuth 凭证在 `~/.mediadesk/pi-agent/auth.json`，不入库。
+- `daily_asr_minutes` 等 ASR 预算字段属 v2.1 新增；Sprint 1 Schema 尚未识别，升级时按 v2.1 规范迁移。
 
 ## 文档
 
-- `docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`
-- `docs/DEV_SPEC.md`（开发规范与 Sprint 1 验收）
-- `docs/TASKS.md`（Issue 树与 DoD 映射）
-- `docs/adr/`（ADR-0001..0005）
+- `docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/PRD_v2.1.md`
+- `docs/DEV_SPEC.md`（Sprint 1 规范）、`docs/DEV_SPEC_v2.1.md`（Sprint 2–4）
+- `docs/TASKS.md`（Sprint 1）、`docs/TASKS_v2.1.md`（v2.1 任务树）
+- `docs/adr/`（ADR-0001..0010）
