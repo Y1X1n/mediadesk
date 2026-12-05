@@ -1,10 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AccountsDto,
+  AgentInfoDto,
   AppInfoDto,
+  ArtifactPreviewDto,
   MediaDeskApi,
   SheetReadDto,
   SheetsDto,
+  TaskDto,
+  TaskExportDto,
+  TasksDto,
   UiResult,
 } from '../shared/ipc.js';
 
@@ -24,6 +29,40 @@ const api: MediaDeskApi = {
   sheet: {
     read: (input) =>
       ipcRenderer.invoke('mdesk:sheet:read', input) as Promise<UiResult<SheetReadDto>>,
+    artifactPreview: (input) =>
+      ipcRenderer.invoke('mdesk:sheet:artifact-preview', input) as Promise<UiResult<ArtifactPreviewDto>>,
+  },
+  tasks: {
+    list: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:list', input ?? {}) as Promise<UiResult<TasksDto>>,
+    get: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:get', input) as Promise<UiResult<TaskDto>>,
+    createSheet: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:create-sheet', input) as Promise<UiResult<TaskDto>>,
+    generateScript: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:generate-script', input) as Promise<UiResult<TaskDto>>,
+    selectScript: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:select-script', input) as Promise<UiResult<TaskDto>>,
+    generatePrep: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:generate-prep', input) as Promise<UiResult<TaskDto>>,
+    cancel: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:cancel', input) as Promise<UiResult<TaskDto>>,
+    retry: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:retry', input) as Promise<UiResult<TaskDto>>,
+    export: (input) =>
+      ipcRenderer.invoke('mdesk:tasks:export', input) as Promise<UiResult<TaskExportDto>>,
+    onEvent: (listener: (task: TaskDto) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, task: TaskDto): void => {
+        listener(task);
+      };
+      ipcRenderer.on('mdesk:task:event', handler);
+      return () => {
+        ipcRenderer.removeListener('mdesk:task:event', handler);
+      };
+    },
+  },
+  agent: {
+    info: () => ipcRenderer.invoke('mdesk:agent:info', {}) as Promise<UiResult<AgentInfoDto>>,
   },
 };
 

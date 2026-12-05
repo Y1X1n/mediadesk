@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { MdeskError } from '@mediadesk/core';
+import {
+  artifactPreviewInputSchema,
+  createSheetTaskSchema,
+  parseInput,
+  selectTaskSchema,
+  taskIdInputSchema,
+} from '../src/main/ipc-schemas.js';
+
+function catchInput(schema: Parameters<typeof parseInput>[0], payload: unknown): MdeskError {
+  try {
+    parseInput(schema, payload);
+  } catch (error) {
+    expect(error).toBeInstanceOf(MdeskError);
+    return error as MdeskError;
+  }
+  throw new Error('预期 IPC 入参被拒绝');
+}
+
+describe('IPC 入参 Zod 单测', () => {
+  it('Step 1 goal 必填，合法 goal 通过', () => {
+    const goalMissing = catchInput(createSheetTaskSchema, {
+      accountId: 'acc_a',
+      idea: '真实素材',
+    });
+    expect(goalMissing.code).toBe('MD_SCHEMA_INVALID');
+    expect(goalMissing.exitCode).toBe(1);
+
+    expect(
+      parseInput(createSheetTaskSchema, {
+        accountId: 'acc_a',
+        idea: '真实素材',
+        goal: 'traffic',
+      }),
+    ).toMatchObject({ goal: 'traffic' });
+
+    expect(
+      catchInput(createSheetTaskSchema, {
+        accountId: 'acc_a',
+        idea: '真实素材',
+        goal: 'unknown',
+      }).code,
+    ).toBe('MD_SCHEMA_INVALID');
+  });
+
+  it('task_id 只接受 t_[a-f0-9]{8}，拒绝路径/额外字段', () => {
+    expect(parseInput(taskIdInputSchema, { taskId: 't_12345678' })).toEqual({
+      taskId: 't_12345678',
+    });
+    for (const taskId of ['t_1234567', 't_123456789', '../t_12345678', 't_../../x']) {
+      expect(catchInput(taskIdInputSchema, { taskId }).code).toBe('MD_SCHEMA_INVALID');
+    }
+    expect(
+      catchInput(taskIdInputSchema, { taskId: 't_12345678', extra: true }).code,
+    ).toBe('MD_SCHEMA_INVALID');
+  });
+
+  it('script/select/artifact 入参严格校验', () => {
+    expect(
+      parseInput(selectTaskSchema, {
+        accountId: 'acc_a',
+        sheetId: '20260101_120000_abcd',
+        variantId: 'v2',
+      }),
+    ).toMatchObject({ variantId: 'v2' });
+    expect(
+      catchInput(selectTaskSchema, {
+        accountId: 'acc_a',
+        sheetId: '20260101_120000_abcd',
+        variantId: 'v4',
+      }).code,
+    ).toBe('MD_SCHEMA_INVALID');
+    expect(
+      catchInput(artifactPreviewInputSchema, {
+        accountId: '../acc_a',
+        sheetId: '20260101_120000_abcd',
+        path: 'prep/images/cover.svg',
+      }).code,
+    ).toBe('MD_SCHEMA_INVALID');
+  });
+});

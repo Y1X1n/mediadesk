@@ -83,6 +83,26 @@ describe('desktop main data', () => {
     expect(result.artifacts).toHaveLength(0);
   });
 
+  it('3_prepped 详情暴露 generated_images 与配图产物', async () => {
+    const result = await readSheetDetail(
+      fixtures.populated,
+      'acc_alpha',
+      '20260101_110000_aaaa',
+    );
+    expect(result.sheet.status).toBe('3_prepped');
+    expect(result.generatedImages).toEqual([
+      {
+        id: 'img_cover',
+        role: 'cover',
+        cue: null,
+        path: 'prep/cover.png',
+        exists: true,
+      },
+    ]);
+    const imageArtifact = result.artifacts.find((artifact) => artifact.label === '配图 img_cover');
+    expect(imageArtifact).toMatchObject({ path: 'prep/cover.png', exists: true });
+  });
+
   it('读取 5_edited 详情：产物存在性与校验问题', async () => {
     const result = await readSheetDetail(
       fixtures.populated,
