@@ -83,7 +83,8 @@ describe('字幕服务：写盘、segmentation 与人工微调保护', () => {
       expect(asr.schema_version).toBe(2);
       expect(asr.srt_file).toBe('asr.srt');
       expect(asr.ass_file).toBe('asr.ass');
-      expect(asr.segmentation).toEqual({ rules_version: 'v1', max_chars_per_line: 11 });
+      expect(asr.segmentation).toMatchObject({ rules_version: 'v1', max_chars_per_line: 11 });
+      expect(asr.segmentation?.unsplittable_count).toBe(0);
       for (const line of srt.split('\n').filter((value) => value.length > 0 && !/^\d+$/.test(value) && !value.includes('-->'))) {
         expect(Array.from(line).length).toBeLessThanOrEqual(11);
       }

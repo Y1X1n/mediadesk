@@ -136,7 +136,12 @@ describe('字幕断句：时间约束与异常输入', () => {
     );
     assertInvariants(merged, 11);
     expect(merged.cues).toHaveLength(1);
-    expect(merged.cues[0]!.lines).toEqual(['第一段', '第二段']);
+    // 合并后按行宽重排：6 字可压成 1 行，文本与顺序不得改变
+    expect(merged.cues[0]!.lines.join('')).toBe('第一段第二段');
+    expect(merged.cues[0]!.lines.length).toBeLessThanOrEqual(2);
+    for (const line of merged.cues[0]!.lines) {
+      expect(Array.from(line).length).toBeLessThanOrEqual(11);
+    }
     expect(merged.cues[0]!.startMs).toBe(0);
     expect(merged.cues[0]!.endMs).toBe(800);
 
@@ -214,6 +219,7 @@ describe('V8 验收：11 字全行、时间不重叠、跨段', () => {
       ]),
     );
     expect(result.cues.length).toBeGreaterThan(4);
+    let unsplittable = 0;
     for (const cue of result.cues) {
       expect(cue.lines.length).toBeLessThanOrEqual(2);
       for (const line of cue.lines) {
@@ -221,12 +227,73 @@ describe('V8 验收：11 字全行、时间不重叠、跨段', () => {
         expect(line.startsWith('，')).toBe(false);
         expect(line.startsWith('。')).toBe(false);
       }
-      expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(800);
       expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(6000);
       expect(cue.endMs).toBeLessThanOrEqual(9000);
+      if (cue.unsplittable === true) {
+        // 不可切分（如 1200ms 内 23 字，2 行×11 字放不下、3 行超上限）必须显式标记
+        unsplittable += 1;
+        expect(cue.endMs - cue.startMs).toBeGreaterThan(0);
+      } else {
+        expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(800);
+      }
     }
+    // 只有 [3000,4200] 的 23 字段在 11 字/行约束下不可分；其余必须满足 0.8s 下限
+    expect(unsplittable).toBeLessThanOrEqual(1);
+    expect(result.unsplittableCount).toBe(unsplittable);
     for (let index = 1; index < result.cues.length; index += 1) {
       expect(result.cues[index]!.startMs).toBeGreaterThanOrEqual(result.cues[index - 1]!.endMs);
+    }
+  });
+
+  it('种子化 fuzz 3000 例：无非标记违规、无重叠、不越界、行宽合规', () => {
+    let seed = 20261206;
+    const rand = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const pick = <T>(values: readonly T[]): T => values[Math.floor(rand() * values.length)] as T;
+    const phrases = [
+      '早上七点开门，老客带新客。',
+      '三小时卖出三十份，排队到门口。',
+      '用 ChatGPT-4o 生成标题。',
+      '对。',
+      '好',
+      '最后给行动建议，评论区聊聊你的看法，关注我继续看下一步。',
+      '三小时卖出三十份，老客带新客。对。',
+      'ABCDEFGHIJK，然后继续讲。',
+    ];
+    for (let round = 0; round < 3000; round += 1) {
+      const count = 1 + Math.floor(rand() * 5);
+      const input: SubtitleSourceSegment[] = [];
+      let cursor = 0;
+      for (let index = 0; index < count; index += 1) {
+        const span = 200 + Math.floor(rand() * 7000);
+        input.push({ start_ms: cursor, end_ms: cursor + span, text: pick(phrases) });
+        cursor += span + Math.floor(rand() * 500);
+      }
+      const duration = cursor;
+      const max = pick([8, 11, 15, 20]);
+      const result = segmentSubtitles(input, { maxCharsPerLine: max });
+      let marked = 0;
+      for (const cue of result.cues) {
+        expect(cue.lines.length).toBeGreaterThanOrEqual(1);
+        expect(cue.lines.length).toBeLessThanOrEqual(2);
+        for (const line of cue.lines) {
+          expect(Array.from(line).length).toBeLessThanOrEqual(max);
+        }
+        expect(cue.endMs).toBeLessThanOrEqual(duration);
+        expect(cue.endMs).toBeGreaterThan(cue.startMs);
+        if (cue.unsplittable === true) {
+          marked += 1;
+          continue;
+        }
+        expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(MIN_CUE_MS);
+        expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(MAX_CUE_MS);
+      }
+      expect(result.unsplittableCount).toBe(marked);
+      for (let index = 1; index < result.cues.length; index += 1) {
+        expect(result.cues[index]!.startMs).toBeGreaterThanOrEqual(result.cues[index - 1]!.endMs);
+      }
     }
   });
 });

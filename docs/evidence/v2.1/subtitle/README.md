@@ -25,7 +25,7 @@
 - 落盘顺序：先校验（行宽/`parseAsr`）并序列化，再原子写 SRT/ASS/`asr.json`；失败零落盘。
 - 证据 SRT/ASS 与实现一致使用 LF（`.gitattributes` 固定 `docs/evidence/v2.1/subtitle/* eol=lf`）。
 - `asr.json` v2 `segmentation={rules_version:'v1',max_chars_per_line:11}` 写回；`srt_file/asr.ass_file` 落盘。
-- CLI：`mdesk sheet subtitle --sheet <id> [--account] [--overwrite]`，缺 `--sheet` 退出 2；不存在 sheet → `MD_SUBTITLE_OUTPUT`；JSON 单行。
+- CLI：`mdesk sheet subtitle --sheet <id> [--account] [--force]`，缺 `--sheet` 退出 2；不存在 sheet → `MD_SUBTITLE_OUTPUT`；JSON 单行。
 
 ## 偏差 / 风险
 

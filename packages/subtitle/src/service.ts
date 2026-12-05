@@ -48,6 +48,7 @@ export interface GeneratedSubtitles {
   maxLineWidth: number;
   maxCharsPerLine: number;
   rulesVersion: string;
+  unsplittableCount: number;
   skipped: boolean;
 }
 
@@ -185,17 +186,6 @@ export async function generateSubtitles(
     sheet.step4_asr?.asr_segments_file ?? 'asr.json',
     'asr_segments_file',
   );
-  const next = parseAsr({
-    ...asr,
-    schema_version: 2,
-    srt_file: srtRelative,
-    ass_file: assRelative,
-    segmentation: {
-      rules_version: artifacts.segmentation.rulesVersion,
-      max_chars_per_line: artifacts.segmentation.maxCharsPerLine,
-    },
-  });
-
   // 任一人工产物存在即视为人工微调：默认跳过；--force 才覆盖。
   const existingSrt = await readFile(srtPath, 'utf8').catch(() => undefined);
   const existingAss = await readFile(assPath, 'utf8').catch(() => undefined);
@@ -205,6 +195,17 @@ export async function generateSubtitles(
     await atomicWriteFile(srtPath, artifacts.srt);
     await atomicWriteFile(assPath, artifacts.ass);
   }
+  // 跳过时不写指向不存在文件的 srt_file/ass_file（保留人工产物与 segmentation）。
+  const next = parseAsr({
+    ...asr,
+    schema_version: 2,
+    ...(skipped ? {} : { srt_file: srtRelative, ass_file: assRelative }),
+    segmentation: {
+      rules_version: artifacts.segmentation.rulesVersion,
+      max_chars_per_line: artifacts.segmentation.maxCharsPerLine,
+      unsplittable_count: artifacts.segmentation.unsplittableCount,
+    },
+  });
   await atomicWriteJson(asrPath, next);
 
   const lineWidths = artifacts.segmentation.lineWidths;
@@ -219,6 +220,7 @@ export async function generateSubtitles(
     maxLineWidth: lineWidths.length === 0 ? 0 : Math.max(...lineWidths),
     maxCharsPerLine: artifacts.segmentation.maxCharsPerLine,
     rulesVersion: artifacts.segmentation.rulesVersion,
+    unsplittableCount: artifacts.segmentation.unsplittableCount,
     skipped,
   };
 }

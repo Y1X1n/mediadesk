@@ -33,6 +33,8 @@ export interface SegmentationResult {
   rulesVersion: string;
   maxCharsPerLine: number;
   lineWidths: number[];
+  /** 无法满足 0.8–6s 且确实不可分（源段过短/单词超长）的 cue 数。 */
+  unsplittableCount: number;
 }
 
 const PUNCTUATION = new Set(
@@ -400,70 +402,184 @@ function splitLongCues(cues: SubtitleCue[], max: number): SubtitleCue[] {
   return result;
 }
 
-function canMerge(left: SubtitleCue, right: SubtitleCue, max: number): boolean {
-  if (right.startMs < left.startMs) {
-    return false;
+function joinCueText(lines: readonly string[]): string {
+  let result = '';
+  for (const line of lines) {
+    const previous = Array.from(result).at(-1);
+    const next = Array.from(line)[0];
+    if (previous !== undefined && next !== undefined && isLatin(previous) && isLatin(next)) {
+      result += ' ';
+    }
+    result += line;
   }
-  if (left.lines.length + right.lines.length > 2) {
-    return false;
-  }
-  if (right.endMs - left.startMs > MAX_CUE_MS) {
-    return false;
-  }
-  return [...left.lines, ...right.lines].every((line) => charCount(line) <= max);
+  return result;
 }
 
-function mergeCues(left: SubtitleCue, right: SubtitleCue): SubtitleCue {
+function concatenateText(left: string, right: string): string {
+  const previous = Array.from(left).at(-1);
+  const next = Array.from(right)[0];
+  if (previous !== undefined && next !== undefined && isLatin(previous) && isLatin(next)) {
+    return `${left} ${right}`;
+  }
+  return `${left}${right}`;
+}
+
+function fitsLines(lines: readonly string[], max: number): boolean {
+  return (
+    lines.length >= 1 &&
+    lines.length <= 2 &&
+    lines.every((line) => line.length > 0 && charCount(line) <= max)
+  );
+}
+
+/** 合并前先对合并文本重新 packLines；≤2 行且行宽合规、总时长在 [0.8,6] 才合并。 */
+function tryMergeCues(
+  left: SubtitleCue,
+  right: SubtitleCue,
+  max: number,
+): SubtitleCue | null {
+  if (right.startMs < left.startMs) {
+    return null;
+  }
+  const total = right.endMs - left.startMs;
+  if (total < MIN_CUE_MS || total > MAX_CUE_MS) {
+    return null;
+  }
+  const text = concatenateText(joinCueText(left.lines), joinCueText(right.lines));
+  const lines = packLines(tokenize(text), max);
+  if (!fitsLines(lines, max)) {
+    return null;
+  }
   return {
     startMs: left.startMs,
-    endMs: Math.max(left.endMs, right.endMs),
-    lines: [...left.lines, ...right.lines],
+    endMs: right.endMs,
+    lines,
     segmentIndex: left.segmentIndex,
+    ...(left.unsplittable === true || right.unsplittable === true ? { unsplittable: true } : {}),
   };
 }
 
-/** 过短 cue：优先与相邻 cue 合并；不能合并时向有余量的邻居借时间。 */
-function fixShortCues(cues: SubtitleCue[], max: number): SubtitleCue[] {
+/**
+ * 向前一并：把两 cue 文本重新断句。≤2 行合成一个 cue；3–4 行按字符比例均分为
+ * 两个各自 ≥0.8s 的 cue；否则返回 null。
+ */
+function collapseCues(
+  left: SubtitleCue,
+  right: SubtitleCue,
+  max: number,
+): SubtitleCue[] | null {
+  const start = left.startMs;
+  const end = right.endMs;
+  const total = end - start;
+  if (total < MIN_CUE_MS || total > MAX_CUE_MS) {
+    return null;
+  }
+  const text = concatenateText(joinCueText(left.lines), joinCueText(right.lines));
+  const lines = packLines(tokenize(text), max);
+  if (!lines.every((line) => charCount(line) <= max)) {
+    return null;
+  }
+  if (lines.length <= 2) {
+    return [{ startMs: start, endMs: end, lines, segmentIndex: left.segmentIndex }];
+  }
+  if (lines.length > 4) {
+    return null;
+  }
+  const half = Math.ceil(lines.length / 2);
+  const first = lines.slice(0, half);
+  const second = lines.slice(half);
+  if (!fitsLines(first, max) || !fitsLines(second, max)) {
+    return null;
+  }
+  const firstChars = first.reduce((sum, line) => sum + charCount(line), 0);
+  const secondChars = second.reduce((sum, line) => sum + charCount(line), 0);
+  const totalChars = Math.max(1, firstChars + secondChars);
+  const firstDuration = Math.round((total * firstChars) / totalChars);
+  const secondDuration = total - firstDuration;
+  if (firstDuration < MIN_CUE_MS || secondDuration < MIN_CUE_MS) {
+    return null;
+  }
+  return [
+    { startMs: start, endMs: start + firstDuration, lines: first, segmentIndex: left.segmentIndex },
+    { startMs: start + firstDuration, endMs: end, lines: second, segmentIndex: right.segmentIndex },
+  ];
+}
+
+/**
+ * 过短 cue 归一：先重排合并文本（可压 ≤2 行即合并）→ 用段间静音扩充（不越过邻居
+ * 语音边界）→ 仍不足则向前一并（重排/均分）→ 确实不可分时标记 unsplittable。
+ */
+function fixShortCues(
+  cues: SubtitleCue[],
+  max: number,
+  duration: number,
+): SubtitleCue[] {
   const result: SubtitleCue[] = cues.map((cue) => ({ ...cue, lines: [...cue.lines] }));
-  for (let index = 0; index < result.length; index += 1) {
+  let index = 0;
+  let guard = 0;
+  while (index < result.length && guard < result.length * 8 + 16) {
+    guard += 1;
     const cue = result[index] as SubtitleCue;
-    if (cue.endMs - cue.startMs >= MIN_CUE_MS) {
+    if (cue.unsplittable === true || cue.endMs - cue.startMs >= MIN_CUE_MS) {
+      index += 1;
       continue;
     }
     const previous = result[index - 1];
     const next = result[index + 1];
-    if (previous !== undefined && canMerge(previous, cue, max)) {
-      result.splice(index - 1, 2, mergeCues(previous, cue));
-      index -= 1;
-      continue;
-    }
-    if (next !== undefined && canMerge(cue, next, max)) {
-      result.splice(index, 2, mergeCues(cue, next));
-      continue;
-    }
-    const deficit = MIN_CUE_MS - (cue.endMs - cue.startMs);
-    if (previous !== undefined && previous.endMs - previous.startMs - MIN_CUE_MS >= deficit) {
-      previous.endMs -= deficit;
-      cue.startMs -= deficit;
-      continue;
-    }
-    if (next !== undefined && next.endMs - next.startMs - MIN_CUE_MS >= deficit) {
-      cue.endMs += deficit;
-      next.startMs += deficit;
-      continue;
-    }
+
     if (previous !== undefined) {
-      const slack = Math.max(0, previous.endMs - previous.startMs - MIN_CUE_MS);
-      const take = Math.min(deficit, slack);
-      previous.endMs -= take;
-      cue.startMs -= take;
+      const merged = tryMergeCues(previous, cue, max);
+      if (merged !== null) {
+        result.splice(index - 1, 2, merged);
+        index = Math.max(0, index - 1);
+        continue;
+      }
     }
-    if (cue.endMs - cue.startMs < MIN_CUE_MS && next !== undefined) {
-      const slack = Math.max(0, next.endMs - next.startMs - MIN_CUE_MS);
-      const take = Math.min(MIN_CUE_MS - (cue.endMs - cue.startMs), slack);
-      cue.endMs += take;
-      next.startMs += take;
+    if (next !== undefined) {
+      const merged = tryMergeCues(cue, next, max);
+      if (merged !== null) {
+        result.splice(index, 2, merged);
+        continue;
+      }
     }
+
+    // 段间静音：不跨过邻居语音边界。
+    if (next !== undefined) {
+      const gap = next.startMs - cue.endMs;
+      if (gap > 0) {
+        const take = Math.min(gap, MIN_CUE_MS - (cue.endMs - cue.startMs));
+        cue.endMs = Math.min(duration, cue.endMs + take);
+      }
+    }
+    if (cue.endMs - cue.startMs < MIN_CUE_MS && previous !== undefined) {
+      const gap = cue.startMs - previous.endMs;
+      if (gap > 0) {
+        const take = Math.min(gap, MIN_CUE_MS - (cue.endMs - cue.startMs));
+        cue.startMs = Math.max(0, cue.startMs - take);
+      }
+    }
+    if (cue.endMs - cue.startMs >= MIN_CUE_MS) {
+      index += 1;
+      continue;
+    }
+
+    if (previous !== undefined) {
+      const collapsed = collapseCues(previous, cue, max);
+      if (collapsed !== null) {
+        result.splice(index - 1, 2, ...collapsed);
+        index = Math.max(0, index - 1);
+        continue;
+      }
+    }
+    if (next !== undefined) {
+      const collapsed = collapseCues(cue, next, max);
+      if (collapsed !== null) {
+        result.splice(index, 2, ...collapsed);
+        continue;
+      }
+    }
+    cue.unsplittable = true;
+    index += 1;
   }
   return result;
 }
@@ -526,10 +642,10 @@ export function segmentSubtitles(
 
   const split = splitLongCues(cues, maxCharsPerLine);
   split.sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
-  const normalized = fixShortCues(split, maxCharsPerLine);
+  const duration = segments.length === 0 ? 0 : (segments.at(-1) as SubtitleSourceSegment).end_ms;
+  const normalized = fixShortCues(split, maxCharsPerLine, duration);
   normalized.sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
   // 不重叠、不越界：边界只向内收，不扩展到 duration 之外。
-  const duration = segments.length === 0 ? 0 : (segments.at(-1) as SubtitleSourceSegment).end_ms;
   for (let index = 0; index < normalized.length; index += 1) {
     const cue = normalized[index] as SubtitleCue;
     if (cue.endMs > duration) {
@@ -544,5 +660,12 @@ export function segmentSubtitles(
     }
   }
   const lineWidths = normalized.flatMap((cue) => cue.lines.map(charCount));
-  return { cues: normalized, rulesVersion: SUBTITLE_RULES_VERSION, maxCharsPerLine, lineWidths };
+  const unsplittableCount = normalized.filter((cue) => cue.unsplittable === true).length;
+  return {
+    cues: normalized,
+    rulesVersion: SUBTITLE_RULES_VERSION,
+    maxCharsPerLine,
+    lineWidths,
+    unsplittableCount,
+  };
 }
