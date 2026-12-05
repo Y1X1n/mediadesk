@@ -78,14 +78,14 @@ describe('cli / 命令发现与退出码', () => {
   });
 
   it('嵌套桩命令保留完整命令名并退出 6', () => {
-    const result = runCli(['account', 'init', '--json']);
+    const result = runCli(['corpus', 'add', '--json']);
     expect(result.status).toBe(6);
     const envelope = JSON.parse(result.stdout.trim()) as {
       ok: boolean;
       command: string;
       error: { code: string };
     };
-    expect(envelope.command).toBe('account init');
+    expect(envelope.command).toBe('corpus add');
     expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
   });
 
