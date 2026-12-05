@@ -1,0 +1,79 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+function cspPlugin(isDev: boolean) {
+  return {
+    name: 'mdesk-csp',
+    transformIndexHtml(html: string): string {
+      if (isDev) {
+        return html;
+      }
+      return html.replace(
+        '</head>',
+        `    <meta http-equiv="Content-Security-Policy" content="${CSP}">\n  </head>`,
+      );
+    },
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const isDev = command === 'serve';
+  return {
+    main: {
+      plugins: [externalizeDepsPlugin()],
+      build: {
+        outDir: resolve(rootDir, 'dist/main'),
+        emptyOutDir: true,
+        rollupOptions: {
+          input: resolve(rootDir, 'src/main/index.ts'),
+          output: {
+            format: 'es',
+            entryFileNames: 'index.js',
+          },
+        },
+      },
+    },
+    preload: {
+      plugins: [externalizeDepsPlugin()],
+      build: {
+        outDir: resolve(rootDir, 'dist/preload'),
+        emptyOutDir: true,
+        rollupOptions: {
+          input: resolve(rootDir, 'src/preload/index.ts'),
+          output: {
+            format: 'cjs',
+            entryFileNames: 'index.cjs',
+          },
+        },
+      },
+    },
+    renderer: {
+      root: resolve(rootDir, 'src/renderer'),
+      plugins: [react(), tailwindcss(), cspPlugin(isDev)],
+      build: {
+        outDir: resolve(rootDir, 'dist/renderer'),
+        emptyOutDir: true,
+        rollupOptions: {
+          input: resolve(rootDir, 'src/renderer/index.html'),
+        },
+      },
+    },
+  };
+});

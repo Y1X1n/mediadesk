@@ -1,0 +1,138 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  session,
+  type BrowserWindowConstructorOptions,
+} from 'electron';
+import { resolveWorkspaceRoot } from '@mediadesk/core';
+import { registerIpc } from './ipc.js';
+
+const PRODUCTION_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join('; ');
+
+const DEV_CSP = [
+  "default-src 'self' http://localhost:* ws://localhost:*",
+  "script-src 'self' 'unsafe-inline' http://localhost:*",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "connect-src 'self' http://localhost:* ws://localhost:*",
+  "object-src 'none'",
+].join('; ');
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+
+function appVersion(): string {
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(here, '../../package.json'), 'utf8'),
+    ) as { version?: string };
+    return manifest.version ?? '0.1.0';
+  } catch {
+    return '0.1.0';
+  }
+}
+
+function rootFromArgv(argv: string[]): string | undefined {
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
+    if (argument === '--root') {
+      return argv[index + 1];
+    }
+    if (argument !== undefined && argument.startsWith('--root=')) {
+      return argument.slice('--root='.length);
+    }
+  }
+  return undefined;
+}
+
+function configureSession(): void {
+  const isDev = Boolean(process.env['ELECTRON_RENDERER_URL']);
+  const policy = isDev ? DEV_CSP : PRODUCTION_CSP;
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [policy],
+      },
+    });
+  });
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
+
+function createWindow(): BrowserWindow {
+  const isDev = Boolean(process.env['ELECTRON_RENDERER_URL']);
+  const options: BrowserWindowConstructorOptions = {
+    width: 1440,
+    height: 900,
+    minWidth: 1280,
+    minHeight: 800,
+    show: false,
+    title: '媒体编导台',
+    backgroundColor: '#F6F3EC',
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      webviewTag: false,
+      spellcheck: false,
+    },
+  };
+  const window = new BrowserWindow(options);
+  window.once('ready-to-show', () => {
+    window.show();
+  });
+  if (isDev) {
+    const rendererUrl = process.env['ELECTRON_RENDERER_URL'] as string;
+    void window.loadURL(rendererUrl);
+  } else {
+    void window.loadFile(join(here, '../renderer/index.html'));
+  }
+  return window;
+}
+
+const rootArg = rootFromArgv(process.argv);
+const resolvedRoot = resolveWorkspaceRoot({ root: rootArg, env: process.env });
+
+app.setName('MediaDesk');
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-navigate', (event, url) => {
+    if (url !== contents.getURL()) {
+      event.preventDefault();
+    }
+  });
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+});
+
+void app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  configureSession();
+  registerIpc({ root: resolvedRoot.root, version: appVersion() });
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});
