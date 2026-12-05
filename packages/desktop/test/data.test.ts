@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -109,5 +110,22 @@ describe('desktop main data', () => {
     await expect(readSheetList(fixtures.populated, 'acc_missing')).rejects.toMatchObject({
       code: 'MD_ACC_NOT_FOUND',
     });
+  });
+
+  it('缺失 handbook 的账号 DTO errors 为稳定码且不含绝对路径', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desktop-data-'));
+    try {
+      await mkdir(join(root, 'workspaces', 'acc_broken'), { recursive: true });
+      const result = await readAccountList(root);
+      expect(result.accounts).toHaveLength(1);
+      expect(result.accounts[0]).toMatchObject({
+        id: 'acc_broken',
+        valid: false,
+        errors: ['MD_ACC_HANDBOOK_INVALID'],
+      });
+      expect(JSON.stringify(result.accounts[0]?.errors)).not.toContain(root);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

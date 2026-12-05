@@ -1,4 +1,5 @@
 import { mkdir, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -75,6 +76,13 @@ async function expectSixColumnsFullyVisible(page: Page): Promise<void> {
     }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(viewportWidth);
+  }
+  const widths = await page.locator('[data-testid^="column-"]').evaluateAll((elements) =>
+    elements.map((element) => Number.parseFloat(getComputedStyle(element).width)),
+  );
+  expect(widths).toHaveLength(6);
+  for (const width of widths) {
+    expect(width).toBeGreaterThanOrEqual(130);
   }
   const board = await page.getByTestId('board').evaluate((element) => ({
     scrollWidth: element.scrollWidth,
@@ -168,6 +176,53 @@ test('空制片单状态与六列骨架', async () => {
     await expect(page.getByTestId('new-sheet-button')).toBeDisabled();
   } finally {
     await app.close();
+  }
+});
+
+test('非 fixture 模式不向渲染泄漏绝对 root 与账号错误路径', async () => {
+  const securityRoot = join(
+    fileURLToPath(new URL('../../../', import.meta.url)),
+    'sandbox',
+    'e2e-desktop',
+    'security-root',
+  );
+  await rm(securityRoot, { recursive: true, force: true });
+  await mkdir(join(securityRoot, 'workspaces', 'acc_broken'), { recursive: true });
+  const { app, page } = await launch(securityRoot, { MEDESK_E2E_FIXTURE: '0' });
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(1);
+    await expect(page.getByTestId('sheets-error-panel')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('fixture-badge')).toHaveCount(0);
+
+    const info = await page.evaluate(() => window.mdesk.app.info());
+    expect(info.ok).toBe(true);
+    if (!info.ok) {
+      throw new Error(`app.info 失败：${info.error.code}`);
+    }
+    expect(info.data.root).toBe('security-root');
+    expect(info.data.root).not.toContain(securityRoot);
+    expect(info.data.root).not.toContain(homedir());
+    expect(info.data.root).not.toMatch(/^[A-Za-z]:[\\/]/);
+
+    const accounts = await page.evaluate(() => window.mdesk.accounts.list());
+    expect(accounts.ok).toBe(true);
+    if (!accounts.ok) {
+      throw new Error(`accounts.list 失败：${accounts.error.code}`);
+    }
+    expect(accounts.data.accounts).toHaveLength(1);
+    const errors = accounts.data.accounts[0]?.errors ?? [];
+    expect(errors).toEqual(['MD_ACC_HANDBOOK_INVALID']);
+    expect(errors.join(' ')).not.toContain(securityRoot);
+    expect(errors.join(' ')).not.toContain(homedir());
+    expect(errors.join(' ')).not.toMatch(/[A-Za-z]:[\\/]/);
+
+    const bodyText = await page.evaluate(() => document.body.innerText);
+    expect(bodyText).not.toContain(securityRoot);
+    expect(bodyText).not.toContain(homedir());
+    expect(bodyText).not.toMatch(/[A-Za-z]:[\\/]/);
+  } finally {
+    await app.close();
+    await rm(securityRoot, { recursive: true, force: true });
   }
 });
 

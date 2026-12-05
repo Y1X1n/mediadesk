@@ -38,6 +38,19 @@ function errorText(error: unknown): string {
   return `${normalized.code}: ${normalized.message}`;
 }
 
+function stableAccountError(entry: string): string {
+  if (entry.includes('账号目录不存在')) {
+    return 'MD_ACC_NOT_FOUND';
+  }
+  if (entry.includes('账号 ID 非法')) {
+    return 'MD_ACC_INVALID_ID';
+  }
+  if (entry.includes('handbook')) {
+    return 'MD_ACC_HANDBOOK_INVALID';
+  }
+  return /^MD_[A-Z0-9_]+/.exec(entry)?.[0] ?? 'MD_ACC_INVALID';
+}
+
 function excerpt(text: string, limit = 60): string {
   const line = text.split('\n').find((value) => value.trim().length > 0)?.trim() ?? '';
   return line.length <= limit ? line : `${line.slice(0, limit)}…`;
@@ -121,7 +134,7 @@ export async function readAccountList(root: string): Promise<AccountsDto> {
       sheetCount: summary.sheetCount,
       invalidCount,
       valid: summary.valid,
-      errors: summary.errors,
+      errors: summary.errors.map(stableAccountError),
     });
   }
   return { accounts };

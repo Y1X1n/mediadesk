@@ -1,11 +1,9 @@
-import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { ipcMain } from 'electron';
 import { z } from 'zod';
 import {
   MdeskError,
   accountIdSchema,
-  redactText,
   sheetIdSchema,
   toMdeskError,
 } from '@mediadesk/core';
@@ -68,7 +66,8 @@ export function registerIpc(context: IpcContext): void {
       const fixture = process.env['MEDESK_E2E_FIXTURE'] === '1';
       return {
         version: context.version,
-        root: fixture ? basename(context.root) : redactText(context.root, homedir()),
+        // 渲染进程只需要显示名；真实绝对 root 仅保留在 main 进程。
+        root: basename(context.root) || '<root>',
         offline: true as const,
         fixture,
       };
