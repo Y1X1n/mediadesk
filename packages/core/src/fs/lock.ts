@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { open, readFile, unlink, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename } from 'node:path';
@@ -9,6 +10,8 @@ export interface LockInfo {
   hostname: string;
   created_at: string;
   command: string;
+  /** 本次持锁随机身份；固定时钟下也用于区分不同持有者。 */
+  nonce?: string;
 }
 
 export interface LockHandle {
@@ -28,6 +31,7 @@ export interface AcquireLockOptions {
 }
 
 const DEFAULT_STALE_MS = 10 * 60 * 1000;
+const RECOVERY_GUARD_STALE_MS = 10 * 60 * 1000;
 
 function toLockError(path: string, error: unknown): MdeskError {
   return new MdeskError('MD_IO_ATOMIC', '锁文件操作失败', {
@@ -44,7 +48,8 @@ async function readLockInfo(path: string): Promise<LockInfo | undefined> {
       typeof parsed.pid !== 'number' ||
       typeof parsed.hostname !== 'string' ||
       typeof parsed.created_at !== 'string' ||
-      typeof parsed.command !== 'string'
+      typeof parsed.command !== 'string' ||
+      (parsed.nonce !== undefined && typeof parsed.nonce !== 'string')
     ) {
       return undefined;
     }
@@ -89,6 +94,63 @@ async function isLockStale(
   return now().getTime() - created > staleAfterMs;
 }
 
+function newLockInfo(command: string, now: () => Date): LockInfo {
+  return {
+    pid: process.pid,
+    hostname: hostname(),
+    created_at: now().toISOString(),
+    command,
+    nonce: randomBytes(16).toString('hex'),
+  };
+}
+
+/** 旧格式锁没有 nonce；新锁释放必须匹配随机 nonce，避免固定时钟/同 PID 误删。 */
+function isSameLockOwner(existing: LockInfo, info: LockInfo): boolean {
+  if (info.nonce !== undefined) {
+    return existing.nonce === info.nonce;
+  }
+  return (
+    existing.pid === info.pid &&
+    existing.hostname === info.hostname &&
+    existing.created_at === info.created_at
+  );
+}
+
+/** 用独立 guard 串行化陈旧锁回收，防止两个回收者重复 unlink 掉新持有者。 */
+async function acquireRecoveryGuard(path: string): Promise<LockHandle | undefined> {
+  const guardPath = `${path}.recover`;
+  const info = newLockInfo('lock recovery', () => new Date());
+  try {
+    const handle = await open(guardPath, 'wx', 0o600);
+    try {
+      await handle.writeFile(`${JSON.stringify(info)}\n`, 'utf8');
+    } finally {
+      await handle.close();
+    }
+    return {
+      path: guardPath,
+      info,
+      recovered: false,
+      release: async () => {
+        await releaseLock(guardPath, info);
+      },
+    };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw toLockError(guardPath, error);
+    }
+    try {
+      const metadata = await stat(guardPath);
+      if (Date.now() - metadata.mtimeMs > RECOVERY_GUARD_STALE_MS) {
+        await unlink(guardPath);
+      }
+    } catch {
+      // 已被其他进程回收。
+    }
+    return undefined;
+  }
+}
+
 /**
  * 获取排他锁；`open(..., "wx")` 创建，进程存活不回收，陈旧锁回收并 warning。
  */
@@ -96,12 +158,7 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_MS;
   const now = options.now ?? (() => new Date());
   let recovered = false;
-  const info: LockInfo = {
-    pid: process.pid,
-    hostname: hostname(),
-    created_at: now().toISOString(),
-    command: options.command,
-  };
+  const info = newLockInfo(options.command, now);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
@@ -137,11 +194,25 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
           },
         });
       }
-      recovered = true;
+      const guard = await acquireRecoveryGuard(options.path);
+      if (guard === undefined) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 2));
+        continue;
+      }
       try {
-        await unlink(options.path);
-      } catch {
-        // 已被其他进程回收。
+        // 持 guard 后重读，只有仍是陈旧锁才删除；若已被替换为新锁则交给下一轮 busy 判断。
+        const latest = await readLockInfo(options.path);
+        if (!(await isLockStale(options.path, latest, staleAfterMs, now))) {
+          continue;
+        }
+        recovered = true;
+        try {
+          await unlink(options.path);
+        } catch {
+          // 已被其他进程回收。
+        }
+      } finally {
+        await guard.release().catch(() => undefined);
       }
     }
   }
@@ -153,12 +224,7 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
 
 async function releaseLock(path: string, info: LockInfo): Promise<void> {
   const existing = await readLockInfo(path);
-  if (
-    existing !== undefined &&
-    existing.pid === info.pid &&
-    existing.hostname === info.hostname &&
-    existing.created_at === info.created_at
-  ) {
+  if (existing !== undefined && isSameLockOwner(existing, info)) {
     try {
       await unlink(path);
     } catch {

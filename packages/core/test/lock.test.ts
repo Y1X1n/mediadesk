@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,10 +23,17 @@ describe('文件锁', () => {
       const handle = await acquireAccountLock({ root, accountId: 'acc_a', command: 'test' });
       expect(handle.path).toBe(accountLockPath(root, 'acc_a'));
       expect(handle.recovered).toBe(false);
-      const lock = JSON.parse(await readFile(handle.path, 'utf8')) as { pid: number; hostname: string; command: string };
+      const lock = JSON.parse(await readFile(handle.path, 'utf8')) as {
+        pid: number;
+        hostname: string;
+        command: string;
+        nonce: string;
+      };
       expect(lock.pid).toBe(process.pid);
       expect(lock.hostname).toBe(hostname());
       expect(lock.command).toBe('test');
+      expect(lock.nonce).toMatch(/^[a-f0-9]{32}$/);
+      expect(handle.info.nonce).toBe(lock.nonce);
 
       await expect(acquireAccountLock({ root, accountId: 'acc_a', command: 'test' })).rejects.toMatchObject({
         code: 'MD_LOCK_BUSY',
@@ -166,4 +174,177 @@ describe('文件锁', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe('锁身份与陈旧回收回归', () => {
+  const FIXED_NOW = () => new Date('2026-01-02T00:00:00.000Z');
+
+  it('固定时钟 15 次隔离获取的 nonce 均不同，释放后可重新获取', async () => {
+    const root = await makeWorkspace();
+    try {
+      const nonces = new Set<string>();
+      for (let index = 0; index < 15; index += 1) {
+        const handle = await acquireAccountLock({
+          root,
+          accountId: 'acc_a',
+          command: 'same-command',
+          now: FIXED_NOW,
+        });
+        expect(handle.info.nonce).toMatch(/^[a-f0-9]{32}$/);
+        nonces.add(handle.info.nonce as string);
+        await handle.release();
+      }
+      expect(nonces.size).toBe(15);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('固定时钟下旧 recovered handle 不会删除新持有者锁', async () => {
+    const root = await makeWorkspace();
+    const path = accountLockPath(root, 'acc_a');
+    try {
+      await writeLock(path, {
+        pid: 999999,
+        hostname: hostname(),
+        created_at: FIXED_NOW().toISOString(),
+        command: 'dead',
+      });
+      const first = await acquireAccountLock({
+        root,
+        accountId: 'acc_a',
+        command: 'same-command',
+        now: FIXED_NOW,
+      });
+      expect(first.recovered).toBe(true);
+      await first.release();
+
+      const second = await acquireAccountLock({
+        root,
+        accountId: 'acc_a',
+        command: 'same-command',
+        now: FIXED_NOW,
+      });
+      expect(second.info.nonce).not.toBe(first.info.nonce);
+      await first.release();
+      const stillHeld = JSON.parse(await readFile(path, 'utf8')) as { nonce: string };
+      expect(stillHeld.nonce).toBe(second.info.nonce);
+      await expect(
+        acquireAccountLock({
+          root,
+          accountId: 'acc_a',
+          command: 'same-command',
+          now: FIXED_NOW,
+        }),
+      ).rejects.toMatchObject({ code: 'MD_LOCK_BUSY' });
+      await second.release();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('陈旧回收 guard 占用时不误删；guard 超时后可回收', async () => {
+    const root = await makeWorkspace();
+    const path = accountLockPath(root, 'acc_a');
+    const guardPath = `${path}.recover`;
+    try {
+      await writeLock(path, {
+        pid: 999999,
+        hostname: hostname(),
+        created_at: FIXED_NOW().toISOString(),
+        command: 'dead',
+      });
+      await writeFile(guardPath, 'busy', 'utf8');
+      await expect(
+        acquireAccountLock({
+          root,
+          accountId: 'acc_a',
+          command: 'waiter',
+          staleAfterMs: 1_000,
+          now: FIXED_NOW,
+        }),
+      ).rejects.toMatchObject({ code: 'MD_LOCK_BUSY' });
+      const stillStale = JSON.parse(await readFile(path, 'utf8')) as { pid: number };
+      expect(stillStale.pid).toBe(999999);
+
+      const old = new Date(Date.now() - 20 * 60 * 1000);
+      await utimes(guardPath, old, old);
+      const handle = await acquireAccountLock({
+        root,
+        accountId: 'acc_a',
+        command: 'recoverer',
+        staleAfterMs: 1_000,
+        now: FIXED_NOW,
+      });
+      expect(handle.recovered).toBe(true);
+      await handle.release();
+      expect(await readFile(guardPath, 'utf8').catch(() => undefined)).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('8 个进程在固定时钟下串行临界区，计数不丢', async () => {
+    const root = await makeWorkspace();
+    const lockUrl = new URL('../dist/fs/lock.js', import.meta.url).href;
+    const script = `
+import { readFile, writeFile } from 'node:fs/promises';
+import { acquireAccountLock } from ${JSON.stringify(lockUrl)};
+const root = process.env.MDESK_LOCK_ROOT;
+const counter = root + '/mp-counter.txt';
+const deadline = Date.now() + 15_000;
+for (;;) {
+  try {
+    const handle = await acquireAccountLock({
+      root,
+      accountId: 'acc_a',
+      command: 'mp',
+      now: () => new Date('2026-01-02T00:00:00.000Z'),
+    });
+    let current = 0;
+    try {
+      current = Number(await readFile(counter, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 20));
+    await writeFile(counter, String(current + 1), 'utf8');
+    await handle.release();
+    process.exit(0);
+  } catch (error) {
+    if (error.code !== 'MD_LOCK_BUSY') {
+      console.error(error);
+      process.exit(2);
+    }
+    if (Date.now() > deadline) process.exit(3);
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 2));
+  }
+}
+`;
+    const workers = Array.from(
+      { length: 8 },
+      () =>
+        new Promise<{ code: number | null; stderr: string }>((resolve) => {
+          const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
+            env: { ...process.env, MDESK_LOCK_ROOT: root },
+            windowsHide: true,
+          });
+          let stderr = '';
+          child.stderr.setEncoding('utf8');
+          child.stderr.on('data', (chunk: string) => {
+            stderr += chunk;
+          });
+          child.on('close', (code) => resolve({ code, stderr }));
+        }),
+    );
+    try {
+      const results = await Promise.all(workers);
+      expect(results.map((result) => result.code), results.map((result) => result.stderr).join('\n')).toEqual(
+        Array.from({ length: 8 }, () => 0),
+      );
+      expect(Number(await readFile(join(root, 'mp-counter.txt'), 'utf8'))).toBe(8);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

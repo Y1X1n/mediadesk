@@ -109,23 +109,34 @@ function assertLedger(raw: unknown): CreditsLedgerState {
     throw creditsError(CREDITS_INVALID, '积分账本格式非法');
   }
   const value = raw as Record<string, unknown>;
-  if (value['schema_version'] !== 1 || typeof value['balances'] !== 'object' || !Array.isArray(value['transactions'])) {
+  const rawBalances = value['balances'];
+  if (
+    value['schema_version'] !== 1 ||
+    typeof rawBalances !== 'object' ||
+    rawBalances === null ||
+    Array.isArray(rawBalances) ||
+    !Array.isArray(value['transactions'])
+  ) {
     throw creditsError(CREDITS_INVALID, '积分账本字段非法');
   }
   const balances: Record<string, number> = {};
-  for (const [key, amount] of Object.entries(value['balances'] as Record<string, unknown>)) {
+  for (const [key, amount] of Object.entries(rawBalances)) {
     if (!Number.isInteger(amount) || (amount as number) < 0) {
       throw creditsError(CREDITS_INVALID, '积分余额非法', { details: { account: key } });
     }
     balances[key] = amount as number;
   }
-  const transactions = value['transactions'].map((transaction) => {
+  const transactions = (value['transactions'] as unknown[]).map((transaction) => {
     try {
       return parseCreditTransaction(transaction);
     } catch (error) {
+      const transactionId =
+        typeof transaction === 'object' && transaction !== null && !Array.isArray(transaction)
+          ? (transaction as Record<string, unknown>)['transaction_id']
+          : undefined;
       throw creditsError(CREDITS_INVALID, '积分事务非法', {
         cause: error,
-        details: { transaction_id: (transaction as { transaction_id?: string }).transaction_id },
+        details: transactionId === undefined ? {} : { transaction_id: transactionId },
       });
     }
   });
@@ -414,6 +425,25 @@ export class CreditsLedger {
 
   async refund(input: CreditRefundInput): Promise<CreditOperationResult> {
     return this.withLedgerLock(async (state) => {
+      // 退款只认同 task_id 的 reserve：金额与归属账号均取自预扣事务，禁止凭空造币或跨账号退。
+      const reserve = this.findTransaction(state, { taskId: input.taskId, type: 'reserve' });
+      if (reserve === undefined) {
+        throw creditsError(CREDITS_RESERVE_NOT_FOUND, '找不到可退回的预扣事务', {
+          details: { task_id: input.taskId },
+        });
+      }
+      if (
+        input.platformAccountId !== undefined &&
+        input.platformAccountId !== reserve.platform_account_id
+      ) {
+        throw creditsError(CREDITS_INVALID, '退款账号与预扣账号不一致', {
+          details: {
+            task_id: input.taskId,
+            reserve_account: reserve.platform_account_id ?? null,
+            requested_account: input.platformAccountId,
+          },
+        });
+      }
       const existing = this.findTransaction(state, {
         ...(input.transactionId === undefined ? {} : { transactionId: input.transactionId }),
         taskId: input.taskId,
@@ -428,15 +458,9 @@ export class CreditsLedger {
           details: { task_id: input.taskId },
         });
       }
-      const reserve = this.findTransaction(state, { taskId: input.taskId, type: 'reserve' });
-      const units = reserve?.units ?? input.units;
-      if (units === undefined) {
-        throw creditsError(CREDITS_RESERVE_NOT_FOUND, '找不到可退回的预扣事务', {
-          details: { task_id: input.taskId },
-        });
-      }
-      const accountId = input.platformAccountId ?? reserve?.platform_account_id;
-      const balanceAfter = this.balanceOf(state, accountId) + assertUnits(units);
+      const units = reserve.units;
+      const accountId = reserve.platform_account_id;
+      const balanceAfter = this.balanceOf(state, accountId) + units;
       const transaction = this.makeTransaction('refund', units, balanceAfter, {
         ...(input.transactionId === undefined ? {} : { transactionId: input.transactionId }),
         taskId: input.taskId,
@@ -489,6 +513,8 @@ export class CreditsLedger {
       });
       state.balances[accountKey(accountId)] = balanceAfter;
       state.transactions.push(transaction);
+      // 账本是扣费事实来源：先落账，再写缓存，避免缓存已命中但账本未扣费的窗口。
+      await this.writeLedger(state);
       if (
         input.taskType !== undefined &&
         input.contentHash !== undefined &&
@@ -502,7 +528,6 @@ export class CreditsLedger {
           resultRef: input.resultRef,
         });
       }
-      await this.writeLedger(state);
       return { transaction, duplicate: false };
     });
   }

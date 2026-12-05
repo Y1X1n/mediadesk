@@ -2,15 +2,34 @@
 
 - 日期：2026-12-06
 - 环境：Windows 本机，全部本地离线；无支付/网络调用
-- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
-  - core 223 / materials 15 / desktop 8 / credits 12 / pi-extension 6 / cli 49 passed；合计 313 passed
-- 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 12 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，31 files / 313 tests passed）
-- coverage：全仓 lines 84.80%、branches 80.68%；`packages/credits/src` lines 88.27%、branches 78.36%
-- 账本样本：`credit-ledger-sample.json`（grant/reserve/consume/refund，余额 9）；`cache-entry-sample.json`（cache_key、7 天过期、credits_charged=0）
+- 命令：`pnpm build`（exit 0）
+- 命令：`pnpm typecheck`（exit 0）
+- 命令：`pnpm lint`（exit 0）
+- 命令：`pnpm test`（exit 0）
+  - core 248 / materials 35 / desktop 8 / credits 17 / pi-extension 6 / cli 53 passed；合计 367 passed
+- 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 17 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，39 files / 367 tests passed）
+- coverage：全仓 lines 84.42%、branches 78.11%；`packages/credits/src` lines 89.79%、branches 80.46%；`packages/core/src/fs/lock.ts` lines 88.09%、branches 72.09%（全仓阈值未降）
+
+## 本轮 PR #56 修复证据
+
+- B1 退款绑定 reserve：refund 先按 `task_id` 查找 reserve；金额只取 reserve.units，账号只取 reserve.platform_account_id；无 reserve → `MD_CREDITS_RESERVE_NOT_FOUND`；显式跨账号 → `MD_CREDITS_INVALID`；已有 refund 重复调用返回 duplicate 且不再加余额。
+  - 测试：`ledger.test.ts`「未预扣退款拒绝，不凭空造币」「跨账号退款拒绝；退款使用 reserve 的 units/账号且不可重复」。
+- B2 锁身份冲突：core `LockInfo` 新增随机 `nonce`；release 只删 nonce 匹配的锁；旧格式无 nonce 锁仍可识别/回收；陈旧回收通过 `.recover` guard 串行化，持 guard 后重读确认仍陈旧才 unlink，避免两个回收者误删新持有者。
+  - 测试：`lock.test.ts`「固定时钟 15 次隔离获取的 nonce 均不同」「固定时钟下旧 recovered handle 不会删除新持有者锁」「陈旧回收 guard 占用时不误删；guard 超时后可回收」「8 个进程在固定时钟下串行临界区，计数不丢」；原有账号/制片单锁、陈旧/损坏锁、并发获取测试保持通过。
+- B3 非法账本：`balances:null`、`balances:[]`、`transactions:[null]` 统一 `MD_CREDITS_INVALID`（exit 1），不再裸抛 TypeError。
+  - 测试：`ledger.test.ts`「balances:null / transactions:[null] / balances 数组统一 MD_CREDITS_INVALID」。
+- nit：
+  - consume 改为先写 ledger、再写缓存；测试强制缓存路径不可用后仍能查到 consume 事务与正确余额「consume 先落账再写缓存」。
+  - 新增重复 `transaction_id` 幂等测试，余额只记一次。
+  - `docs/DEV_SPEC_v2.2.md` 缓存键顺序改为 `sha256(task_type + content_hash + params_version)`，与 `buildCacheKey`、ADR-0014 一致。
+
+## 既有账本/缓存验证
+
+- 账本样本：`credit-ledger-sample.json`（grant/reserve/consume/refund，余额 9）；`cache-entry-sample.json`（cache_key、7 天过期、credits_charged=0）。
 - 并发：10 个并发预扣、50 单位余额，恰好 5 成功/5 余额不足，余额最终 0，事务无丢账。
 - 幂等：重复 transaction_id、同 task_id+type 的 reserve/refund/consume 均返回既有事务且不重复扣/退。
-- 缓存：缓存键 `sha256(task_type+content_hash+params_version)` 稳定；命中 `credits_charged=0` 不预扣；7 天后过期重新计费。
+- 缓存：缓存键稳定；命中 `credits_charged=0` 不预扣；7 天后过期重新计费。
 - 失败退回：reserve 4 单位后 refund 全额回到 10；预留超时回收生成 `reserve_timeout` refund，重复回收无副作用。
 - 明细/导出：`getSummary` 返回“本地用量账本，非付费凭证”、license/payment 均 `{enabled:false}`；CSV/JSON 导出通过。
 - 安全：无字面支付数据/网络；原子写 + 进程锁；日志/样本不含绝对路径。
