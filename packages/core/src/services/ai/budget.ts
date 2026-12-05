@@ -41,7 +41,7 @@ export interface BudgetOptions {
   appDir?: string;
   /** 日期来源；默认当前时间。 */
   now?: () => Date;
-  /** 等待预算锁的超时毫秒，默认 5000；超时 MD_LOCK_BUSY。 */
+  /** 等待预算锁的超时毫秒，默认 30000；超时 MD_LOCK_BUSY。 */
   lockWaitMs?: number;
 }
 
@@ -98,7 +98,7 @@ export function budgetLockPath(options: BudgetOptions = {}): string {
 async function acquireBudgetLock(options: BudgetOptions): Promise<LockHandle> {
   const path = budgetLockPath(options);
   await mkdir(dirname(path), { recursive: true });
-  const deadline = Date.now() + (options.lockWaitMs ?? 5000);
+  const deadline = Date.now() + (options.lockWaitMs ?? 30_000);
   for (;;) {
     try {
       return await acquireLock({

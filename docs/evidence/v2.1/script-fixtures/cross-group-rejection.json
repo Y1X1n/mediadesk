@@ -1,0 +1,24 @@
+{
+  "current": {
+    "account_id": "acc_a",
+    "matrix_group_id": "matrix_a"
+  },
+  "candidates": [
+    {
+      "account_id": "acc_b",
+      "matrix_group_id": "matrix_a",
+      "result": "included_read_only"
+    },
+    {
+      "account_id": "acc_c",
+      "matrix_group_id": "matrix_other",
+      "result": "excluded_not_read"
+    },
+    {
+      "account_id": "acc_a",
+      "matrix_group_id": "matrix_a",
+      "result": "excluded_self"
+    }
+  ],
+  "reason": "只扫描同 matrix_group_id 的其他子号近 14 天 script_final"
+}
