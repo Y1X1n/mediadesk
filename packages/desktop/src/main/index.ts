@@ -126,10 +126,10 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   configureSession();
-  registerIpc({ root: resolvedRoot.root, version: appVersion() });
+  await registerIpc({ root: resolvedRoot.root, version: appVersion() });
   createWindow();
 });
 

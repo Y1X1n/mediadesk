@@ -1,0 +1,10 @@
+{
+  "items": [
+    {
+      "title": "AI 资讯样例",
+      "link": "https://example.com/ai-news",
+      "summary": "公开 RSS 摘要",
+      "pubDate": "2026-01-01T11:00:00.000Z"
+    }
+  ]
+}

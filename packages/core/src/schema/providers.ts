@@ -91,7 +91,7 @@ const asrCloudSchema = z
   .object({
     base_url_env: envNameSchema,
     api_key_env: envNameSchema,
-    model: z.string().min(1),
+    model: z.string().min(1).default('whisper-1'),
     timeout_ms: z.number().int().positive().max(600_000).default(120_000),
     max_upload_mb: z.number().positive().max(100).default(20),
   })
@@ -108,7 +108,7 @@ const asrLocalSchema = z
 
 const asrSettingsSchema = z
   .object({
-    mode: z.enum(['cloud_first', 'cloud_only', 'local_only']),
+    mode: z.enum(['cloud_first', 'cloud_only', 'local_only']).default('cloud_first'),
     cloud: asrCloudSchema.optional(),
     local: asrLocalSchema.optional(),
   })
