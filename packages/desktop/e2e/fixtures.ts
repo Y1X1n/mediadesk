@@ -131,8 +131,8 @@ export async function createDesktopFixtures(): Promise<DesktopFixtures> {
   const emptySheets = join(SANDBOX, 'empty-sheets');
   await mkdir(empty, { recursive: true });
 
-  await initAccount({ root: populated, id: 'acc_alpha', mode: 1, name: '门店试验号' });
-  await initAccount({ root: populated, id: 'acc_beta', mode: 3, name: '矩阵子号 B' });
+  await initAccount({ root: populated, id: 'acc_alpha', mode: 1, name: '门店试验号', role: '主理人', audience: '本地顾客' });
+  await initAccount({ root: populated, id: 'acc_beta', mode: 3, name: '矩阵子号 B', role: '矩阵主理人', audience: '同城用户' });
   await writeSheet(
     populated,
     'acc_alpha',
@@ -205,7 +205,19 @@ export async function createDesktopFixtures(): Promise<DesktopFixtures> {
     'utf8',
   );
 
-  await initAccount({ root: emptySheets, id: 'acc_empty', mode: 2, name: '空账号' });
+  await initAccount({ root: emptySheets, id: 'acc_empty', mode: 2, name: '空账号', role: '主理人', audience: '本地顾客' });
+  await mkdir(join(emptySheets, 'config'), { recursive: true });
+  await writeFile(
+    join(emptySheets, 'config', 'providers.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      auth_channels: { compat_api: { type: 'api_key', api_key_env: 'OPENAI_COMPAT_API_KEY' } },
+      task_routing: { script_variants: { primary: 'compat_api:gpt-4.1' } },
+      budget_guard: { daily_api_limit_cny: 10, max_images_per_sheet: 4 },
+    })}
+`,
+    'utf8',
+  );
 
   return { populated, empty, emptySheets };
 }
