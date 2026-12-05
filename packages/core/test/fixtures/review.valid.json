@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "sheet_id": "20260101_120000_abcd",
+  "account_id": "acc_main",
+  "platform": "douyin",
+  "published_url": "https://www.douyin.com/video/123456789",
+  "published_at": "2026-01-03T08:00:00.000Z",
+  "metrics_24h": {
+    "completion_rate": 0.32,
+    "sec3_retention": 0.58,
+    "leads": 12
+  },
+  "metrics_72h": {
+    "completion_rate": 0.29,
+    "sec3_retention": 0.51,
+    "leads": 37
+  },
+  "takeaways": [
+    {
+      "pattern": "先给结果",
+      "evidence": "前 3 秒留存高于账号均值",
+      "confidence": 0.7
+    }
+  ],
+  "synced_to_handbook": true
+}

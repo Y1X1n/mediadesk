@@ -23,3 +23,7 @@ export {
   type ResolvedRoot,
   type RootSource,
 } from './paths.js';
+export * from './ids.js';
+export * from './schema/index.js';
+export * from './state/index.js';
+export * from './fs/index.js';
