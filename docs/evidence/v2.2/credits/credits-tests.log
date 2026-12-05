@@ -6,10 +6,10 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 248 / materials 35 / desktop 8 / credits 17 / pi-extension 6 / cli 53 passed；合计 367 passed
+  - core 252 / asr 42 / render 21 / materials 35 / credits 17 / desktop 24 / radar 12 / pi-extension 6 / cli 56 passed；合计 465 passed
 - 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 17 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，39 files / 367 tests passed）
-- coverage：全仓 lines 84.03%、branches 77.78%；`packages/credits/src` lines 89.79%、branches 80.46%；`packages/core/src/fs/lock.ts` lines 77.09%、branches 63.88%（全仓阈值 80/75 未降）
+- 命令：`pnpm test:coverage`（exit 0，54 files / 465 tests passed）
+- coverage：全仓 lines 83.78%、branches 76.28%；`packages/credits/src` lines 89.79%、branches 80.46%；`packages/core/src/fs/lock.ts` lines 77.27%、branches 67.64%（全仓阈值 80/75 未降）
 
 ## 复评 Windows EPERM 锁并发修复（本轮）
 
@@ -32,7 +32,8 @@
   - 8 进程 × 5 轮互斥探针连续 30 轮：0 OVERLAP、0 失败。
   - `lock.test.ts` 连续 15 次：15/15 通过。
   - `ai-engine.test.ts`（5 路预算并发）连续 10 次：10/10 通过。
-  - `pnpm test:coverage` 连续 5 次：5/5 通过；全仓 lines 83.99%、branches 77.77%；`core/src/fs/lock.ts` lines 77.27%、branches 67.64%（全局阈值 80/75 通过）。
+  - `pnpm test:coverage` 连续 5 次：5/5 通过；全仓 lines 83.78%、branches 76.28%；`core/src/fs/lock.ts` lines 77.27%、branches 67.64%（全局阈值 80/75 通过）。
+  - 已合并 origin/main（含 #54 ASR 等）解决 errors.test 冲突，合并后重跑 30 轮探针 / lock 15 次 / ai-engine 10 次 / coverage 5 次仍全绿。
   - 共享锁回归：账号/制片单锁、nonce/旧 handle、guard 占用/超时、损坏锁、预算锁超时全部通过。
 
 ## 本轮 PR #56 修复证据
