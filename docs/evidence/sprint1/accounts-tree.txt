@@ -1,0 +1,14 @@
+# 账号目录树（相对 <repo>/sandbox/i4-accounts）
+workspaces/
+  acc_a/
+    handbook.json
+    corpus/
+    sheets/
+  acc_b/
+    handbook.json
+    corpus/
+    sheets/
+
+# handbook 摘要（不含绝对路径/密钥）
+acc_a: mode=1 display_name=acc_a matrix_group_id=<none> master_template=templates/acc_a_master
+acc_b: mode=3 display_name=矩阵子号 matrix_group_id=group_main master_template=templates/acc_b_master

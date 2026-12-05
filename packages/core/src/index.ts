@@ -27,3 +27,17 @@ export * from './ids.js';
 export * from './schema/index.js';
 export * from './state/index.js';
 export * from './fs/index.js';
+export {
+  initAccount,
+  getAccount,
+  listAccounts,
+  MODE_LABELS,
+  PERSONA_PLACEHOLDER,
+  type AccountInitHooks,
+  type AccountInitOptions,
+  type AccountInitResult,
+  type AccountListResult,
+  type AccountMode,
+  type AccountPaths,
+  type AccountSummary,
+} from './services/account.js';
