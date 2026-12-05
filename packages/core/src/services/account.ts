@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, rmdir, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rmdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { MdeskError } from '../errors.js';
 import { atomicWriteJson } from '../fs/atomic-write.js';
 import { acquireAccountLock, type LockHandle } from '../fs/lock.js';
-import { resolveAccountPath } from '../fs/path-guard.js';
+import { resolveAccountPath, resolveWorkspacePath } from '../fs/path-guard.js';
 import { assertAccountId, isAccountId } from '../ids.js';
+import { redactText } from '../logger.js';
 import { parseHandbook, type Handbook } from '../schema/handbook.js';
 
 export const PERSONA_PLACEHOLDER = '（待补充）';
@@ -75,9 +76,16 @@ function rootError(message: string, cause?: unknown): MdeskError {
 
 function describeError(error: unknown): string {
   if (error instanceof MdeskError) {
-    return `${error.code}: ${error.message}`;
+    return redactText(`${error.code}: ${error.message}`);
   }
-  return error instanceof Error ? error.message : String(error);
+  return redactText(error instanceof Error ? error.message : String(error));
+}
+
+function pathEscapeError(field: string, message: string): MdeskError {
+  return new MdeskError('MD_PATH_ESCAPE', message, {
+    remediation: '将目录恢复为账号内的真实目录，不要使用符号链接或 junction',
+    details: { field },
+  });
 }
 
 function assertMode(mode: number): asserts mode is AccountMode {
@@ -270,13 +278,28 @@ export async function initAccount(options: AccountInitOptions): Promise<AccountI
   }
 }
 
-async function countSheets(accountDir: string): Promise<number> {
+async function countSheets(rootAbs: string, accountId: string): Promise<number> {
+  const sheetsPath = resolveAccountPath(rootAbs, accountId, 'sheets', 'sheets');
+  let metadata;
   try {
-    const entries = await readdir(join(accountDir, 'sheets'), { withFileTypes: true });
-    return entries.filter((entry) => entry.isDirectory()).length;
-  } catch {
-    return 0;
+    metadata = await lstat(sheetsPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 0;
+    }
+    throw error;
   }
+  if (metadata.isSymbolicLink()) {
+    throw pathEscapeError('sheets', 'sheets 目录不得是符号链接或 junction');
+  }
+  if (!metadata.isDirectory()) {
+    throw new MdeskError('MD_PATH_INVALID', 'sheets 路径不是目录', {
+      remediation: '将 sheets 恢复为账号内的普通目录',
+      details: { field: 'sheets' },
+    });
+  }
+  const entries = await readdir(sheetsPath, { withFileTypes: true });
+  return entries.filter((entry) => entry.isDirectory()).length;
 }
 
 function invalidSummary(id: string, errors: string[]): AccountSummary {
@@ -319,13 +342,19 @@ export async function getAccount(root: string, id: string): Promise<AccountSumma
   if (handbook.account_id !== id) {
     return invalidSummary(id, ['handbook.account_id 与账号目录不一致']);
   }
+  let sheetCount: number;
+  try {
+    sheetCount = await countSheets(rootAbs, id);
+  } catch (error) {
+    return invalidSummary(id, [describeError(error)]);
+  }
   return {
     id,
     displayName: handbook.display_name ?? id,
     mode: handbook.mode,
     modeLabel: handbook.mode_label ?? null,
     matrixGroupId: handbook.matrix_group_id ?? null,
-    sheetCount: await countSheets(accountDir),
+    sheetCount,
     valid: true,
     errors: [],
   };
@@ -336,9 +365,10 @@ export async function getAccount(root: string, id: string): Promise<AccountSumma
  */
 export async function listAccounts(root: string): Promise<AccountListResult> {
   const rootAbs = resolve(root);
-  let entries;
+  const workspacesAbs = join(rootAbs, 'workspaces');
+  let workspacesMetadata;
   try {
-    entries = await readdir(join(rootAbs, 'workspaces'), { withFileTypes: true });
+    workspacesMetadata = await lstat(workspacesAbs);
   } catch (error) {
     return {
       accounts: [],
@@ -346,9 +376,49 @@ export async function listAccounts(root: string): Promise<AccountListResult> {
       errors: (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [describeError(error)],
     };
   }
+  if (workspacesMetadata.isSymbolicLink()) {
+    return {
+      accounts: [],
+      invalid: 0,
+      errors: [
+        describeError(
+          pathEscapeError('workspaces', 'workspaces 目录不得是符号链接或 junction'),
+        ),
+      ],
+    };
+  }
+  try {
+    resolveWorkspacePath(rootAbs, 'workspaces', 'workspaces');
+  } catch (error) {
+    return { accounts: [], invalid: 0, errors: [describeError(error)] };
+  }
+
+  let entries;
+  try {
+    entries = await readdir(workspacesAbs, { withFileTypes: true });
+  } catch (error) {
+    return {
+      accounts: [],
+      invalid: 0,
+      errors: [describeError(error)],
+    };
+  }
   const accounts: AccountSummary[] = [];
   let invalid = 0;
   for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      if (isAccountId(entry.name)) {
+        accounts.push(
+          invalidSummary(entry.name, [
+            describeError(
+              pathEscapeError('account', '账号目录不得是符号链接或 junction'),
+            ),
+          ]),
+        );
+        invalid += 1;
+      }
+      continue;
+    }
     if (!entry.isDirectory()) {
       continue;
     }
