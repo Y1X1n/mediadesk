@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MdeskError } from '../src/errors.js';
@@ -24,6 +24,7 @@ import {
   loadPromptTemplate,
   promptPath,
 } from '../src/services/ai/prompts.js';
+import { acquireLock } from '../src/fs/lock.js';
 import { initAccount } from '../src/services/account.js';
 import { createSheet } from '../src/services/sheet.js';
 
@@ -65,6 +66,10 @@ async function seedLedger(
     'utf8',
   );
   return path;
+}
+
+async function createDirectoryLink(target: string, link: string): Promise<void> {
+  await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
@@ -213,6 +218,64 @@ describe('预算账本（§6）', () => {
     }
   });
 
+  it('5 路并发写入预算不丢账，usage 全保留', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-budget-concurrent-'));
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 5 }, (_, index) =>
+          recordBudgetUsage({
+            appDir,
+            now: NOW,
+            limitCny: 10,
+            usage: {
+              task: `script_variants_${index}`,
+              channel: 'openai_main',
+              modelId: 'gpt-5.2',
+              costCny: 1,
+            },
+          }),
+        ),
+      );
+      expect(results.map((result) => result.spentCny).sort((a, b) => a - b)).toEqual([
+        1, 2, 3, 4, 5,
+      ]);
+      const ledger = await readBudgetLedger({ appDir, now: NOW, limitCny: 10 });
+      expect(ledger.spent_cny).toBe(5);
+      expect(ledger.usage).toHaveLength(5);
+      expect(new Set(ledger.usage.map((entry) => entry.task)).size).toBe(5);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('预算锁超时返回 MD_LOCK_BUSY', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-budget-lock-'));
+    const lockPath = join(appDir, 'budget', '.lock');
+    await mkdir(dirname(lockPath), { recursive: true });
+    const lock = await acquireLock({ path: lockPath, command: 'test-holder' });
+    try {
+      const error = await catchMdesk(
+        recordBudgetUsage({
+          appDir,
+          now: NOW,
+          limitCny: 10,
+          lockWaitMs: 0,
+          usage: {
+            task: 'script_variants',
+            channel: 'openai_main',
+            modelId: 'gpt-5.2',
+            costCny: 1,
+          },
+        }),
+      );
+      expect(error.code).toBe('MD_LOCK_BUSY');
+      expect(error.exitCode).toBe(4);
+    } finally {
+      await lock.release();
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('账本缺失时读取为 0 且不创建文件', async () => {
     const appDir = await mkdtemp(join(tmpdir(), 'mdesk-budget-'));
     try {
@@ -230,6 +293,69 @@ describe('预算账本（§6）', () => {
 });
 
 describe('任务上下文与提示词隔离', () => {
+  it('public_pool 候选中的跨账号 junction 被拒绝', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-context-link-'));
+    try {
+      await initAccount({ root, id: 'acc_a', mode: 1 });
+      await initAccount({ root, id: 'acc_b', mode: 1 });
+      await mkdir(join(root, 'public_pool'), { recursive: true });
+      await createDirectoryLink(
+        join(root, 'workspaces', 'acc_b'),
+        join(root, 'public_pool', 'leak'),
+      );
+      const error = await catchMdesk(
+        buildTaskContext({
+          root,
+          accountId: 'acc_a',
+          publicPaths: ['public_pool/leak/handbook.json'],
+        }),
+      );
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('public_pool 根本身为跨账号 junction 被拒绝', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-context-root-link-'));
+    try {
+      await initAccount({ root, id: 'acc_a', mode: 1 });
+      await initAccount({ root, id: 'acc_b', mode: 1 });
+      await createDirectoryLink(
+        join(root, 'workspaces', 'acc_b'),
+        join(root, 'public_pool'),
+      );
+      const error = await catchMdesk(
+        buildTaskContext({
+          root,
+          accountId: 'acc_a',
+          publicPaths: ['public_pool/handbook.json'],
+        }),
+      );
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('prompts 父目录 junction 被拒绝', async () => {
+    const repoRoot = await mkdtemp(join(tmpdir(), 'mdesk-prompts-link-'));
+    try {
+      await mkdir(join(repoRoot, 'workspaces', 'acc_b'), { recursive: true });
+      await writeFile(join(repoRoot, 'workspaces', 'acc_b', 'writer.md'), 'SECRET', 'utf8');
+      await createDirectoryLink(
+        join(repoRoot, 'workspaces', 'acc_b'),
+        join(repoRoot, 'prompts'),
+      );
+      const error = await catchMdesk(
+        loadPromptTemplate('writer.md', { repoRoot }),
+      );
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(repoRoot, { recursive: true, force: true });
+    }
+  });
+
   it('仅注入当前账号 handbook/sheet 与 public_pool 片段', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-context-'));
     try {

@@ -1,8 +1,9 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MdeskError } from '../../errors.js';
 import { isPathStrictlyInside } from '../../fs/path-guard.js';
+import { assertRealPathWithin } from './path-safety.js';
 
 const PROMPT_NAME = /^[a-z0-9][a-z0-9_-]*\.md$/;
 const DEFAULT_REPO_ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
@@ -27,7 +28,9 @@ export function promptPath(name: string, options: PromptOptions = {}): string {
       details: { name },
     });
   }
-  const promptsDir = options.promptsDir ?? join(options.repoRoot ?? DEFAULT_REPO_ROOT, 'prompts');
+  const promptsDir = resolve(
+    options.promptsDir ?? join(options.repoRoot ?? DEFAULT_REPO_ROOT, 'prompts'),
+  );
   const absolute = resolve(promptsDir, name);
   if (!isPathStrictlyInside(promptsDir, absolute)) {
     throw new MdeskError('MD_PATH_ESCAPE', '提示词路径逃逸 prompts 目录', {
@@ -47,22 +50,13 @@ export async function loadPromptTemplate(
   options: PromptOptions = {},
 ): Promise<string> {
   const absolute = promptPath(name, options);
-  let metadata;
-  try {
-    metadata = await lstat(absolute);
-  } catch (error) {
-    throw new MdeskError('MD_PATH_INVALID', '提示词模板不存在', {
-      cause: error,
-      remediation: '检查仓库 prompts/ 文件',
-      details: { name },
-    });
-  }
-  if (metadata.isSymbolicLink() || !metadata.isFile()) {
-    throw new MdeskError('MD_PATH_ESCAPE', '提示词必须是 prompts 下的真实文件', {
-      remediation: '恢复为普通 .md 文件',
-      details: { name },
-    });
-  }
+  await assertRealPathWithin({
+    baseAbs: resolve(
+      options.promptsDir ?? join(options.repoRoot ?? DEFAULT_REPO_ROOT, 'prompts'),
+    ),
+    targetAbs: absolute,
+    label: 'prompt',
+  });
   const text = await readFile(absolute, 'utf8');
   return `${text.trimEnd()}\n\n${SYSTEM_GUARDRAILS}\n`;
 }
