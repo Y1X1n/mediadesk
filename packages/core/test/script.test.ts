@@ -17,6 +17,7 @@ import {
   loadDeaiBlacklist,
   runDeaiStages,
   scanBlacklist,
+  SCRIPT_DEDUP_FAILED,
   selectScriptVariant,
   type DedupCandidate,
   type ScriptGenerationEngine,
@@ -174,6 +175,86 @@ describe('两阶段去 AI 味', () => {
     expect(result.text).toBe('这个方案能帮到门店，3 天卖出 30 份。');
   });
 
+  it('数字保序+上下文：交换/挪位必须失败', async () => {
+    const blacklist = await loadDeaiBlacklist();
+    const cases = [
+      ['3 天卖 30 份。', '30 天卖 3 份。'],
+      ['第 3 个月亏 30 万。', '第 30 个月亏 3 万。'],
+    ];
+    for (const [before, after] of cases) {
+      const result = await runDeaiStages({
+        accountId: 'acc_a',
+        sheetId: SHEET,
+        text: before,
+        catchphrases: [],
+        blacklist,
+        engine: makeEngine({
+          async deaiQa() {
+            return after;
+          },
+        }),
+        systemPrompt: 'test',
+        now: () => NOW,
+      });
+      expect(result.report.passed).toBe(false);
+      expect(result.report.rewrites).toContain('number_guard_failed');
+    }
+    const unchanged = await runDeaiStages({
+      accountId: 'acc_a',
+      sheetId: SHEET,
+      text: '3 天卖 30 份。',
+      catchphrases: [],
+      blacklist,
+      engine: makeEngine({
+        async deaiQa(input) {
+          return input.text;
+        },
+      }),
+      systemPrompt: 'test',
+      now: () => NOW,
+    });
+    expect(unchanged.report.passed).toBe(true);
+  });
+
+  it('hook/cta 命中黑名单时整体 deai_passed=false', async () => {
+    const root = await tempRoot();
+    try {
+      await setupAccount(root);
+      await setupSheet(root);
+      const engine = makeEngine({
+        async generate(_input) {
+          return {
+            title: '正常标题',
+            hook: '这个方案能赋能门店。',
+            body_markdown: '正文 30 份。',
+            cta: '评论区聊聊。',
+            estimated_duration_sec: 30,
+          };
+        },
+        async deaiQa() {
+          return '这个方案能赋能门店。';
+        },
+      });
+      const result = await generateScriptVariants({
+        root,
+        accountId: 'acc_a',
+        sheetId: SHEET,
+        engine,
+        now: () => NOW,
+      });
+      expect(result.variants).toHaveLength(3);
+      for (const artifact of result.variants) {
+        expect(artifact.variant.deai?.passed).toBe(false);
+        expect(artifact.variant.deai?.blacklist_hits).toContain('赋能');
+      }
+      await expect(
+        selectScriptVariant({ root, sheetId: SHEET, variantId: 'v1', now: () => NOW }),
+      ).rejects.toMatchObject({ code: SCRIPT_DEAI_FAILED });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('QA 仍命中黑名单或改动数字时 deai_passed=false', async () => {
     const blacklist = await loadDeaiBlacklist();
     const stillHit = await runDeaiStages({
@@ -230,7 +311,10 @@ describe('Mode-3 查重', () => {
     const candidates: DedupCandidate[] = [
       { accountId: 'acc_b', sheetId: CANDIDATE_SHEET, text: base, updatedAt: NOW.toISOString() },
     ];
-    const rewrite = vi.fn(async (input: { text: string }) => `${input.text}\n改写。`);
+    const dissimilar = Array.from({ length: 200 }, (_, index) =>
+      String.fromCodePoint(0x7000 + index),
+    ).join('');
+    const rewrite = vi.fn(async () => dissimilar);
     const pass = await evaluateDedup({
       accountId: 'acc_a',
       sheetId: SHEET,
@@ -267,12 +351,15 @@ describe('Mode-3 查重', () => {
           updatedAt: NOW.toISOString(),
         },
       ];
+      const rewrittenText = Array.from({ length: 120 }, (_, index) =>
+        String.fromCodePoint(0x8000 + index),
+      ).join('');
       await evaluateDedup({
         accountId: 'acc_a',
         sheetId: SHEET,
         text: '不可写入审计的正文 30 份',
         candidates,
-        engine: makeEngine(),
+        engine: makeEngine({ dedupRewrite: async () => rewrittenText }),
         systemPrompt: 'test',
         audit: { appDir, now: () => NOW },
       });
@@ -280,7 +367,11 @@ describe('Mode-3 查重', () => {
         join(appDir, 'logs', 'script-dedup-audit.jsonl'),
         'utf8',
       );
-      const record = JSON.parse(log.trim()) as Record<string, unknown>;
+      const record = JSON.parse(log.trim().split('\n')[0] as string) as Record<
+        string,
+        unknown
+      >;
+      expect(log).toContain('post_rewrite');
       expect(record).toMatchObject({
         account_id: 'acc_a',
         sheet_id: SHEET,
@@ -293,6 +384,44 @@ describe('Mode-3 查重', () => {
       expect(log).not.toContain(homedir());
     } finally {
       await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('重写后仍 >35%：重试 ≤2 后返回 MD_SCRIPT_DEDUP_FAILED', async () => {
+    const candidates: DedupCandidate[] = [
+      { accountId: 'acc_b', sheetId: CANDIDATE_SHEET, text: '相同正文 30 份', updatedAt: NOW.toISOString() },
+    ];
+    const rewrite = vi.fn(async (input: { text: string }) => input.text);
+    const error = await catchMdesk(
+      evaluateDedup({
+        accountId: 'acc_a',
+        sheetId: SHEET,
+        text: '相同正文 30 份',
+        candidates,
+        engine: makeEngine({ dedupRewrite: rewrite }),
+        systemPrompt: 'test',
+      }),
+    );
+    expect(error.code).toBe(SCRIPT_DEDUP_FAILED);
+    expect(error.exitCode).toBe(1);
+    expect(rewrite).toHaveBeenCalledTimes(3);
+  });
+
+  it('matrixGroup 与当前账号不一致时拒绝扫描', async () => {
+    const root = await tempRoot();
+    try {
+      await setupAccount(root, 'acc_a', 1);
+      const error = await catchMdesk(
+        findRecentMatrixGroupScripts({
+          root,
+          accountId: 'acc_a',
+          matrixGroupId: GROUP,
+          now: () => NOW,
+        }),
+      );
+      expect(error.code).toBe('MD_SCHEMA_INVALID');
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 
@@ -379,8 +508,10 @@ describe('三版生成与 select 状态推进', () => {
       await setupAccount(root, 'acc_a', 3);
       await setupSheet(root, 'acc_a', SHEET);
       await setupCandidate(root, 'acc_b', CANDIDATE_SHEET, base, NOW);
-      const rewrite = vi.fn(async (input: { text: string }) => `${input.text}
-重写。`);
+      const dissimilar = Array.from({ length: 200 }, (_, index) =>
+        String.fromCodePoint(0x7000 + index),
+      ).join('');
+      const rewrite = vi.fn(async () => dissimilar);
       const result = await generateScriptVariants({
         root,
         accountId: 'acc_a',

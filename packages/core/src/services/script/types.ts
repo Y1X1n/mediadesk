@@ -87,6 +87,8 @@ export interface ScriptVariantFailure {
 export interface GenerateScriptVariantsResult {
   accountId: string;
   sheetId: string;
+  requested: number;
+  generated: number;
   variants: ScriptVariantArtifact[];
   failures: ScriptVariantFailure[];
 }

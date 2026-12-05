@@ -24,6 +24,7 @@ const deaiReportSchema = z
 const dedupReportSchema = z
   .object({
     max_similarity: z.number().min(0).max(1),
+    post_rewrite_similarity: z.number().min(0).max(1).optional(),
     matched_sheet_ids: z.array(sheetIdSchema),
     rewritten: z.boolean(),
   })

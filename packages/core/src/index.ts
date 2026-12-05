@@ -135,6 +135,7 @@ export {
 } from './services/script/deai.js';
 export {
   DEDUP_THRESHOLD,
+  SCRIPT_DEDUP_FAILED,
   assertDedupReport,
   charNgrams,
   evaluateDedup,

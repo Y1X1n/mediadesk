@@ -159,11 +159,29 @@ export async function selectScriptVariant(
       `sheets/${options.sheetId}/sheet.json`,
       'sheet',
     );
-    const sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+    let sheet;
+    try {
+      sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+    } catch (error) {
+      throw new MdeskError('MD_SCHEMA_INVALID', 'sheet.json 读取或解析失败', {
+        cause: error,
+        remediation: '确认 --account 与 --sheet 属于同一账号，并修复 sheet.json',
+        details: { accountId, sheetId: options.sheetId },
+      });
+    }
     const handbookPath = resolveAccountPath(options.root, accountId, 'handbook.json', 'handbook');
-    const handbook = parseHandbook(
-      JSON.parse(await readFile(handbookPath, 'utf8')) as unknown,
-    );
+    let handbook;
+    try {
+      handbook = parseHandbook(
+        JSON.parse(await readFile(handbookPath, 'utf8')) as unknown,
+      );
+    } catch (error) {
+      throw new MdeskError('MD_SCHEMA_INVALID', 'handbook.json 读取或解析失败', {
+        cause: error,
+        remediation: '修复账号 handbook 后重试',
+        details: { accountId },
+      });
+    }
     const selected = await findVariant(
       options.root,
       accountId,

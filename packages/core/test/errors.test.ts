@@ -12,6 +12,12 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_BUDGET_EXCEEDED', '预算超限').exitCode).toBe(3);
     expect(new MdeskError('MD_INTERNAL', '内部错误').exitCode).toBe(6);
     expect(new MdeskError('MD_NOT_IMPLEMENTED', '未实现').exitCode).toBe(6);
+    expect(new MdeskError('MD_SCRIPT_GENERATION_FAILED', '生成失败').exitCode).toBe(6);
+    expect(new MdeskError('MD_SCRIPT_VARIANT_FAILED', '变体失败').exitCode).toBe(6);
+    expect(new MdeskError('MD_SCRIPT_VARIANT_NOT_FOUND', '未找到').exitCode).toBe(1);
+    expect(new MdeskError('MD_SCRIPT_DEAI_FAILED', '去 AI 失败').exitCode).toBe(1);
+    expect(new MdeskError('MD_SCRIPT_ACCOUNT_AMBIGUOUS', '账号歧义').exitCode).toBe(1);
+    expect(new MdeskError('MD_SCRIPT_DEDUP_FAILED', '查重失败').exitCode).toBe(1);
   });
 
   it('保留结构化 details 与 remediation', () => {

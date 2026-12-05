@@ -112,6 +112,8 @@ export const command = defineCommand({
       data: {
         accountId: result.accountId,
         sheetId: result.sheetId,
+        requested: result.requested,
+        generated: result.generated,
         variants: result.variants.map((artifact) => ({
           variantId: artifact.variant.variant_id,
           angle: artifact.variant.angle,
@@ -124,7 +126,7 @@ export const command = defineCommand({
       },
       warnings,
       human: [
-        `已生成 ${result.variants.length}/3 版：${result.variants
+        `已生成 ${result.generated}/${result.requested} 版：${result.variants
           .map((artifact) => artifact.variant.variant_id)
           .join(', ')}`,
         '下一步：mdesk sheet select --sheet <sheet_id> --variant v1|v2|v3',

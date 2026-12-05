@@ -15,7 +15,7 @@ import {
 } from '../ai/budget.js';
 import { buildTaskContext } from '../ai/context.js';
 import { loadPromptTemplate } from '../ai/prompts.js';
-import { runDeaiStages, loadDeaiBlacklist } from './deai.js';
+import { loadDeaiBlacklist, runDeaiForFields } from './deai.js';
 import { evaluateDedup, findRecentMatrixGroupScripts } from './dedup.js';
 import type {
   GenerateScriptVariantsOptions,
@@ -206,10 +206,15 @@ export async function generateScriptVariants(
               ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
             validateGeneratedScript(generated);
-            const deai = await runDeaiStages({
+            const deai = await runDeaiForFields({
               accountId: options.accountId,
               sheetId: options.sheetId,
-              text: generated.body_markdown,
+              fields: [
+                { field: 'title', text: generated.title },
+                { field: 'hook', text: generated.hook },
+                { field: 'body_markdown', text: generated.body_markdown },
+                { field: 'cta', text: generated.cta },
+              ],
               catchphrases: context.handbook.persona.catchphrases ?? [],
               blacklist,
               engine: options.engine,
@@ -217,7 +222,7 @@ export async function generateScriptVariants(
               now,
               ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
-            let body = deai.text;
+            let body = deai.texts['body_markdown'] ?? generated.body_markdown;
             let finalDeai = deai.report;
             const dedup = await evaluateDedup({
               accountId: options.accountId,
@@ -232,10 +237,10 @@ export async function generateScriptVariants(
               ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
             if (dedup.report.rewritten) {
-              const rewritten = await runDeaiStages({
+              const rewritten = await runDeaiForFields({
                 accountId: options.accountId,
                 sheetId: options.sheetId,
-                text: dedup.text,
+                fields: [{ field: 'body_markdown', text: dedup.text }],
                 catchphrases: context.handbook.persona.catchphrases ?? [],
                 blacklist,
                 engine: options.engine,
@@ -243,8 +248,17 @@ export async function generateScriptVariants(
                 now,
                 ...(options.signal === undefined ? {} : { signal: options.signal }),
               });
-              body = rewritten.text;
-              finalDeai = rewritten.report;
+              body = rewritten.texts['body_markdown'] ?? dedup.text;
+              finalDeai = {
+                ...rewritten.report,
+                passed: finalDeai.passed && rewritten.report.passed,
+                blacklist_hits: [
+                  ...new Set([
+                    ...finalDeai.blacklist_hits,
+                    ...rewritten.report.blacklist_hits,
+                  ]),
+                ],
+              };
             } else {
               body = dedup.text;
             }
@@ -254,10 +268,10 @@ export async function generateScriptVariants(
               account_id: options.accountId,
               variant_id: variantId,
               angle,
-              title: generated.title,
-              hook: generated.hook,
+              title: deai.texts['title'] ?? generated.title,
+              hook: deai.texts['hook'] ?? generated.hook,
               body_markdown: body,
-              cta: generated.cta,
+              cta: deai.texts['cta'] ?? generated.cta,
               estimated_duration_sec: generated.estimated_duration_sec,
               deai: finalDeai,
               ...(context.handbook.mode === 3 ? { dedup: dedup.report } : {}),
@@ -292,7 +306,6 @@ export async function generateScriptVariants(
         const normalized = isMdeskError(lastError)
           ? lastError
           : new MdeskError(SCRIPT_VARIANT_FAILED, `变体 ${variantId} 生成失败`, {
-              exitCode: 6,
               cause: lastError,
               remediation: '检查模型适配器/上下文后重试',
               details: { variantId, angle },
@@ -314,7 +327,6 @@ export async function generateScriptVariants(
     artifacts.sort((left, right) => left.variant.variant_id.localeCompare(right.variant.variant_id));
     if (artifacts.length === 0) {
       throw new MdeskError(SCRIPT_GENERATION_FAILED, '3 版脚本均生成失败', {
-        exitCode: 6,
         remediation: '检查模型/预算/网络后重试',
         details: { failures },
       });
@@ -322,6 +334,8 @@ export async function generateScriptVariants(
     return {
       accountId: options.accountId,
       sheetId: options.sheetId,
+      requested: angles.length,
+      generated: artifacts.length,
       variants: artifacts,
       failures,
     };

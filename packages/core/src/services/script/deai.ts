@@ -127,15 +127,106 @@ function stripBlacklist(text: string, blacklist: DeaiBlacklist): string {
   return next.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** 事实/数字守卫：比较去重排序后的数字 token 多重集。 */
-export function extractNumberTokens(text: string): string[] {
-  return (text.match(/[-+]?\d+(?:[.,]\d+)?%?/g) ?? []).sort();
+export interface NumberOccurrence {
+  value: string;
+  /** 数字后紧跟的 1–2 个非空白、非数字字符（单位/量词），用于上下文一致性。 */
+  unit: string;
 }
 
+/** 保序提取数字及其紧跟单位，不排序、不去重。 */
+export function extractNumberOccurrences(text: string): NumberOccurrence[] {
+  const pattern = /([-+]?\d+(?:[.,]\d+)?%?)\s*([^\s\d]{0,2})/g;
+  const occurrences: NumberOccurrence[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    occurrences.push({ value: match[1] as string, unit: match[2] ?? '' });
+  }
+  return occurrences;
+}
+
+/** 兼容旧接口：保序返回数字 token（不排序）。 */
+export function extractNumberTokens(text: string): string[] {
+  return extractNumberOccurrences(text).map((occurrence) => occurrence.value);
+}
+
+/**
+ * 事实/数字守卫：数字必须按原顺序出现，且紧跟单位/上下文一致。
+ * 交换、挪位或改动单位都会失败。
+ */
 function sameNumbers(before: string, after: string): boolean {
-  const left = extractNumberTokens(before);
-  const right = extractNumberTokens(after);
-  return left.length === right.length && left.every((value, index) => value === right[index]);
+  const left = extractNumberOccurrences(before);
+  const right = extractNumberOccurrences(after);
+  return (
+    left.length === right.length &&
+    left.every(
+      (occurrence, index) =>
+        occurrence.value === right[index]?.value &&
+        occurrence.unit === right[index]?.unit,
+    )
+  );
+}
+
+export interface DeaiFieldInput {
+  field: string;
+  text: string;
+}
+
+export interface DeaiFieldsResult {
+  texts: Record<string, string>;
+  report: DeaiReport;
+}
+
+/**
+ * 对所有对外字段（title/hook/body/cta）分别执行黑名单+QA+复检；
+ * 任一字段残留黑名单、数字/上下文变化或 QA 为空都使 deai_passed=false。
+ */
+export async function runDeaiForFields(options: {
+  accountId: string;
+  sheetId: string;
+  fields: DeaiFieldInput[];
+  catchphrases: string[];
+  blacklist: DeaiBlacklist;
+  engine: ScriptGenerationEngine;
+  systemPrompt: string;
+  now?: () => Date;
+  signal?: AbortSignal;
+}): Promise<DeaiFieldsResult> {
+  const texts: Record<string, string> = {};
+  const hits = new Set<string>();
+  const rewrites = new Set<string>();
+  let passed = true;
+  for (const field of options.fields) {
+    const result = await runDeaiStages({
+      accountId: options.accountId,
+      sheetId: options.sheetId,
+      text: field.text,
+      catchphrases: options.catchphrases,
+      blacklist: options.blacklist,
+      engine: options.engine,
+      systemPrompt: options.systemPrompt,
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    });
+    texts[field.field] = result.text;
+    for (const hit of result.report.blacklist_hits) {
+      hits.add(hit);
+    }
+    for (const rewrite of result.report.rewrites) {
+      rewrites.add(rewrite);
+    }
+    if (!result.report.passed) {
+      passed = false;
+    }
+  }
+  return {
+    texts,
+    report: {
+      passed,
+      blacklist_hits: [...hits],
+      rewrites: [...rewrites],
+      checked_at: (options.now?.() ?? new Date()).toISOString(),
+    },
+  };
 }
 
 /** 本地黑名单粗洗 + 独立 QA Agent 重写 + 复检。 */

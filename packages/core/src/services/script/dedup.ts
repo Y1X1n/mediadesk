@@ -48,6 +48,8 @@ export interface EvaluateDedupResult {
   report: DedupReport;
 }
 
+export const SCRIPT_DEDUP_FAILED = 'MD_SCRIPT_DEDUP_FAILED';
+
 function normalizeForNgram(text: string): string {
   return text.replace(/[\s\p{P}\p{S}]+/gu, '');
 }
@@ -102,6 +104,23 @@ async function auditDedup(
 export async function findRecentMatrixGroupScripts(
   options: FindDedupCandidatesOptions,
 ): Promise<DedupCandidate[]> {
+  const current = await getAccount(options.root, options.accountId);
+  if (!current.valid) {
+    throw new MdeskError('MD_ACC_NOT_FOUND', `账号 ${options.accountId} 不存在或非法`, {
+      remediation: '修复账号 handbook 后重试',
+      details: { accountId: options.accountId },
+    });
+  }
+  if (current.matrixGroupId !== options.matrixGroupId) {
+    throw new MdeskError('MD_SCHEMA_INVALID', 'matrix_group_id 与当前账号不一致', {
+      remediation: '只允许对当前账号所属矩阵组查重',
+      details: {
+        accountId: options.accountId,
+        expected: current.matrixGroupId,
+        received: options.matrixGroupId,
+      },
+    });
+  }
   const now = options.now?.() ?? new Date();
   const cutoff = now.getTime() - RECENT_MS;
   const listed = await listAccounts(options.root);
@@ -203,23 +222,65 @@ export async function evaluateDedup(options: EvaluateDedupOptions): Promise<Eval
   }
   let text = options.text;
   let rewritten = false;
+  let postRewriteSimilarity: number | undefined;
   if (matched.length > 0) {
-    const input: DedupRewriteInput = {
-      accountId: options.accountId,
-      sheetId: options.sheetId,
-      text: options.text,
-      maxSimilarity,
-      matchedSheetIds: matched.map((item) => item.candidate.sheetId),
-      systemPrompt: options.systemPrompt,
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    };
-    text = await options.engine.dedupRewrite(input);
-    rewritten = true;
+    const matchedIds = matched.map((item) => item.candidate.sheetId);
+    const matchedCandidates = matched.map((item) => item.candidate);
+    let current = options.text;
+    let attempt = 0;
+    for (;;) {
+      const input: DedupRewriteInput = {
+        accountId: options.accountId,
+        sheetId: options.sheetId,
+        text: current,
+        maxSimilarity,
+        matchedSheetIds: matchedIds,
+        systemPrompt: options.systemPrompt,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      };
+      current = await options.engine.dedupRewrite(input);
+      rewritten = true;
+      postRewriteSimilarity = Math.max(
+        0,
+        ...matchedCandidates.map((candidate) => jaccardSimilarity(current, candidate.text)),
+      );
+      await auditDedup(
+        {
+          account_id: options.accountId,
+          sheet_id: options.sheetId,
+          action: 'post_rewrite',
+          attempt,
+          post_rewrite_similarity: Number(postRewriteSimilarity.toFixed(4)),
+          threshold,
+        },
+        audit,
+      );
+      if (postRewriteSimilarity <= threshold) {
+        break;
+      }
+      if (attempt >= 2) {
+        throw new MdeskError(SCRIPT_DEDUP_FAILED, '重写后仍与同组稿高度相似', {
+          exitCode: 1,
+          remediation: '人工重写或调整切入角后重试',
+          details: {
+            sheetId: options.sheetId,
+            max_similarity: maxSimilarity,
+            post_rewrite_similarity: postRewriteSimilarity,
+            matched_sheet_ids: matchedIds,
+          },
+        });
+      }
+      attempt += 1;
+    }
+    text = current;
   }
   return {
     text,
     report: {
       max_similarity: maxSimilarity,
+      ...(postRewriteSimilarity === undefined
+        ? {}
+        : { post_rewrite_similarity: postRewriteSimilarity }),
       matched_sheet_ids: matched.map((item) => item.candidate.sheetId),
       rewritten,
     },
