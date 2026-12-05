@@ -176,6 +176,89 @@ describe('sheet asr：查找、写 asr.json v2 与回填', () => {
     }
   });
 
+  it('延迟 adapter 期间外部更新 sheet：锁内重读并保留最新字段/source_draft', async () => {
+    const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
+    let releaseAdapter: (() => void) | undefined;
+    let markStarted: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseAdapter = resolve;
+    });
+    const adapter: AsrAdapter = {
+      id: 'cloud-whisper',
+      async transcribe() {
+        markStarted?.();
+        await gate;
+        return {
+          provider: 'cloud-whisper',
+          model: 'whisper-1',
+          language: 'zh',
+          durationMs: 60_000,
+          segments: [
+            { startMs: 0, endMs: 2500, text: '你好' },
+            { startMs: 2500, endMs: 5000, text: '世界' },
+          ],
+          checksum: 'c'.repeat(64),
+        };
+      },
+    };
+    try {
+      const running = runSheetAsr({
+        root,
+        sheetId: SHEET_ID,
+        consent: true,
+        adapter,
+        appDir,
+        cloud: { baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
+        now: () => new Date('2026-01-02T00:00:00Z'),
+      });
+      await started;
+      const sheetPath = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET_ID, 'sheet.json');
+      const current = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+      const externallyUpdated = parseSheet({
+        ...current,
+        step1_brief: { ...current.step1_brief, core_story: '外部更新后的故事' },
+        step4_asr: {
+          ...(current.step4_asr ?? {}),
+          jianying_source_draft: '草稿 02（外部更新）',
+          asr_segments_file: 'asr-latest.json',
+        },
+      });
+      await writeFile(sheetPath, JSON.stringify(externallyUpdated), 'utf8');
+      releaseAdapter?.();
+
+      const result = await running;
+      expect(result.asrFile).toBe(`workspaces/${ACCOUNT}/sheets/${SHEET_ID}/asr-latest.json`);
+      const finalSheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+      expect(finalSheet.step1_brief.core_story).toBe('外部更新后的故事');
+      expect(finalSheet.step4_asr?.jianying_source_draft).toBe('草稿 02（外部更新）');
+      expect(finalSheet.step4_asr?.asr_segments_file).toBe('asr-latest.json');
+      expect(finalSheet.step4_asr?.raw_video_duration_ms).toBe(60_000);
+      expect(finalSheet.step4_asr?.asr_segments_count).toBe(2);
+      const asr = parseAsr(
+        JSON.parse(
+          await readFile(
+            join(root, 'workspaces', ACCOUNT, 'sheets', SHEET_ID, 'asr-latest.json'),
+            'utf8',
+          ),
+        ) as unknown,
+      );
+      expect(asr.source_draft).toBe('草稿 02（外部更新）');
+      const oldFile = await readFile(
+        join(root, 'workspaces', ACCOUNT, 'sheets', SHEET_ID, 'asr.json'),
+        'utf8',
+      ).catch(() => undefined);
+      expect(oldFile).toBeUndefined();
+    } finally {
+      releaseAdapter?.();
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('providers 缺失/非法与本地模式/缺配置分别拒绝', async () => {
     const root = await makeRoot();
     try {

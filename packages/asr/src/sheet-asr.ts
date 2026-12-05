@@ -198,14 +198,6 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       budget: budgetOptions,
     });
-  const asrRelativeFile = sheetRef.sheet.step4_asr?.asr_segments_file ?? 'asr.json';
-  const asrPath = resolveSheetPath(
-    options.root,
-    sheetRef.accountId,
-    sheetRef.sheet.sheet_id,
-    asrRelativeFile,
-    'asr_segments_file',
-  );
   // 自定义 adapter 不经过 CloudWhisperAdapter 内部预算，仍需在调用前预留、
   // 成功后结算、失败回滚，保证所有云端路径共用同一分钟账本。
   let customReservation: AsrBudgetReservation | undefined;
@@ -236,30 +228,8 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       await rollbackAsrReservation(budgetOptions, customReservation).catch(() => undefined);
     }
   }
-  const asrData = {
-    schema_version: 2 as const,
-    sheet_id: sheetRef.sheet.sheet_id,
-    account_id: sheetRef.sheet.account_id,
-    duration_ms: transcription.durationMs,
-    segments: transcription.segments.map((segment) => ({
-      start_ms: segment.startMs,
-      end_ms: segment.endMs,
-      text: segment.text,
-    })),
-    ...(sheetRef.sheet.step4_asr?.jianying_source_draft === undefined ||
-    sheetRef.sheet.step4_asr.jianying_source_draft === null
-      ? {}
-      : { source_draft: sheetRef.sheet.step4_asr.jianying_source_draft }),
-    provider: transcription.provider,
-    model: transcription.model,
-    language: transcription.language,
-    ...(transcription.costEstimateCny === undefined
-      ? {}
-      : { cost_estimate_cny: transcription.costEstimateCny }),
-    ...(transcription.checksum === undefined ? {} : { checksum: transcription.checksum }),
-  };
-  const asr = parseAsr(asrData);
-  // asr.json 与 sheet.json 必须成对更新；用制片单锁串行化写入，避免交错覆盖。
+  // 转录期间外部可能更新 sheet；写回前必须持锁重读最新 sheet.json，
+  // 基于最新 step4_asr 合并，避免覆盖其他字段或使用旧 source_draft。
   const lock = await acquireSheetLock({
     root: options.root,
     accountId: sheetRef.accountId,
@@ -267,15 +237,52 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
     command: 'sheet asr',
     ...(options.now === undefined ? {} : { now: options.now }),
   });
+  let asrRelativeFile: string;
+  let asrSegmentCount: number;
   try {
+    const latestSheet = parseSheet(
+      JSON.parse(await readFile(sheetRef.sheetPath, 'utf8')) as unknown,
+    );
+    asrRelativeFile = latestSheet.step4_asr?.asr_segments_file ?? 'asr.json';
+    const asrPath = resolveSheetPath(
+      options.root,
+      sheetRef.accountId,
+      sheetRef.sheet.sheet_id,
+      asrRelativeFile,
+      'asr_segments_file',
+    );
+    const asrData = {
+      schema_version: 2 as const,
+      sheet_id: latestSheet.sheet_id,
+      account_id: latestSheet.account_id,
+      duration_ms: transcription.durationMs,
+      segments: transcription.segments.map((segment) => ({
+        start_ms: segment.startMs,
+        end_ms: segment.endMs,
+        text: segment.text,
+      })),
+      ...(latestSheet.step4_asr?.jianying_source_draft === undefined ||
+      latestSheet.step4_asr.jianying_source_draft === null
+        ? {}
+        : { source_draft: latestSheet.step4_asr.jianying_source_draft }),
+      provider: transcription.provider,
+      model: transcription.model,
+      language: transcription.language,
+      ...(transcription.costEstimateCny === undefined
+        ? {}
+        : { cost_estimate_cny: transcription.costEstimateCny }),
+      ...(transcription.checksum === undefined ? {} : { checksum: transcription.checksum }),
+    };
+    const asr = parseAsr(asrData);
+    asrSegmentCount = asr.segments.length;
     await mkdir(dirname(asrPath), { recursive: true });
     await atomicWriteJson(asrPath, asr);
     const now = options.now?.() ?? new Date();
     const updatedSheet = parseSheet({
-      ...sheetRef.sheet,
+      ...latestSheet,
       updated_at: now.toISOString(),
       step4_asr: {
-        ...(sheetRef.sheet.step4_asr ?? {}),
+        ...(latestSheet.step4_asr ?? {}),
         raw_video_duration_ms: transcription.durationMs,
         asr_segments_file: asrRelativeFile,
         asr_segments_count: asr.segments.length,
@@ -285,11 +292,12 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
   } finally {
     await lock.release().catch(() => undefined);
   }
+
   return {
     sheetId: sheetRef.sheet.sheet_id,
     accountId: sheetRef.accountId,
     asrFile: `${sheetRef.sheetRelativeDir}/${asrRelativeFile}`,
-    segmentCount: asr.segments.length,
+    segmentCount: asrSegmentCount,
     durationMs: transcription.durationMs,
     provider: transcription.provider,
     model: transcription.model,

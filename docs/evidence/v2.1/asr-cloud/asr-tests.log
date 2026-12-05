@@ -7,9 +7,16 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 245 / materials 35 / desktop 8 / asr 41 / pi-extension 6 / cli 56 passed；合计 391 passed
-- 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 41 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，42 files / 391 tests passed）
+  - core 248 / materials 35 / desktop 8 / render 21 / asr 42 / pi-extension 6 / cli 56 passed；合计 416 passed
+- 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 42 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，46 files / 416 tests passed）
+
+## 复评 stale 写锁修复（本轮）
+
+- 复现：延迟 adapter 期间外部更新 `sheet.json`（`step4_asr.jianying_source_draft`、`step4_asr.asr_segments_file`、`step1_brief`），旧实现持锁后仍用转录前快照写回，外部更新丢失，`asr.json.source_draft` 也是旧值。
+- 修复：转录完成后、写回前在制片单锁内重新读取 `sheet.json`；基于最新 `step4_asr` 计算输出路径、`source_draft`、`asr_segments_*` 与 `updated_at`，其余字段完整保留。
+- 测试：`sheet-asr.test.ts`「延迟 adapter 期间外部更新 sheet：锁内重读并保留最新字段/source_draft」——延迟 adapter 暂停时真实双写 sheet，最终保留外部 `core_story`、`jianying_source_draft` 与新 `asr-latest.json`，旧 `asr.json` 不产生；`asr.json.source_draft` 为最新值。
+- 已合并 `origin/main`（含 #55 render），仅解决 schema 测试/锁文件合并，未回退其他 PR 修复。
 
 ## 本轮 PR #54 修复证据
 
@@ -31,19 +38,19 @@
 - `test/cloud-whisper.test.ts`（16）：200 verbose_json 分段/模型/语言/multipart；429 重试 1 次（2s）；5xx 重试 1 次（8s）；401/400 不重试；120s 超时；413 强制分段；连续 3 次失败 → `MD_ASR_FALLBACK_LOCAL`；预算超限在上传前拒绝；日志不含正文/密钥；非法响应/空 segments；B1 并发预留/回滚；B2 body 挂起超时
 - `test/merge.test.ts`（3）：分段偏移叠加；200ms 重叠同文本去重；非重复重叠裁剪
 - `test/budget.test.ts`（5）：分钟向上取整/账本落盘；超限拒绝；非法账本拒绝；预留/结算；回滚后重新预留
-- `test/sheet-asr.test.ts`（9）：查找 sheet、写 `asr.json` v2、回填 step4；providers 缺失/非法、local_only 拒绝；默认 cloud 组装与分钟账本；consent/raw_video/sheet 缺失拒绝；非法 sheet_id/空工作区拒绝；自定义 adapter 预算/回滚；写锁；workspaces path-guard
+- `test/sheet-asr.test.ts`（10）：查找 sheet、写 `asr.json` v2、回填 step4；providers 缺失/非法、local_only 拒绝；默认 cloud 组装与分钟账本；consent/raw_video/sheet 缺失拒绝；非法 sheet_id/空工作区拒绝；自定义 adapter 预算/回滚；写锁；workspaces path-guard；延迟 adapter + 外部更新锁内重读
 - `packages/cli/test/sheet-asr.test.ts`（3）：命令注册；缺 --sheet 用法错误；未同意拒绝；非 cloud 通道拒绝
 
 ## coverage summary
 
- Test Files  42 passed (42)
-      Tests  391 passed (391)
-All files          |   83.93 |     77.9 |   78.54 |   84.79 |
- asr/src           |   91.41 |     79.1 |   84.41 |   93.12 |
+ Test Files  46 passed (46)
+      Tests  416 passed (416)
+All files          |    84.3 |    77.68 |   79.68 |   85.06 |
+ asr/src           |   91.45 |     79.1 |   84.41 |   93.15 |
   audio.ts         |   91.34 |    90.32 |   86.95 |   92.07 |
   budget.ts        |   91.75 |    66.66 |   95.65 |   92.55 |
   cloud-whisper.ts |    91.6 |    79.59 |   66.66 |   94.44 |
   merge.ts         |     100 |    85.71 |     100 |     100 |
-  sheet-asr.ts     |   90.32 |    76.28 |   66.66 |   93.33 |
+  sheet-asr.ts     |   90.62 |    76.28 |   66.66 |   93.54 |
   sheet.ts         |   80.76 |    82.35 |      50 |      84 |
   verbose.ts       |    90.9 |       70 |     100 |    90.9 |
