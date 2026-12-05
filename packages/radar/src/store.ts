@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import {
   RADAR_ITEM_ID_PATTERN,
   acquireLock,
@@ -19,6 +18,12 @@ import {
   radarItemPath,
   radarTopicPath,
 } from './storage.js';
+import {
+  assertRadarFile,
+  ensureRadarTopicsDir,
+  readRadarDir,
+  readRadarTopicsDir,
+} from './guard.js';
 import type {
   RadarFilter,
   RadarLicense,
@@ -137,7 +142,10 @@ async function readStoredItem(path: string): Promise<RadarItem | undefined> {
 }
 
 async function readAllItems(root: string): Promise<Array<{ item: RadarItem; path: string }>> {
-  const absolute = resolveWorkspacePath(root, `${RADAR_ROOT}items`, 'radar_items');
+  const absolute = await readRadarDirSafe(root, `${RADAR_ROOT}items`, 'radar_items');
+  if (absolute === undefined) {
+    return [];
+  }
   let entries;
   try {
     entries = await readdir(absolute, { withFileTypes: true });
@@ -150,12 +158,22 @@ async function readAllItems(root: string): Promise<Array<{ item: RadarItem; path
       continue;
     }
     const path = radarItemPath(root, entry.name.slice(0, -5));
+    await assertRadarFile(root, path, 'radar_item', { mustExist: true });
     const item = await readStoredItem(path);
     if (item !== undefined) {
       items.push({ item, path });
     }
   }
   return items;
+}
+
+async function readRadarDirSafe(
+  root: string,
+  relativePath: string,
+  label: string,
+): Promise<string | undefined> {
+  const directory = await readRadarDir(root, relativePath, label);
+  return directory;
 }
 
 function assertLicenseAllowed(sourceKind: RadarSourceKind, license: RadarLicense): void {
@@ -245,7 +263,9 @@ export class RadarStore {
         raw_hash: rawHash,
         content_hash: contentHash,
       });
-      await atomicWriteJson(radarItemPath(this.options.root, existing.radar_item_id), refreshed);
+      const refreshedPath = radarItemPath(this.options.root, existing.radar_item_id);
+      await assertRadarFile(this.options.root, refreshedPath, 'radar_item', { mustExist: true });
+      await atomicWriteJson(refreshedPath, refreshed);
       return { item: refreshed, duplicate: true, refreshed: true };
     }
     const itemId = createRadarItemId(url, contentHash);
@@ -276,6 +296,7 @@ export class RadarStore {
       ...(raw.evidencePath === undefined ? {} : { evidence_path: raw.evidencePath }),
     });
     const path = radarItemPath(this.options.root, itemId);
+    await assertRadarFile(this.options.root, path, 'radar_item', { mustExist: false });
     const existingMetadata = await stat(path).catch(() => undefined);
     if (existingMetadata !== undefined) {
       throw radarError(RADAR_STORE_INVALID, '雷达条目 ID 冲突', { details: { radarItemId: itemId } });
@@ -384,7 +405,9 @@ export class RadarStore {
     if (!RADAR_ITEM_ID_PATTERN.test(radarItemId)) {
       throw radarError(RADAR_STORE_INVALID, 'radar_item_id 非法', { details: { radarItemId } });
     }
-    const item = await readStoredItem(radarItemPath(this.options.root, radarItemId));
+    const itemPath = radarItemPath(this.options.root, radarItemId);
+    await assertRadarFile(this.options.root, itemPath, 'radar_item', { mustExist: false });
+    const item = await readStoredItem(itemPath);
     if (item === undefined) {
       throw radarError(RADAR_NOT_FOUND, '雷达条目不存在', { details: { radarItemId } });
     }
@@ -417,10 +440,13 @@ export class RadarStore {
         created_at: now.toISOString(),
       });
       const path = radarTopicPath(this.options.root, accountId, item.radar_item_id);
-      await mkdir(dirname(path), { recursive: true });
+      await ensureRadarTopicsDir(this.options.root, accountId);
+      await assertRadarFile(this.options.root, path, 'radar_topic', { mustExist: false });
       await atomicWriteJson(path, topic);
       const updated = parseRadarItem({ ...item, status: 'shortlisted' });
-      await atomicWriteJson(radarItemPath(this.options.root, item.radar_item_id), updated);
+      const itemPath = radarItemPath(this.options.root, item.radar_item_id);
+      await assertRadarFile(this.options.root, itemPath, 'radar_item', { mustExist: true });
+      await atomicWriteJson(itemPath, updated);
       return topic;
     });
   }
@@ -428,11 +454,10 @@ export class RadarStore {
 
   async listTopics(accountId: string): Promise<RadarTopic[]> {
     const account = assertRadarAccountId(accountId);
-    const absolute = resolveWorkspacePath(
-      this.options.root,
-      `${RADAR_ROOT}topics/${account}`,
-      'radar_topics',
-    );
+    const absolute = await readRadarTopicsDir(this.options.root, account);
+    if (absolute === undefined) {
+      return [];
+    }
     let entries;
     try {
       entries = await readdir(absolute, { withFileTypes: true });
@@ -445,13 +470,10 @@ export class RadarStore {
         continue;
       }
       try {
+        const topicPath = radarTopicPath(this.options.root, account, entry.name.slice(0, -5));
+        await assertRadarFile(this.options.root, topicPath, 'radar_topic', { mustExist: true });
         const topic = parseRadarTopic(
-          JSON.parse(
-            await readFile(
-              radarTopicPath(this.options.root, account, entry.name.slice(0, -5)),
-              'utf8',
-            ),
-          ) as unknown,
+          JSON.parse(await readFile(topicPath, 'utf8')) as unknown,
         );
         if (topic.account_id === account) {
           topics.push(topic);
@@ -470,6 +492,7 @@ export class RadarStore {
     }
     return this.withWriteLock(async () => {
       const path = radarTopicPath(this.options.root, account, topicId);
+      await assertRadarFile(this.options.root, path, 'radar_topic', { mustExist: false });
       const raw = await readFile(path, 'utf8').catch(() => undefined);
       if (raw === undefined) {
         throw radarError(RADAR_NOT_FOUND, '选题不存在', {
@@ -484,6 +507,7 @@ export class RadarStore {
       }
       await rm(path, { force: true });
       const itemPath = radarItemPath(this.options.root, topicId);
+      await assertRadarFile(this.options.root, itemPath, 'radar_item', { mustExist: false });
       const item = await readStoredItem(itemPath);
       if (
         item !== undefined &&

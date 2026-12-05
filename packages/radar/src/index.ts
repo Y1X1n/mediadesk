@@ -63,7 +63,7 @@ export {
   radarItemPath,
   radarTopicPath,
 } from './storage.js';
-export { RADAR_CSV_COLUMNS, radarItemsToCsv } from './export.js';
+export { RADAR_CSV_COLUMNS, neutralizeFormula, radarItemsToCsv } from './export.js';
 export type {
   RadarAdapterQuery,
   RadarCollectOptions,

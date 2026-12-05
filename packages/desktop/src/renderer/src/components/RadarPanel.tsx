@@ -190,6 +190,11 @@ export function RadarPanel({ accountId, accounts }: Props) {
       return;
     }
     downloadCsv(response.data.filename, response.data.content);
+    setMessage(
+      response.data.truncated
+        ? `已导出前 ${response.data.rows} 条（共 ${response.data.total} 条）；可缩小筛选后分批导出`
+        : `已导出 ${response.data.rows} 条`,
+    );
   };
 
   const resetPage = <T,>(setter: (value: T) => void) => (value: T): void => {

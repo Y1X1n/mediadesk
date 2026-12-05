@@ -497,6 +497,8 @@ test('雷达工作台：筛选/排序/分页/今日新增/选题/CSV/空态', as
     );
     expect(csv.data.content).toContain('"N/A"');
     expect(csv.data.content).not.toContain('正文');
+    expect(csv.data.truncated).toBe(false);
+    expect(csv.data.rows).toBe(csv.data.total);
 
     const board = await page.evaluate(() => {
       const element = document.querySelector('[data-testid="radar-page"]');

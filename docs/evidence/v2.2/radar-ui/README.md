@@ -6,11 +6,18 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 248 / asr 42 / render 21 / materials 35 / desktop 28 / radar 13 / pi-extension 6 / cli 56；合计 449 passed
+  - core 248 / asr 42 / render 21 / materials 35 / desktop 29 / radar 18 / pi-extension 6 / cli 56；合计 455 passed
 - 命令：`pnpm test:coverage`（exit 0，53 files / 449 tests）
-  - 全仓 lines 82.95%、branches 75.83%（阈值 80/75 未降）
+  - 全仓 lines 82.78%、branches 75.73%（阈值 80/75 未降）
   - `desktop/src/main/radar.ts` lines 90.19%；`radar/src/export.ts` 100%；`desktop/src/main/ipc-schemas.ts` 100%
 - 命令：`pnpm e2e:desktop`（exit 0，8 passed / 20.3s）
+
+## 复审修复（PR #60）
+
+- B1 跨账号隔离：`public_pool/radar` 根/items/topics 及候选文件逐段 lstat 拒绝 symlink/junction（含悬空），realpath 必须位于 `public_pool/radar` 且不得落在 `workspaces/` 下；search/get/export/addTopic/listTopics/removeTopic/save 全部经 guard。真实 junction 测试覆盖 items、topics、根三类，断言 `MD_PATH_ESCAPE` 且 acc_b 零读零写。
+- B2 CSV 公式注入：以 `= + - @`、Tab、CR 开头的前置 `'`；正常文本不变；`=cmd|calc`、`=HYPERLINK(...)` 用例。
+- B3 CSV 截断提示：`exportCsv` 返回 `{rows,total,truncated}`；UI 提示“已导出前 100 条（共 N 条）”；150 条用例断言 rows=100/total=150/truncated=true。
+- 测试：radar 18（含 guard 5）、desktop 29、全量 54 files；E2E 8 passed（22.5s）。
 
 ## W3 验收对照
 

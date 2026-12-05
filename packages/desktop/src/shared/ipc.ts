@@ -289,6 +289,11 @@ export interface RadarFilterInput {
 export interface RadarCsvDto {
   filename: string;
   content: string;
+  /** 实际导出行数（单次上限 100）。 */
+  rows: number;
+  /** 命中总数；大于 rows 时表示被截断。 */
+  total: number;
+  truncated: boolean;
 }
 
 export interface MediaDeskApi {

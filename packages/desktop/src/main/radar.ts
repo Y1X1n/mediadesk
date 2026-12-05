@@ -18,6 +18,8 @@ import type {
   RadarTopicDto,
 } from '../shared/ipc.js';
 
+export const CSV_PAGE_SIZE = 100;
+
 export interface RadarDataOptions {
   root: string;
   appDir?: string;
@@ -210,20 +212,25 @@ export class RadarData {
     return this.service.removeTopic(accountId, topicId);
   }
 
-  async exportCsv(input: RadarFilterInput): Promise<{ filename: string; content: string }> {
-    const filter: RadarFilter = { page: 1, pageSize: 100 };
+  async exportCsv(
+    input: RadarFilterInput,
+  ): Promise<{ filename: string; content: string; rows: number; total: number; truncated: boolean }> {
+    const filter: RadarFilter = { page: 1, pageSize: CSV_PAGE_SIZE };
     for (const [key, value] of Object.entries(input)) {
       if (value !== undefined) {
         (filter as Record<string, unknown>)[key] = value;
       }
     }
     filter.page = 1;
-    filter.pageSize = 100;
+    filter.pageSize = CSV_PAGE_SIZE;
     const result = await this.service.search(filter);
     const content = radarItemsToCsv(result.items);
     return {
       filename: `radar-${new Date().toISOString().slice(0, 10)}.csv`,
       content,
+      rows: result.items.length,
+      total: result.total,
+      truncated: result.total > result.items.length,
     };
   }
 }

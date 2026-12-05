@@ -224,3 +224,31 @@ describe('desktop radar 数据层封装', () => {
     }
   });
 });
+
+
+describe('B3 CSV 截断元数据', () => {
+  it('150 条命中时导出前 100 条并标记 truncated', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-radar-ui-'));
+    try {
+      const items = Array.from({ length: 150 }, (_, index) =>
+        item({
+          radar_item_id: `r_${String(index).padStart(8, '0')}`,
+          url: `https://example.com/${index}`,
+          title: `条目 ${index}`,
+        }),
+      );
+      await seed(root, items);
+      const radar = await RadarData.create({ root, env: {}, now: NOW });
+      const csv = await radar.exportCsv({ page: 1, pageSize: 100 });
+      expect(csv.rows).toBe(100);
+      expect(csv.total).toBe(150);
+      expect(csv.truncated).toBe(true);
+      const lines = csv.content.replace(String.fromCharCode(0xfeff), '').trim().split(String.fromCharCode(10));
+      expect(lines).toHaveLength(101);
+      expect(csv.content).toContain('条目 0');
+      expect(csv.content).not.toContain('条目 149');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

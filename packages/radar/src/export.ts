@@ -20,12 +20,19 @@ export const RADAR_CSV_COLUMNS = [
 
 type Column = (typeof RADAR_CSV_COLUMNS)[number];
 
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+/** 防 CSV 公式注入：以 = + - @ / Tab / CR 开头时前置单引号，保留正常文本。 */
+export function neutralizeFormula(value: string): string {
+  return FORMULA_PREFIX.test(value) ? `'${value}` : value;
+}
+
 function cell(item: RadarItem, column: Column): string {
   const value: unknown = column === 'like_fan_ratio' ? item.like_fan_ratio : item[column];
   if (value === null || value === undefined || value === '') {
     return 'N/A';
   }
-  return String(value);
+  return neutralizeFormula(String(value));
 }
 
 function quote(value: string): string {
