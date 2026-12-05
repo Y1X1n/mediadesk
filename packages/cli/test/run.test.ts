@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { MdeskError } from '@mediadesk/core';
 import { runCli } from '../src/run.js';
 import type { CommandContext } from '../src/define.js';
-import { command as doctorCommand } from '../src/commands/doctor.command.js';
 import { command as accountInitCommand } from '../src/commands/account-init.command.js';
 import { command as corpusAddCommand } from '../src/commands/corpus-add.command.js';
 import { command as sheetNewCommand } from '../src/commands/sheet-new.command.js';
@@ -100,21 +99,6 @@ describe('runCli（进程内）', () => {
     try {
       expect(await runCli({ argv: ['--version'], env: {} })).toBe(0);
       expect(capture.stdout.join('').trim()).toBe('0.1.0');
-    } finally {
-      capture.restore();
-    }
-  });
-
-  it('桩命令 doctor 在 JSON 模式输出 envelope 并退出 6', async () => {
-    const capture = captureOutput();
-    try {
-      expect(await runCli({ argv: ['doctor', '--json'], env: {} })).toBe(6);
-      const lines = capture.stdout.join('').trim().split('\n');
-      expect(lines).toHaveLength(1);
-      const envelope = JSON.parse(lines[0]!) as { ok: boolean; error: { code: string } };
-      expect(envelope.ok).toBe(false);
-      expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
-      expect(capture.stderr.join('')).toContain('MD_NOT_IMPLEMENTED');
     } finally {
       capture.restore();
     }
@@ -236,10 +220,9 @@ describe('runCli（进程内）', () => {
     }
   });
 
-  it('四个桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
+  it('三个桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
     const dummy = {} as CommandContext;
     for (const command of [
-      doctorCommand,
       accountInitCommand,
       corpusAddCommand,
       sheetNewCommand,
