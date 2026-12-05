@@ -1,0 +1,59 @@
+{
+  "sprint": "Sprint 1",
+  "repo": "Y1X1n/mediadesk",
+  "branch": "main",
+  "revision": "3ea89db",
+  "revisionSubject": "feat(desktop): 实现只读 6 步看板骨架（I7） (#15)",
+  "worktree": ".worktrees/acceptance",
+  "verifiedAt": "2026-12-05T13:20:00Z",
+  "environment": {
+    "platform": "win32 x64",
+    "osVersion": "10.0.26200",
+    "shell": "E:/Git/bin/bash.exe",
+    "node": "24.11.1",
+    "pnpm": "12.26.0",
+    "electron": "45.6.1",
+    "playwright": "1.65.2",
+    "offline": true,
+    "apiKeysPresent": false,
+    "networkDuringTests": false
+  },
+  "verdict": "PASS",
+  "dChecks": [
+    { "id": "D1", "status": "PASS", "evidence": "node 24.11.1 >= 22.19.0；pnpm 12.26.0；pnpm install --frozen-lockfile EXIT=0" },
+    { "id": "D2", "status": "PASS", "evidence": "build/typecheck/lint/test/coverage 全 EXIT=0；24 files / 260 tests；lines 83.30% / branches 81.81%；path-guard、state/transitions 100%，doctor branch 100%" },
+    { "id": "D3", "status": "PASS", "evidence": "mdesk --help 含 doctor/account/corpus/sheet；--version=0.1.0；命令自动发现" },
+    { "id": "D4", "status": "PASS", "evidence": "doctor 离线 EXIT=0、stdout 单行、summary.fail=0；--strict 于 warning 夹具 EXIT=3；无 warning 的 strict 根 EXIT=0、fail=0" },
+    { "id": "D5", "status": "PASS", "evidence": "acc_a(mode=1)/acc_b(mode=3) 物理隔离；handbook 解析通过；acc_b matrix_group_id=acc_b；重复创建 EXIT=4、MD_ACC_EXISTS" },
+    { "id": "D6", "status": "PASS", "evidence": "corpus add 文本与文件；c_6ce7bec4 同文去重 duplicate=true；c_3eae0b7d BOM/CRLF 归一、sha256 一致、char_count=18" },
+    { "id": "D7", "status": "PASS", "evidence": "sheet new acc_a/acc_b 生成 1_brief、confirmed_at=null、status_history=1；ID 唯一；framework/corpus 绑定" },
+    { "id": "D8", "status": "PASS", "evidence": "非法账号/重复账号/非法 framework/绝对 framework/跨账号 corpus/file+text 同用/未知命令/字面密钥/非法 provider schema 均按 SPEC 返回 MD_* 与退出码；无密钥泄露与绝对路径" },
+    { "id": "D9", "status": "PASS", "evidence": "pi-extension test 1 passed；无 LLM/网络调用；session smoke EXIT=0" },
+    { "id": "D10", "status": "PASS", "evidence": "pnpm e2e:desktop 5 passed；1440×900 CSS 视口 6 列可见、列宽>=130、board.scrollWidth<=clientWidth；账号切换与详情可操作" },
+    { "id": "D11", "status": "PASS", "evidence": "空账号/空列表/错误态截图；非法 sheet.json 显示 MD_SCHEMA_INVALID 错误面板，不崩溃" },
+    { "id": "D12", "status": "PASS", "evidence": "MEDIADESK_OFFLINE=1 且无 API key 下复跑 D1-D11；doctor 离线通过、无网络请求" },
+    { "id": "D13", "status": "PASS", "evidence": "PR #9-#16 均 MERGED、每 PR 关联 Issue（#1-#7）；CI run 47523483828 completed success（ubuntu-latest/windows-latest 双绿）；main 最新绿" },
+    { "id": "D14", "status": "PASS", "evidence": "docs/evidence/sprint1/ 含三张真实 Electron 截图、desktop-e2e.txt、cli-*.json/txt、acceptance-cli.txt、acceptance-summary.json、acceptance-report.md" }
+  ],
+  "residualRisks": [
+    "main 上缺少 DEV_SPEC §1.1/§4.2 要求的 config/providers.example.json；本验收以 §4.2 自建夹具替代（非阻塞，但建议补文档夹具）",
+    "fresh machine 首次 pnpm e2e:desktop 需要 Electron 二进制（本次通过 ELECTRON_MIRROR 镜像安装）；建议在文档/CI 中固定安装步骤",
+    "desktop E2E 未纳入 CI，仅在 Windows 本机执行；renderer 的 main/preload 未被覆盖率阈值纳入",
+    "doctor --online 可达性检查未执行（网络关闭）；由单元测试注入 reachability 覆盖"
+  ],
+  "uncovered": [
+    "macOS / Linux 桌面渲染（仅 Windows 本机 E2E）",
+    "doctor --online 真实网络可达性",
+    "Live Agent host 接入（Sprint 2 范围）"
+  ],
+  "evidenceFiles": [
+    "acceptance-report.md",
+    "acceptance-cli.txt",
+    "acceptance-summary.json",
+    "desktop-empty-1280x800.png",
+    "desktop-populated-1440x900.png",
+    "desktop-error-1440x900.png",
+    "desktop-e2e.txt",
+    "README.md"
+  ]
+}
