@@ -61,6 +61,10 @@ export const ERROR_CODES = {
   MD_SCRIPT_DEAI_FAILED: 1,
   MD_SCRIPT_ACCOUNT_AMBIGUOUS: 1,
   MD_SCRIPT_DEDUP_FAILED: 1,
+  // 桌面任务（S2-5）
+  MD_TASK_NOT_FOUND: 1,
+  MD_TASK_INVALID: 1,
+  MD_TASK_INTERRUPTED: 6,
 } as const;
 
 export interface MdeskErrorOptions {

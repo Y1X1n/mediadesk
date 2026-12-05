@@ -7,15 +7,22 @@ import {
 } from 'react';
 import type {
   AccountDto,
+  AgentInfoDto,
   AppInfoDto,
+  ArtifactPreviewDto,
   DisplaySheetStatus,
   SheetArtifactDto,
   SheetIssueDto,
   SheetReadDto,
   SheetStepDto,
   SheetSummaryDto,
+  TaskDto,
   UiError,
 } from '../../shared/ipc';
+import { NewSheetModal } from './components/NewSheetModal';
+import { WorkflowPanel } from './components/WorkflowPanel';
+import { TaskPanel } from './components/TaskPanel';
+import { AgentPanel } from './components/AgentPanel';
 
 const COLUMNS = [
   { status: '1_brief', number: 1, label: '立项', tone: 'grey' },
@@ -139,22 +146,7 @@ function PanelLoading({ testId }: { testId: string }) {
   );
 }
 
-function AgentPanel() {
-  return (
-    <section className="agent-panel" data-testid="agent-placeholder" aria-label="Agent 面板">
-      <h3>Agent（Sprint 2）</h3>
-      <p>Agent 未接入（Sprint 2）</p>
-      <textarea
-        disabled
-        aria-label="Agent 输入（未接入）"
-        placeholder="Agent 未接入，Sprint 2 接入"
-      />
-      <button type="button" className="secondary-button" disabled>
-        Sprint 2 接入
-      </button>
-    </section>
-  );
-}
+
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -171,8 +163,15 @@ export default function App() {
   const [detailError, setDetailError] = useState<UiError | null>(null);
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [agentInfo, setAgentInfo] = useState<AgentInfoDto | null>(null);
+  const [showNewSheet, setShowNewSheet] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
 
   const sheetRequest = useRef(0);
+  const selectedAccountRef = useRef<string | null>(null);
+  const selectedSheetRef = useRef<string | null>(null);
   const detailRequest = useRef(0);
   const stepRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -267,6 +266,14 @@ export default function App() {
         }
         return list.find((account) => account.valid)?.id ?? list[0]?.id ?? null;
       });
+      const taskResult = await window.mdesk.tasks.list();
+      if (taskResult.ok) {
+        setTasks(taskResult.data.tasks);
+      }
+      const agentResult = await window.mdesk.agent.info();
+      if (agentResult.ok) {
+        setAgentInfo(agentResult.data);
+      }
       setReloadToken((value) => value + 1);
     } catch (error) {
       setFatalError(errorFromUnknown(error));
@@ -278,6 +285,49 @@ export default function App() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    selectedAccountRef.current = selectedAccountId;
+  }, [selectedAccountId]);
+  useEffect(() => {
+    selectedSheetRef.current = selectedSheetId;
+  }, [selectedSheetId]);
+
+  useEffect(() => {
+    const unsubscribe = window.mdesk.tasks.onEvent((task) => {
+      setTasks((previous) => {
+        const next = previous.filter((item) => item.taskId !== task.taskId);
+        return [task, ...next].sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      });
+      if (task.status !== 'succeeded') {
+        return;
+      }
+      const resultStatus =
+        task.result !== null && typeof task.result['status'] === 'string'
+          ? task.result['status']
+          : null;
+      if (task.sheetId !== null && resultStatus !== null) {
+        setSheets((previous) =>
+          previous.map((sheet) =>
+            sheet.sheetId === task.sheetId
+              ? { ...sheet, status: resultStatus as DisplaySheetStatus }
+              : sheet,
+          ),
+        );
+      }
+      const accountId = selectedAccountRef.current;
+      const sheetId = selectedSheetRef.current;
+      if (accountId !== null && task.accountId === accountId && task.sheetId !== null && task.sheetId === sheetId) {
+        void loadDetail(accountId, sheetId);
+      }
+      void window.mdesk.agent.info().then((result) => {
+        if (result.ok) {
+          setAgentInfo(result.data);
+        }
+      });
+    });
+    return unsubscribe;
+  }, [loadDetail]);
 
   useEffect(() => {
     if (selectedAccountId === null) {
@@ -328,6 +378,48 @@ export default function App() {
     }
     if (selectedAccountId !== null) {
       void loadDetail(selectedAccountId, summary.sheetId);
+    }
+  };
+
+  const handleTaskCreated = (task: TaskDto) => {
+    setTasks((previous) => [task, ...previous.filter((item) => item.taskId !== task.taskId)]);
+    setSelectedTaskId(task.taskId);
+  };
+
+  const handleTaskSelect = (task: TaskDto) => {
+    setSelectedTaskId(task.taskId);
+  };
+
+  const handleTaskCancel = async (task: TaskDto) => {
+    const result = await window.mdesk.tasks.cancel({ taskId: task.taskId });
+    if (result.ok) {
+      handleTaskCreated(result.data);
+    }
+  };
+
+  const handleTaskRetry = async (task: TaskDto) => {
+    const result = await window.mdesk.tasks.retry({ taskId: task.taskId });
+    if (result.ok) {
+      handleTaskCreated(result.data);
+    }
+  };
+
+  const handleNewSheetCompleted = () => {
+    setShowNewSheet(false);
+    void loadAll();
+  };
+
+  const handleArtifactPreview = async (artifact: SheetArtifactDto) => {
+    if (artifact.path === null || detail === null) {
+      return;
+    }
+    const result = await window.mdesk.sheet.artifactPreview({
+      accountId: detail.sheet.accountId,
+      sheetId: detail.sheet.sheetId,
+      path: artifact.path,
+    });
+    if (result.ok) {
+      setArtifactPreview(result.data);
     }
   };
 
@@ -389,10 +481,10 @@ export default function App() {
             type="button"
             className="primary-button"
             data-testid="new-sheet-button"
-            disabled
-            title="由 CLI 创建"
+            disabled={accounts.length === 0}
+            onClick={() => setShowNewSheet(true)}
           >
-            新建制片单（由 CLI 创建）
+            新建制片单
           </button>
         </div>
       </header>
@@ -648,11 +740,13 @@ export default function App() {
                   <ul className="artifact-list" data-testid="artifact-list">
                     {detail.artifacts.map((artifact: SheetArtifactDto) => (
                       <li className="artifact-item" data-testid="artifact-item" key={artifact.label}>
-                        <span className="artifact-label">{artifact.label}</span>
-                        <code className="artifact-path">{artifact.path}</code>
-                        <span className={artifact.exists ? 'artifact-ok' : 'artifact-missing'}>
-                          {artifact.exists ? '存在' : '缺失'}
-                        </span>
+                        <button type="button" className="artifact-link" onClick={() => void handleArtifactPreview(artifact)} disabled={!artifact.exists}>
+                          <span className="artifact-label">{artifact.label}</span>
+                          <code className="artifact-path">{artifact.path}</code>
+                          <span className={artifact.exists ? 'artifact-ok' : 'artifact-missing'}>
+                            {artifact.exists ? '预览' : '缺失'}
+                          </span>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -671,12 +765,49 @@ export default function App() {
                     ))}
                   </ul>
                 )}
+
+                <h3>Step 1–3 执行</h3>
+                <WorkflowPanel
+                  detail={detail}
+                  onTask={handleTaskCreated}
+                  onRefresh={() => {
+                    if (selectedAccountId !== null && selectedSheetId !== null) {
+                      void loadDetail(selectedAccountId, selectedSheetId);
+                    }
+                  }}
+                />
+                {artifactPreview !== null && (
+                  <div className="artifact-preview" data-testid="artifact-preview">
+                    <div className="panel-heading"><h3>产物预览</h3><button type="button" className="text-button" onClick={() => setArtifactPreview(null)}>关闭</button></div>
+                    {artifactPreview.kind === 'image' ? (
+                      <img src={artifactPreview.content} alt="产物预览" />
+                    ) : (
+                      <pre>{artifactPreview.content}</pre>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
-            <AgentPanel />
+            <AgentPanel info={agentInfo} />
+            <TaskPanel
+              tasks={tasks}
+              selectedTaskId={selectedTaskId}
+              onSelect={handleTaskSelect}
+              onCancel={(task) => void handleTaskCancel(task)}
+              onRetry={(task) => void handleTaskRetry(task)}
+            />
           </aside>
         </main>
+      )}
+      {showNewSheet && (
+        <NewSheetModal
+          accounts={accounts}
+          defaultAccountId={selectedAccountId}
+          onClose={() => setShowNewSheet(false)}
+          onSubmitted={handleTaskCreated}
+          onCompleted={handleNewSheetCompleted}
+        />
       )}
     </div>
   );

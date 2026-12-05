@@ -5,9 +5,11 @@ import {
   isSheetId,
   listAccounts,
   parseSheet,
+  parseScriptVariant,
   resolveAccountPath,
   resolveSheetPath,
   toMdeskError,
+  type ScriptVariant,
   type Sheet,
 } from '@mediadesk/core';
 import type {
@@ -20,6 +22,8 @@ import type {
   SheetStepDto,
   SheetSummaryDto,
   SheetsDto,
+  ScriptVariantSummaryDto,
+  ArtifactPreviewDto,
 } from '../shared/ipc.js';
 
 const SHEET_STATUS_ORDER = [
@@ -190,6 +194,84 @@ function buildSteps(sheet: Sheet): SheetStepDto[] {
   });
 }
 
+async function readVariants(
+  root: string,
+  accountId: string,
+  sheetId: string,
+): Promise<ScriptVariantSummaryDto[]> {
+  const dir = resolveSheetPath(root, accountId, sheetId, 'variants', 'variants');
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const variants: ScriptVariantSummaryDto[] = [];
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name, 'en'))) {
+    if (!entry.isFile() || !/^v[1-3]_[a-z]+\.json$/.test(entry.name)) {
+      continue;
+    }
+    try {
+      const path = resolveSheetPath(
+        root,
+        accountId,
+        sheetId,
+        `variants/${entry.name}`,
+        'script_variant',
+      );
+      const variant = parseScriptVariant(
+        JSON.parse(await readFile(path, 'utf8')) as unknown,
+      ) as ScriptVariant;
+      variants.push({
+        variantId: variant.variant_id,
+        angle: variant.angle,
+        title: variant.title,
+        hook: variant.hook,
+        bodyExcerpt: excerpt(variant.body_markdown, 120),
+        cta: variant.cta,
+        deaiPassed: variant.deai?.passed === true,
+        dedupMaxSimilarity: variant.dedup?.max_similarity ?? null,
+      });
+    } catch {
+      // 损坏变体不阻塞制片单详情；任务/错误仍可从文件诊断。
+    }
+  }
+  return variants;
+}
+
+/** 产物预览：只接受 sheet 内相对路径，经过 path-guard，单文件上限 1MB。 */
+export async function readArtifactPreview(
+  root: string,
+  accountId: string,
+  sheetId: string,
+  relativePath: string,
+): Promise<ArtifactPreviewDto> {
+  const absolute = resolveSheetPath(root, accountId, sheetId, relativePath, 'artifact');
+  const metadata = await stat(absolute);
+  if (!metadata.isFile() || metadata.size > 1_000_000) {
+    throw new MdeskError('MD_SCHEMA_INVALID', '产物不存在或超过预览上限', {
+      details: { path: relativePath },
+    });
+  }
+  const bytes = await readFile(absolute);
+  const lower = relativePath.toLowerCase();
+  if (lower.endsWith('.svg') || lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    const mimeType = lower.endsWith('.svg')
+      ? 'image/svg+xml'
+      : lower.endsWith('.png')
+        ? 'image/png'
+        : 'image/jpeg';
+    return {
+      kind: 'image',
+      content: `data:${mimeType};base64,${bytes.toString('base64')}`,
+      mimeType,
+      truncated: false,
+    };
+  }
+  const text = bytes.toString('utf8');
+  return { kind: 'text', content: text, truncated: false };
+}
+
 export async function readSheetDetail(
   root: string,
   accountId: string,
@@ -256,5 +338,5 @@ export async function readSheetDetail(
     awaitingConfirmation,
     steps: buildSteps(sheet),
   };
-  return { sheet: detail, artifacts, issues };
+  return { sheet: detail, artifacts, issues, variants: await readVariants(root, accountId, sheetId) };
 }

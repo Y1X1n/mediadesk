@@ -13,6 +13,9 @@ import { createDesktopFixtures, type DesktopFixtures } from './fixtures.js';
 
 const MAIN = fileURLToPath(new URL('../dist/main/index.js', import.meta.url));
 const EVIDENCE = fileURLToPath(new URL('../../../docs/evidence/sprint1', import.meta.url));
+const WORKFLOW_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v2.1/desktop-step1-3', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -26,6 +29,7 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   fixtures = await createDesktopFixtures();
   await mkdir(EVIDENCE, { recursive: true });
+  await mkdir(WORKFLOW_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -43,7 +47,12 @@ interface Launched {
 async function launch(root: string, env: NodeJS.ProcessEnv = {}): Promise<Launched> {
   const app = await electron.launch({
     args: [MAIN, `--root=${root}`],
-    env: { ...process.env, ...FIXTURE_ENV, ...env },
+    env: {
+      ...process.env,
+      ...FIXTURE_ENV,
+      MEDESK_E2E_APP_DIR: join(root, '.task-state'),
+      ...env,
+    },
   });
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
@@ -173,7 +182,7 @@ test('空制片单状态与六列骨架', async () => {
     await expect(page.getByTestId('empty-sheets')).toBeVisible();
     await expect(page.getByTestId('empty-sheets')).toContainText('mdesk sheet new');
     await expect(page.locator('[data-testid^="column-"]')).toHaveCount(6);
-    await expect(page.getByTestId('new-sheet-button')).toBeDisabled();
+    await expect(page.getByTestId('new-sheet-button')).toBeEnabled();
   } finally {
     await app.close();
   }
@@ -260,7 +269,7 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     expect(security.processType).toBe('undefined');
     expect(security.moduleType).toBe('undefined');
     expect(security.fsType).toBe('undefined');
-    expect(security.apiKeys).toEqual(['accounts', 'app', 'sheet', 'sheets']);
+    expect(security.apiKeys).toEqual(['accounts', 'agent', 'app', 'sheet', 'sheets', 'tasks']);
     expect(security.appKeys).toEqual(['info']);
     expect(security.hasRawInvoke).toBe(false);
     expect(security.csp).toContain("default-src 'self'");
@@ -331,6 +340,55 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     await page.keyboard.press('Control+r');
     await expect(page.getByTestId('account-item')).toHaveCount(2);
     await expect(page.getByTestId('sheet-card').first()).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('Step 1–3 可执行：新建确认、3 版脚本、人工选择、筹备产物预览', async () => {
+  const { app, page } = await launch(fixtures.emptySheets);
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(1);
+    await expect(page.getByTestId('new-sheet-button')).toBeEnabled();
+    await page.getByTestId('new-sheet-button').click();
+    await expect(page.getByTestId('new-sheet-modal')).toBeVisible();
+    await page.getByTestId('step1-idea').fill('早上七点开门备料，老客带新客的真实一天。');
+    await page.getByTestId('step1-goal').selectOption('traffic');
+    await page.getByTestId('step1-confirm').check();
+    await page.screenshot({
+      path: join(WORKFLOW_EVIDENCE, 'step1-form-1440x900.png'),
+      fullPage: false,
+    });
+    await page.getByTestId('step1-submit').click();
+    await expect(page.getByTestId('sheet-card')).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByTestId('new-sheet-modal')).toHaveCount(0, { timeout: 20_000 });
+
+    await page.getByTestId('sheet-card').click();
+    await expect(page.getByTestId('workflow-panel')).toBeVisible();
+    await expect(page.getByTestId('agent-panel')).toContainText('gpt-4.1');
+    await expect(page.getByTestId('agent-panel')).toContainText('compat_api');
+    await page.getByTestId('script-generate-button').click();
+    await expect(page.getByTestId('variants-list')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('variant-card')).toHaveCount(3);
+    await expect(page.getByTestId('variant-card').first()).toContainText('去 AI 味通过');
+    await page.getByTestId('variants-list').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(WORKFLOW_EVIDENCE, 'step2-variants-1440x900.png'),
+      fullPage: false,
+    });
+    await page.getByTestId('variant-select').first().click();
+    await expect(page.getByTestId('prep-generate-button')).toBeEnabled({ timeout: 20_000 });
+    await page.getByTestId('prep-generate-button').click();
+    await expect(page.getByTestId('artifact-item').filter({ hasText: '提词器' })).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId('artifact-item').filter({ hasText: '提词器' }).getByRole('button').click();
+    await expect(page.getByTestId('artifact-preview')).toContainText('提词器');
+    await page.getByTestId('artifact-preview').scrollIntoViewIfNeeded();
+    await expect(page.getByTestId('task-item')).not.toHaveCount(0);
+    await expect(page.getByTestId('task-panel')).toContainText('任务与日志');
+    await page.screenshot({
+      path: join(WORKFLOW_EVIDENCE, 'step3-preview-1440x900.png'),
+      fullPage: false,
+    });
   } finally {
     await app.close();
   }

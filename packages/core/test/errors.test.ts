@@ -26,6 +26,9 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_SCRIPT_DEAI_FAILED', '去 AI 失败').exitCode).toBe(1);
     expect(new MdeskError('MD_SCRIPT_ACCOUNT_AMBIGUOUS', '账号歧义').exitCode).toBe(1);
     expect(new MdeskError('MD_SCRIPT_DEDUP_FAILED', '查重失败').exitCode).toBe(1);
+    expect(new MdeskError('MD_TASK_NOT_FOUND', '任务不存在').exitCode).toBe(1);
+    expect(new MdeskError('MD_TASK_INVALID', '任务非法').exitCode).toBe(1);
+    expect(new MdeskError('MD_TASK_INTERRUPTED', '任务中断').exitCode).toBe(6);
   });
 
   it('保留结构化 details 与 remediation', () => {

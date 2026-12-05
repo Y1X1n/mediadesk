@@ -1,14 +1,25 @@
 import { basename } from 'node:path';
-import { ipcMain } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
 import { z } from 'zod';
 import {
   MdeskError,
   accountIdSchema,
+  resolveAppStateDir,
   sheetIdSchema,
   toMdeskError,
 } from '@mediadesk/core';
-import type { UiResult } from '../shared/ipc.js';
-import { readAccountList, readSheetDetail, readSheetList } from './data.js';
+import type {
+  CreateSheetTaskInput,
+  ScriptTaskInput,
+  SelectScriptTaskInput,
+  TaskDto,
+  TaskFilterInput,
+  UiResult,
+} from '../shared/ipc.js';
+import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
+import { readAgentInfo } from './agent.js';
+import { TaskQueue } from './tasks.js';
+import { createTaskExecutors } from './workflows.js';
 
 const emptyInput = z.object({}).strict();
 const accountInput = z.object({ accountId: accountIdSchema }).strict();
@@ -57,9 +68,48 @@ async function invoke<T>(work: () => Promise<T>): Promise<UiResult<T>> {
 export interface IpcContext {
   root: string;
   version: string;
+  appDir?: string;
 }
 
-export function registerIpc(context: IpcContext): void {
+const taskIdSchema = z.string().regex(/^t_[a-f0-9]{8}$/);
+const createSheetTaskSchema = z
+  .object({
+    accountId: accountIdSchema,
+    idea: z.string().min(1).max(2000),
+    goal: z.enum(['traffic', 'persona', 'conversion']).optional(),
+    framework: z.string().min(1).max(300).optional(),
+    corpusIds: z.array(z.string().min(1).max(100)).max(10).optional(),
+  })
+  .strict();
+const scriptTaskSchema = z
+  .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
+  .strict();
+const selectTaskSchema = scriptTaskSchema
+  .extend({ variantId: z.enum(['v1', 'v2', 'v3']) })
+  .strict();
+const taskFilterSchema = z
+  .object({
+    status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),
+    type: z.enum(['sheet_new', 'script_generate', 'sheet_select', 'prep_generate']).optional(),
+  })
+  .strict();
+const taskIdInputSchema = z.object({ taskId: taskIdSchema }).strict();
+
+function broadcastTask(task: TaskDto): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send('mdesk:task:event', task);
+  }
+}
+
+export async function registerIpc(context: IpcContext): Promise<void> {
+  const appDir = context.appDir ?? process.env['MEDESK_E2E_APP_DIR'] ?? resolveAppStateDir({ env: process.env });
+  const queue = new TaskQueue({
+    root: context.root,
+    appDir,
+    executors: createTaskExecutors({ root: context.root, appDir }),
+    onEvent: broadcastTask,
+  });
+  await queue.init();
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -92,6 +142,95 @@ export function registerIpc(context: IpcContext): void {
     return invoke(async () => {
       const input = parseInput(sheetInput, payload);
       return readSheetDetail(context.root, input.accountId, input.sheetId);
+    });
+  });
+
+  ipcMain.handle('mdesk:sheet:artifact-preview', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(
+        sheetInput.extend({ path: z.string().min(1).max(500) }).strict(),
+        payload,
+      );
+      return readArtifactPreview(context.root, input.accountId, input.sheetId, input.path);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const filter = parseInput(taskFilterSchema, payload ?? {});
+      return { tasks: await queue.list(filter as TaskFilterInput) };
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:get', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(taskIdInputSchema, payload);
+      return queue.get(input.taskId);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:create-sheet', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(createSheetTaskSchema, payload) as CreateSheetTaskInput;
+      return queue.create('sheet_new', input as unknown as Record<string, unknown>);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:generate-script', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(scriptTaskSchema, payload) as ScriptTaskInput;
+      return queue.create('script_generate', input as unknown as Record<string, unknown>);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:select-script', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(selectTaskSchema, payload) as SelectScriptTaskInput;
+      return queue.create('sheet_select', input as unknown as Record<string, unknown>);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:generate-prep', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(scriptTaskSchema, payload) as ScriptTaskInput;
+      return queue.create('prep_generate', input as unknown as Record<string, unknown>);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:cancel', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(taskIdInputSchema, payload);
+      return queue.cancel(input.taskId);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:retry', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(taskIdInputSchema, payload);
+      return queue.retry(input.taskId);
+    });
+  });
+
+  ipcMain.handle('mdesk:tasks:export', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(
+        z.object({
+          format: z.enum(['csv', 'json']),
+          taskId: taskIdSchema.optional(),
+        }).strict(),
+        payload,
+      );
+      return {
+        format: input.format,
+        content: await queue.exportLogs(input.format, input.taskId),
+      };
+    });
+  });
+
+  ipcMain.handle('mdesk:agent:info', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return readAgentInfo(context.root, await queue.list(), { appDir });
     });
   });
 }

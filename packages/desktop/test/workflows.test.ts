@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  initAccount,
+  parseSheet,
+  resolveAccountPath,
+} from '@mediadesk/core';
+import { readAgentInfo } from '../src/main/agent.js';
+import { createTaskExecutors, createFixtureEngine } from '../src/main/workflows.js';
+import type { TaskRecord } from '../src/main/tasks.js';
+
+function task(input: Record<string, unknown>): TaskRecord {
+  return {
+    schema_version: 1,
+    task_id: 't_12345678',
+    type: 'sheet_new',
+    status: 'running',
+    progress: 0,
+    attempts: 0,
+    max_retries: 1,
+    account_id: typeof input['accountId'] === 'string' ? input['accountId'] : null,
+    sheet_id: typeof input['sheetId'] === 'string' ? input['sheetId'] : null,
+    input,
+    result: null,
+    last_error: null,
+    logs: [],
+    created_at: '2026-01-02T00:00:00.000Z',
+    started_at: '2026-01-02T00:00:00.000Z',
+    finished_at: null,
+    heartbeat_at: null,
+  };
+}
+
+const context = {
+  signal: new AbortController().signal,
+  report: async () => undefined,
+};
+
+describe('Step 1–3 workflow executors', () => {
+  it('sheet_new 确认、script_generate、select、prep_generate 全链路', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-workflow-root-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-workflow-app-'));
+    try {
+      await initAccount({ root, id: 'acc_a', mode: 1, role: '主理人', audience: '本地顾客' });
+      const executors = createTaskExecutors({ root, appDir });
+      const created = await executors.sheet_new!(
+        task({ accountId: 'acc_a', idea: '早上七点开门备料的真实一天。', goal: 'traffic' }),
+        context,
+      );
+      const sheetId = (created as { sheetId: string }).sheetId;
+      const sheetPath = resolveAccountPath(root, 'acc_a', `sheets/${sheetId}/sheet.json`);
+      const sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+      expect(sheet.step1_brief.confirmed_at).not.toBeNull();
+
+      const generated = await executors.script_generate!(
+        task({ accountId: 'acc_a', sheetId }),
+        context,
+      );
+      expect((generated as { generated: number }).generated).toBe(3);
+      const selected = await executors.sheet_select!(
+        task({ accountId: 'acc_a', sheetId, variantId: 'v1' }),
+        context,
+      );
+      expect((selected as { status: string }).status).toBe('2_scripted');
+
+      const prep = await executors.prep_generate!(
+        task({ accountId: 'acc_a', sheetId }),
+        context,
+      );
+      expect((prep as { status: string }).status).toBe('3_prepped');
+      const updated = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+      expect(updated.status).toBe('3_prepped');
+      expect(updated.step3_prep?.teleprompter_file).toBe('prep/teleprompter.md');
+      expect(updated.step3_prep?.shot_list_file).toBe('prep/shot_list.md');
+      expect(updated.step3_prep?.generated_images?.[0]?.path).toBe('prep/images/cover.svg');
+      expect(await readFile(join(root, 'workspaces', 'acc_a', 'sheets', sheetId, 'prep', 'teleprompter.md'), 'utf8')).toContain('提词器');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('prep 在未完成脚本时拒绝；fixture engine 三方法可调用', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-workflow-root-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-workflow-app-'));
+    try {
+      await initAccount({ root, id: 'acc_b', mode: 2, role: '主理人', audience: '本地顾客' });
+      const executors = createTaskExecutors({ root, appDir });
+      const created = await executors.sheet_new!(
+        task({ accountId: 'acc_b', idea: '后厨备料。', goal: 'persona' }),
+        context,
+      );
+      const sheetId = (created as { sheetId: string }).sheetId;
+      const error = await executors.prep_generate!(
+        task({ accountId: 'acc_b', sheetId }),
+        context,
+      ).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'MD_SCHEMA_INVALID' });
+
+      const engine = createFixtureEngine();
+      const generated = await engine.generate({
+        accountId: 'acc_b',
+        sheetId,
+        variantId: 'v2',
+        angle: 'story',
+        attempt: 0,
+        systemPrompt: 's',
+        untrustedContext: 'u',
+        sheet: parseSheet(JSON.parse(await readFile(resolveAccountPath(root, 'acc_b', `sheets/${sheetId}/sheet.json`), 'utf8')) as unknown),
+        handbook: (await import('@mediadesk/core')).parseHandbook(
+          JSON.parse(await readFile(resolveAccountPath(root, 'acc_b', 'handbook.json'), 'utf8')) as unknown,
+        ),
+      });
+      expect(generated.title.length).toBeGreaterThan(0);
+      expect(await engine.deaiQa({ accountId: 'acc_b', sheetId, text: 'x', blacklistHits: [], catchphrases: [], systemPrompt: 's' })).toBe('x');
+      expect(await engine.dedupRewrite({ accountId: 'acc_b', sheetId, text: 'x', maxSimilarity: 1, matchedSheetIds: [], systemPrompt: 's' })).toContain('x');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Agent 信息：未配置/配置/错误三态', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-agent-root-'));
+    try {
+      const unconfigured = await readAgentInfo(root, [], { appDir: join(root, 'app') });
+      expect(unconfigured.status).toBe('unconfigured');
+
+      await (await import('node:fs/promises')).mkdir(join(root, 'config'), { recursive: true });
+      await (await import('node:fs/promises')).writeFile(
+        join(root, 'config', 'providers.json'),
+        JSON.stringify({
+          schema_version: 1,
+          auth_channels: { compat_api: { type: 'api_key', api_key_env: 'COMPAT_KEY' } },
+          task_routing: { script_variants: { primary: 'compat_api:gpt-4.1' } },
+          budget_guard: { daily_api_limit_cny: 10, max_images_per_sheet: 2 },
+        }),
+        'utf8',
+      );
+      const configured = await readAgentInfo(root, [], { appDir: join(root, 'app') });
+      expect(configured).toMatchObject({ status: 'configured', model: 'gpt-4.1', channel: 'compat_api' });
+      expect(configured.budget.limitCny).toBe(10);
+
+      await (await import('node:fs/promises')).writeFile(join(root, 'config', 'providers.json'), '{broken', 'utf8');
+      const errored = await readAgentInfo(root, [], { appDir: join(root, 'app') });
+      expect(errored.status).toBe('error');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
