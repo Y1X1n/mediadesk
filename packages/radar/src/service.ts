@@ -194,11 +194,30 @@ export class RadarService {
     const items = [];
     let duplicates = 0;
     for (const raw of rawItems) {
-      const saved = await this.store.save(raw, source);
-      if (saved.duplicate) {
-        duplicates += 1;
-      } else {
-        items.push(saved.item);
+      try {
+        const saved = await this.store.save(raw, source);
+        if (saved.duplicate) {
+          duplicates += 1;
+        } else {
+          items.push(saved.item);
+        }
+      } catch (error) {
+        const normalized = isMdeskError(error)
+          ? error
+          : radarError(RADAR_FETCH_FAILED, '雷达条目入库失败', {
+              cause: error,
+              remediation: '检查条目 URL/字段/许可后重试',
+              details: { sourceId: source.id },
+            });
+        await appendRadarAudit(
+          {
+            ...auditBase,
+            result: 'failure',
+            error_code: normalized.code,
+          },
+          this.options,
+        );
+        throw normalized;
       }
     }
     await appendRadarAudit(
@@ -224,8 +243,8 @@ export class RadarService {
     });
   }
 
-  async listTopics(): Promise<RadarTopic[]> {
-    return this.store.listTopics();
+  async listTopics(accountId: string): Promise<RadarTopic[]> {
+    return this.store.listTopics(accountId);
   }
 
   getConfig(): RadarConfig {

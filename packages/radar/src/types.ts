@@ -2,9 +2,10 @@ import type {
   RadarForm,
   RadarItem,
   RadarSourceKind,
+  RadarTopic,
 } from '@mediadesk/core';
 
-export type { RadarForm, RadarItem, RadarSourceKind };
+export type { RadarForm, RadarItem, RadarSourceKind, RadarTopic };
 
 export type RadarLicense = RadarItem['license'];
 
@@ -43,6 +44,7 @@ export interface RadarRawItem {
   form?: RadarForm;
   rawHash?: string;
   evidencePath?: string;
+  accountId?: string;
 }
 
 export interface RadarAdapterQuery {
@@ -127,18 +129,9 @@ export interface RadarSearchResult {
   emptyReason: string | null;
 }
 
-export interface RadarTopic {
-  schema_version: 1;
-  topic_id: string;
-  radar_item_id: string;
-  title: string;
-  url: string;
-  note: string;
-  created_at: string;
-}
-
 export interface ShortlistOptions {
   radarItemId: string;
+  accountId: string;
   note?: string;
   now?: () => Date;
 }

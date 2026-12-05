@@ -287,7 +287,7 @@ export function createYouTubeSearchAdapter(
   return baseAdapter(
     options.id ?? 'youtube_search',
     'youtube',
-    options.license ?? 'public_domain',
+    options.license ?? 'licensed_api',
     options.rateLimit ?? { perMinute: 6, daily: 60 },
     normalizeYouTubeFixture(options.fixture),
   );
@@ -299,7 +299,7 @@ export function createGitHubSearchAdapter(
   return baseAdapter(
     options.id ?? 'github_search',
     'github',
-    options.license ?? 'public_domain',
+    options.license ?? 'licensed_api',
     options.rateLimit ?? { perMinute: 10, daily: 100 },
     normalizeGitHubFixture(options.fixture),
   );
@@ -309,7 +309,7 @@ export function createRssAdapter(options: FixtureAdapterOptions = {}): RadarSour
   return baseAdapter(
     options.id ?? 'ai_rss',
     'rss',
-    options.license ?? 'public_domain',
+    options.license ?? 'unknown',
     options.rateLimit ?? { perMinute: 6, daily: 60 },
     normalizeRssFixture(options.fixture),
   );

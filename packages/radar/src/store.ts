@@ -3,8 +3,11 @@ import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   RADAR_ITEM_ID_PATTERN,
+  acquireLock,
   atomicWriteJson,
+  isAccountId,
   parseRadarItem,
+  parseRadarTopic,
   resolveWorkspacePath,
   type RadarItem,
 } from '@mediadesk/core';
@@ -35,18 +38,51 @@ export interface RadarStoreOptions {
   ttlMs?: number;
 }
 
+const SENSITIVE_QUERY_KEY = /(?:token|key|secret|password|auth)/i;
+
 function canonicalUrl(value: string): string {
   try {
     const parsed = new URL(value);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('仅支持 http(s)');
+    }
+    parsed.username = '';
+    parsed.password = '';
     parsed.hash = '';
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEY.test(key)) {
+        parsed.searchParams.delete(key);
+      }
+    }
     return parsed.toString();
   } catch (error) {
     throw radarError(RADAR_STORE_INVALID, '雷达 URL 非法', {
       cause: error,
-      remediation: '提供 http(s) URL',
+      remediation: '提供不含凭据/敏感 query 的 http(s) URL',
       details: { field: 'url' },
     });
   }
+}
+
+function assertRadarAccountId(accountId: string): string {
+  if (!isAccountId(accountId)) {
+    throw radarError(RADAR_STORE_INVALID, 'account_id 非法', {
+      details: { field: 'account_id' },
+    });
+  }
+  return accountId;
+}
+
+function positiveInteger(value: number | undefined, fallback: number, field: string, max?: number): number {
+  if (value === undefined) {
+    return fallback;
+  }
+  if (!Number.isInteger(value) || value < 1 || (max !== undefined && value > max)) {
+    throw radarError(RADAR_STORE_INVALID, `分页参数 ${field} 非法`, {
+      details: { field, value },
+    });
+  }
+  return value;
 }
 
 function sha256(value: string): string {
@@ -149,14 +185,36 @@ export class RadarStore {
     this.ttlMs = options.ttlMs ?? RADAR_TTL_MS;
   }
 
+  private async withWriteLock<T>(work: () => Promise<T>): Promise<T> {
+    const path = resolveWorkspacePath(this.options.root, `${RADAR_ROOT}.lock`, 'radar_lock');
+    const lock = await acquireLock({
+      path,
+      command: 'radar store',
+      ...(this.options.now === undefined ? {} : { now: this.options.now }),
+    });
+    try {
+      return await work();
+    } finally {
+      await lock.release().catch(() => undefined);
+    }
+  }
+
   async save(raw: RadarRawItem, source: RadarSourceConfig): Promise<RadarSaveResult> {
     const now = this.now();
+    await ensureRadarSkeleton(this.options.root);
+    return this.withWriteLock(() => this.saveLocked(raw, source, now));
+  }
+
+  private async saveLocked(
+    raw: RadarRawItem,
+    source: RadarSourceConfig,
+    now: Date,
+  ): Promise<RadarSaveResult> {
     const url = canonicalUrl(raw.url);
     const contentHash = contentHashFor(url, raw);
     const rawHash = rawHashFor(raw);
     const license = raw.license ?? source.license;
     assertLicenseAllowed(source.sourceKind, license);
-    await ensureRadarSkeleton(this.options.root);
     const existingItems = await readAllItems(this.options.root);
     const existing = existingItems.find(
       (entry) => entry.item.url === url || entry.item.content_hash === contentHash,
@@ -214,6 +272,7 @@ export class RadarStore {
       ttl_expires_at: new Date(now.getTime() + this.ttlMs).toISOString(),
       raw_hash: rawHash,
       content_hash: contentHash,
+      ...(raw.accountId === undefined ? {} : { account_id: raw.accountId }),
       ...(raw.evidencePath === undefined ? {} : { evidence_path: raw.evidencePath }),
     });
     const path = radarItemPath(this.options.root, itemId);
@@ -227,13 +286,14 @@ export class RadarStore {
 
   async search(filter: RadarFilter = {}): Promise<RadarSearchResult> {
     const now = this.now();
-    const page = Math.max(1, Math.trunc(filter.page ?? 1));
-    const pageSize = Math.min(100, Math.max(1, Math.trunc(filter.pageSize ?? 20)));
-    const all = (await readAllItems(this.options.root))
+    const page = positiveInteger(filter.page, 1, 'page');
+    const pageSize = positiveInteger(filter.pageSize, 20, 'pageSize', 100);
+    const stored = await readAllItems(this.options.root);
+    const all = stored
       .map((entry) => entry.item)
       .filter((item) => filter.includeExpired === true || !isExpired(item, now));
     const keyword = filter.keyword?.trim().toLowerCase();
-    const threshold = filter.lowFanThreshold ?? 10_000;
+    const threshold = filter.lowFanThreshold ?? 5_000;
     const today = localDate(now.toISOString());
     const filtered = all.filter((item) => {
       if (
@@ -310,11 +370,13 @@ export class RadarStore {
       pageSize,
       hasMore: start + items.length < total,
       emptyReason:
-        all.length === 0
+        stored.length === 0
           ? '尚未导入任何雷达数据'
-          : total === 0
-            ? '没有符合筛选条件的雷达条目'
-            : null,
+          : all.length === 0
+            ? '已导入的雷达条目全部过期'
+            : total === 0
+              ? '没有符合筛选条件的雷达条目'
+              : null,
     };
   }
 
@@ -330,27 +392,47 @@ export class RadarStore {
   }
 
   async shortlist(options: ShortlistOptions): Promise<RadarTopic> {
-    const item = await this.get(options.radarItemId);
-    const now = options.now?.() ?? this.now();
-    const topic: RadarTopic = {
-      schema_version: 1,
-      topic_id: item.radar_item_id,
-      radar_item_id: item.radar_item_id,
-      title: item.title,
-      url: item.url,
-      note: options.note ?? '',
-      created_at: now.toISOString(),
-    };
-    const path = radarTopicPath(this.options.root, item.radar_item_id);
-    await mkdir(dirname(path), { recursive: true });
-    await atomicWriteJson(path, topic);
-    const updated = parseRadarItem({ ...item, status: 'shortlisted' });
-    await atomicWriteJson(radarItemPath(this.options.root, item.radar_item_id), updated);
-    return topic;
+    const accountId = assertRadarAccountId(options.accountId);
+    await ensureRadarSkeleton(this.options.root);
+    return this.withWriteLock(async () => {
+      const item = await this.get(options.radarItemId);
+      if (item.account_id !== undefined && item.account_id !== accountId) {
+        throw radarError(RADAR_STORE_INVALID, '跨账号选题被拒绝', {
+          details: {
+            radarItemId: item.radar_item_id,
+            itemAccountId: item.account_id,
+            requestedAccountId: accountId,
+          },
+        });
+      }
+      const now = options.now?.() ?? this.now();
+      const topic = parseRadarTopic({
+        schema_version: 1,
+        topic_id: item.radar_item_id,
+        radar_item_id: item.radar_item_id,
+        account_id: accountId,
+        title: item.title,
+        url: item.url,
+        note: options.note ?? '',
+        created_at: now.toISOString(),
+      });
+      const path = radarTopicPath(this.options.root, accountId, item.radar_item_id);
+      await mkdir(dirname(path), { recursive: true });
+      await atomicWriteJson(path, topic);
+      const updated = parseRadarItem({ ...item, status: 'shortlisted' });
+      await atomicWriteJson(radarItemPath(this.options.root, item.radar_item_id), updated);
+      return topic;
+    });
   }
 
-  async listTopics(): Promise<RadarTopic[]> {
-    const absolute = resolveWorkspacePath(this.options.root, `${RADAR_ROOT}topics`, 'radar_topics');
+
+  async listTopics(accountId: string): Promise<RadarTopic[]> {
+    const account = assertRadarAccountId(accountId);
+    const absolute = resolveWorkspacePath(
+      this.options.root,
+      `${RADAR_ROOT}topics/${account}`,
+      'radar_topics',
+    );
     let entries;
     try {
       entries = await readdir(absolute, { withFileTypes: true });
@@ -363,16 +445,23 @@ export class RadarStore {
         continue;
       }
       try {
-        topics.push(
+        const topic = parseRadarTopic(
           JSON.parse(
-            await readFile(radarTopicPath(this.options.root, entry.name.slice(0, -5)), 'utf8'),
-          ) as RadarTopic,
+            await readFile(
+              radarTopicPath(this.options.root, account, entry.name.slice(0, -5)),
+              'utf8',
+            ),
+          ) as unknown,
         );
+        if (topic.account_id === account) {
+          topics.push(topic);
+        }
       } catch {
         // 损坏选题不阻塞列表。
       }
     }
     return topics.sort((left, right) => right.created_at.localeCompare(left.created_at));
   }
+
 
 }

@@ -84,11 +84,14 @@ export {
   RADAR_SOURCE_KINDS,
   RADAR_STATUSES,
   parseRadarItem,
+  parseRadarTopic,
   radarItemSchema,
+  radarTopicSchema,
   type RadarForm,
   type RadarItem,
   type RadarSourceKind,
   type RadarStatus,
+  type RadarTopic,
 } from './radar.js';
 export {
   MATERIAL_ID_PATTERN,

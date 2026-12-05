@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   RADAR_DISABLED,
   RADAR_SOURCE_DENIED,
+  RADAR_STORE_INVALID,
   RADAR_SOURCE_UNAVAILABLE,
   RadarService,
   RadarStore,
@@ -15,7 +16,9 @@ import {
   createYouTubeSearchAdapter,
   parseRadarCsv,
   parseRadarSources,
+  ensureRadarSkeleton,
 } from '../src/index.js';
+import { acquireLock, parseRadarItem, resolveWorkspacePath } from '@mediadesk/core';
 
 const NOW = () => new Date('2026-01-02T03:04:05.000Z');
 
@@ -29,19 +32,19 @@ function config(overrides: Record<string, unknown> = {}) {
         {
           id: 'youtube_search',
           source_kind: 'youtube',
-          license: 'public_domain',
+          license: 'licensed_api',
           rate_limit: { per_minute: 30, daily: 100 },
         },
         {
           id: 'github_search',
           source_kind: 'github',
-          license: 'public_domain',
+          license: 'licensed_api',
           rate_limit: { per_minute: 30, daily: 100 },
         },
         {
           id: 'ai_rss',
           source_kind: 'rss',
-          license: 'public_domain',
+          license: 'unknown',
           rate_limit: { per_minute: 30, daily: 100 },
         },
         {
@@ -358,10 +361,171 @@ describe('雷达源、赞粉比与入库', () => {
       const item = result.items[0]!;
       const topic = await service.shortlist({
         radarItemId: item.radar_item_id,
+        accountId: 'acc_a',
         note: '加入选题',
       });
       expect(topic.radar_item_id).toBe(item.radar_item_id);
-      expect(await service.listTopics()).toHaveLength(1);
+      expect(topic.account_id).toBe('acc_a');
+      expect(await service.listTopics('acc_a')).toHaveLength(1);
+      expect(await service.listTopics('acc_b')).toHaveLength(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('雷达复审回归：审计、账号、TTL 与 URL/分页', () => {
+  it('非法 URL 入库失败写 result=failure + error_code 后重抛', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-radar-audit-root-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-radar-audit-app-'));
+    try {
+      const badConfig = config({
+        sources: [
+          {
+            id: 'bad_import',
+            source_kind: 'user_import',
+            license: 'user_authorized',
+            rate_limit: { per_minute: 30, daily: 100 },
+          },
+        ],
+      });
+      const service = new RadarService({
+        root,
+        appDir,
+        config: badConfig,
+        now: NOW,
+        env: {},
+        adapters: [
+          {
+            id: 'bad_import',
+            sourceKind: 'user_import',
+            license: 'user_authorized',
+            rateLimit: { perMinute: 30, daily: 100 },
+            requiresUserKey: false,
+            async fetch() {
+              return [{ url: 'not-a-url', title: '非法 URL' }];
+            },
+          },
+        ],
+      });
+      const error = await service
+        .collect({
+          sourceId: 'bad_import',
+          query: { limit: 1 },
+          actor: 'tester',
+          purpose: 'audit',
+        })
+        .catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: RADAR_STORE_INVALID });
+      const lines = (await readFile(join(appDir, 'logs', 'radar-audit.jsonl'), 'utf8'))
+        .trim()
+        .split('\n');
+      const record = JSON.parse(lines.at(-1) ?? '{}') as {
+        result: string;
+        error_code: string;
+      };
+      expect(record).toMatchObject({
+        result: 'failure',
+        error_code: RADAR_STORE_INVALID,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('选题写入/过滤按账号隔离，跨账号拒绝', async () => {
+    const { root, appDir, store, service } = await makeService();
+    try {
+      const source = config().sources.find((item) => item.id === 'user_import')!;
+      const saved = await store.save(
+        {
+          url: 'https://example.com/account-bound',
+          title: '账号绑定条目',
+          accountId: 'acc_a',
+          license: 'user_owned',
+          likes: 1,
+          followers: 10,
+        },
+        source,
+      );
+      const cross = await service
+        .shortlist({ radarItemId: saved.item.radar_item_id, accountId: 'acc_b' })
+        .catch((caught: unknown) => caught);
+      expect(cross).toMatchObject({ code: RADAR_STORE_INVALID });
+
+      const topic = await service.shortlist({
+        radarItemId: saved.item.radar_item_id,
+        accountId: 'acc_a',
+        note: 'acc_a 选题',
+      });
+      expect(topic.account_id).toBe('acc_a');
+      expect(await service.listTopics('acc_a')).toHaveLength(1);
+      expect(await service.listTopics('acc_b')).toHaveLength(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('canonical URL 去 userinfo/敏感 query；followers=0 非法；page NaN 拒绝；写锁', async () => {
+    const { root, appDir, store, service } = await makeService();
+    try {
+      const source = config().sources.find((item) => item.id === 'user_import')!;
+      const saved = await store.save(
+        {
+          url: 'https://user:pass@example.com/post?token=secret&x=1#frag',
+          title: 'URL 净化',
+          likes: 1,
+          followers: 10,
+          license: 'user_owned',
+        },
+        source,
+      );
+      expect(saved.item.url).toBe('https://example.com/post?x=1');
+      expect(saved.item.url).not.toContain('user');
+      expect(saved.item.url).not.toContain('secret');
+      expect(() =>
+        parseRadarItem({
+          ...saved.item,
+          followers: 0,
+          likes: 1,
+          like_fan_ratio: null,
+        }),
+      ).toThrow(expect.objectContaining({ code: 'MD_SCHEMA_INVALID' }));
+      expect(() =>
+        parseRadarItem({
+          ...saved.item,
+          source_kind: 'youtube',
+          license: 'public_domain',
+        }),
+      ).toThrow(expect.objectContaining({ code: 'MD_SCHEMA_INVALID' }));
+
+      const badPage = await service.search({ page: Number.NaN }).catch((caught: unknown) => caught);
+      expect(badPage).toMatchObject({ code: RADAR_STORE_INVALID });
+      const badSize = await service
+        .search({ pageSize: Number.NaN })
+        .catch((caught: unknown) => caught);
+      expect(badSize).toMatchObject({ code: RADAR_STORE_INVALID });
+
+      await ensureRadarSkeleton(root);
+      const lock = await acquireLock({
+        path: resolveWorkspacePath(root, 'public_pool/radar/.lock', 'radar_lock'),
+        command: 'test',
+        now: NOW,
+      });
+      try {
+        const locked = await store
+          .save(
+            { url: 'https://example.com/locked', title: '锁', license: 'user_owned' },
+            source,
+          )
+          .catch((caught: unknown) => caught);
+        expect(locked).toMatchObject({ code: 'MD_LOCK_BUSY' });
+      } finally {
+        await lock.release();
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });

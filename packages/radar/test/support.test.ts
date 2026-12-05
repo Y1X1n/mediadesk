@@ -32,6 +32,29 @@ describe('雷达配置、审计、runtime 与 TTL', () => {
     );
     const config = parseRadarSources(JSON.parse(example) as unknown);
     expect(config.sources.map((source) => source.id)).toContain('user_import');
+    expect(config.lowFanThreshold).toBe(5_000);
+    expect(config.sources.find((source) => source.id === 'youtube_search')?.license).toBe(
+      'licensed_api',
+    );
+    expect(config.sources.find((source) => source.id === 'github_search')?.license).toBe(
+      'licensed_api',
+    );
+    expect(config.sources.find((source) => source.id === 'ai_rss')?.license).toBe('unknown');
+    expect(() =>
+      parseRadarSources({
+        schema_version: 1,
+        radar: {
+          sources: [
+            {
+              id: 'youtube_bad',
+              source_kind: 'youtube',
+              license: 'public_domain',
+              rate_limit: { per_minute: 1, daily: 1 },
+            },
+          ],
+        },
+      }),
+    ).toThrow(expect.objectContaining({ code: 'MD_RADAR_CONFIG' }));
     expect(isRadarDisabled(config, {})).toBe(false);
     expect(isRadarDisabled(config, { MEDIADESK_RADAR_DISABLED: '1' })).toBe(true);
     expect(assertRadarSourceAllowed(config, 'user_import').sourceKind).toBe('user_import');
@@ -62,7 +85,7 @@ describe('雷达配置、审计、runtime 与 TTL', () => {
           source_id: 'youtube_search',
           url: 'https://user:pass@example.com/video?token=secret-token&x=1#frag',
           purpose: 'test',
-          license: 'public_domain',
+          license: 'licensed_api',
           result: 'success',
           error_code: null,
         },
@@ -90,9 +113,9 @@ describe('雷达配置、审计、runtime 与 TTL', () => {
             enabled: true,
             low_fan_threshold: 1000,
             sources: [
-              { id: 'youtube_search', source_kind: 'youtube', license: 'public_domain', rate_limit: { per_minute: 30, daily: 100 } },
-              { id: 'github_search', source_kind: 'github', license: 'public_domain', rate_limit: { per_minute: 30, daily: 100 } },
-              { id: 'ai_rss', source_kind: 'rss', license: 'public_domain', rate_limit: { per_minute: 30, daily: 100 } },
+              { id: 'youtube_search', source_kind: 'youtube', license: 'licensed_api', rate_limit: { per_minute: 30, daily: 100 } },
+              { id: 'github_search', source_kind: 'github', license: 'licensed_api', rate_limit: { per_minute: 30, daily: 100 } },
+              { id: 'ai_rss', source_kind: 'rss', license: 'unknown', rate_limit: { per_minute: 30, daily: 100 } },
               { id: 'user_import', source_kind: 'user_import', license: 'user_authorized', rate_limit: { per_minute: 30, daily: 100 } },
               { id: 'commercial_api_example', enabled: false, source_kind: 'commercial_api', license: 'licensed_api', rate_limit: { per_minute: 30, daily: 100 }, requires_user_key: true },
             ],
@@ -197,11 +220,16 @@ describe('雷达配置、审计、runtime 与 TTL', () => {
       await service.collect({ sourceId: 'user_import', query: { limit: 1 }, actor: 'tester', purpose: 'ttl' });
       expect((await service.search()).total).toBe(1);
       clock = new Date('2026-01-02T00:00:01.000Z');
-      expect((await service.search()).total).toBe(0);
+      const expiredOnly = await service.search();
+      expect(expiredOnly.total).toBe(0);
+      expect(expiredOnly.emptyReason).toContain('全部过期');
       expect((await service.search({ includeExpired: true })).total).toBe(1);
       const refreshed = await service.collect({ sourceId: 'user_import', query: { limit: 1 }, actor: 'tester', purpose: 'ttl' });
       expect(refreshed.duplicates).toBe(1);
       expect((await service.search()).total).toBe(1);
+      expect((await service.search({ keyword: '不存在' })).emptyReason).toContain(
+        '没有符合筛选',
+      );
 
       const commercialConfig = parseRadarSources({
         schema_version: 1,

@@ -39,7 +39,7 @@ export const radarSourcesFileSchema = z
     radar: z
       .object({
         enabled: z.boolean().default(true),
-        low_fan_threshold: z.number().int().min(0).max(1_000_000_000).default(10_000),
+        low_fan_threshold: z.number().int().min(0).max(1_000_000_000).default(5_000),
         sources: z.array(radarSourceConfigSchema).default([]),
       })
       .strict(),
@@ -48,6 +48,35 @@ export const radarSourcesFileSchema = z
   .superRefine((file, ctx) => {
     const seen = new Set<string>();
     file.radar.sources.forEach((source, index) => {
+      if (
+        (source.source_kind === 'youtube' ||
+          source.source_kind === 'github' ||
+          source.source_kind === 'commercial_api') &&
+        source.license !== 'licensed_api'
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'YouTube/GitHub/商业 API 必须声明 licensed_api（ToS）',
+          path: ['radar', 'sources', index, 'license'],
+        });
+      }
+      if (source.source_kind === 'rss' && source.license === 'public_domain') {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'RSS 源不得声明 public_domain，使用 unknown 或逐源授权',
+          path: ['radar', 'sources', index, 'license'],
+        });
+      }
+      if (
+        source.source_kind !== 'user_import' &&
+        (source.license === 'user_owned' || source.license === 'user_authorized')
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: '用户自有/授权许可只能用于 user_import',
+          path: ['radar', 'sources', index, 'license'],
+        });
+      }
       if (seen.has(source.id)) {
         ctx.addIssue({
           code: 'custom',

@@ -2,13 +2,13 @@
   "schema_version": 1,
   "radar": {
     "enabled": true,
-    "low_fan_threshold": 10000,
+    "low_fan_threshold": 5000,
     "sources": [
       {
         "id": "youtube_search",
         "enabled": true,
         "source_kind": "youtube",
-        "license": "public_domain",
+        "license": "licensed_api",
         "rate_limit": { "per_minute": 6, "daily": 60 },
         "requires_user_key": false
       },
@@ -16,7 +16,7 @@
         "id": "github_search",
         "enabled": true,
         "source_kind": "github",
-        "license": "public_domain",
+        "license": "licensed_api",
         "rate_limit": { "per_minute": 10, "daily": 100 },
         "requires_user_key": false
       },
@@ -24,7 +24,7 @@
         "id": "ai_rss",
         "enabled": true,
         "source_kind": "rss",
-        "license": "public_domain",
+        "license": "unknown",
         "rate_limit": { "per_minute": 6, "daily": 60 },
         "requires_user_key": false
       },
