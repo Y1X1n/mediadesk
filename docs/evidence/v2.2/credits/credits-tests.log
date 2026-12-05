@@ -1,0 +1,16 @@
+# Issue #38 积分/用量账本测试证据
+
+- 日期：2026-12-06
+- 环境：Windows 本机，全部本地离线；无支付/网络调用
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 223 / materials 15 / desktop 8 / credits 12 / pi-extension 6 / cli 49 passed；合计 313 passed
+- 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 12 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，31 files / 313 tests passed）
+- coverage：全仓 lines 84.80%、branches 80.74%；`packages/credits/src` lines 88.27%、branches 78.77%
+- 账本样本：`credit-ledger-sample.json`（grant/reserve/consume/refund，余额 9）；`cache-entry-sample.json`（cache_key、7 天过期、credits_charged=0）
+- 并发：10 个并发预扣、50 单位余额，恰好 5 成功/5 余额不足，余额最终 0，事务无丢账。
+- 幂等：重复 transaction_id、同 task_id+type 的 reserve/refund/consume 均返回既有事务且不重复扣/退。
+- 缓存：缓存键 `sha256(task_type+content_hash+params_version)` 稳定；命中 `credits_charged=0` 不预扣；7 天后过期重新计费。
+- 失败退回：reserve 4 单位后 refund 全额回到 10；预留超时回收生成 `reserve_timeout` refund，重复回收无副作用。
+- 明细/导出：`getSummary` 返回“本地用量账本，非付费凭证”、license/payment 均 `{enabled:false}`；CSV/JSON 导出通过。
+- 安全：无字面支付数据/网络；原子写 + 进程锁；日志/样本不含绝对路径。

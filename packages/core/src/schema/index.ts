@@ -87,3 +87,13 @@ export {
   type MaterialLicense,
   type MaterialSourceKind,
 } from './material.js';
+export {
+  CREDIT_TRANSACTION_TYPES,
+  cacheEntrySchema,
+  creditTransactionSchema,
+  parseCacheEntry,
+  parseCreditTransaction,
+  type CacheEntry,
+  type CreditTransaction,
+  type CreditTransactionType,
+} from './credits.js';

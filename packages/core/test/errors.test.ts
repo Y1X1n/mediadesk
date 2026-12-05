@@ -17,6 +17,9 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_MATERIAL_RATE_LIMITED', '限速').exitCode).toBe(4);
     expect(new MdeskError('MD_MATERIAL_FETCH_FAILED', '失败').exitCode).toBe(6);
     expect(new MdeskError('MD_MATERIAL_LICENSE_UNKNOWN', '许可证').exitCode).toBe(1);
+    expect(new MdeskError('MD_CREDITS_INSUFFICIENT', '积分不足').exitCode).toBe(3);
+    expect(new MdeskError('MD_CREDITS_INVALID', '账本非法').exitCode).toBe(1);
+    expect(new MdeskError('MD_CREDITS_LOCK_BUSY', '账本锁').exitCode).toBe(4);
   });
 
   it('保留结构化 details 与 remediation', () => {
