@@ -1,0 +1,22 @@
+# mdesk desktop E2E 摘要（Windows 本机实跑）
+
+- 命令：`pnpm e2e:desktop`
+- Electron：45.6.1；Playwright：1.65.2
+- 夹具：sandbox/e2e-desktop（验收夹具，非真实业务数据）
+- 结果：5 passed (10.5s)
+
+  1. ok 空账号与加载骨架可用，离线徽标与夹具标识可见 (6.4s)
+  2. ok 两个账号切换、6 列看板、详情、非法卡与截图 (1.2s)
+  3. ok 空制片单状态与六列骨架 (643ms)
+  4. ok 非 fixture 模式不向渲染泄漏绝对 root 与账号错误路径 (658ms)
+  5. ok 安全边界、非法 IPC 入参与键盘可达 (877ms)
+
+- 断言摘要：DOM 6 列中文标签；1440×900 下 6 个列头 boundingBox 均满足
+  `x >= 0 && x + width <= viewportWidth`，每列 computed width ≥130px，且看板容器
+  `scrollWidth <= clientWidth`（无横向滚动）；非 fixture 模式的 app.info.root 与 accounts.errors
+  不含盘符/绝对路径/家目录；账号切换；step 1-6；非法卡片和错误面板；
+  `window.require/process/module/fs` 为 undefined；非法 IPC 入参返回 `ok:false`；
+  CSP 含 `default-src 'self'`、`script-src 'self'` 且不含 `unsafe-inline`；
+  API Key 未进入渲染；ArrowRight / Enter / 1-6 / Ctrl+R 可用。
+- 截图：desktop-empty-1280x800.png、desktop-populated-1440x900.png、desktop-error-1440x900.png
+  （文件名为 CSS 视口尺寸，DPR 1.5；详见同目录 README.md）

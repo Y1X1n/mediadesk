@@ -1,0 +1,337 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  _electron as electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
+import { createDesktopFixtures, type DesktopFixtures } from './fixtures.js';
+
+const MAIN = fileURLToPath(new URL('../dist/main/index.js', import.meta.url));
+const EVIDENCE = fileURLToPath(new URL('../../../docs/evidence/sprint1', import.meta.url));
+const FIXTURE_ENV = {
+  MEDESK_E2E_FIXTURE: '1',
+  MEDIADESK_OFFLINE: '1',
+  ANTHROPIC_API_KEY: 'test-value-not-secret-123',
+};
+
+let fixtures: DesktopFixtures;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  fixtures = await createDesktopFixtures();
+  await mkdir(EVIDENCE, { recursive: true });
+});
+
+test.afterAll(async () => {
+  await rm(join(fileURLToPath(new URL('../../../', import.meta.url)), 'sandbox', 'e2e-desktop'), {
+    recursive: true,
+    force: true,
+  });
+});
+
+interface Launched {
+  app: ElectronApplication;
+  page: Page;
+}
+
+async function launch(root: string, env: NodeJS.ProcessEnv = {}): Promise<Launched> {
+  const app = await electron.launch({
+    args: [MAIN, `--root=${root}`],
+    env: { ...process.env, ...FIXTURE_ENV, ...env },
+  });
+  const page = await app.firstWindow();
+  await page.waitForLoadState('domcontentloaded');
+  return { app, page };
+}
+
+async function resize(app: ElectronApplication, width: number, height: number): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, size) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window === undefined) {
+        throw new Error('没有可调整的窗口');
+      }
+      window.setContentSize(size.width, size.height);
+    },
+    { width, height },
+  );
+  await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+}
+
+async function expectSixColumnsFullyVisible(page: Page): Promise<void> {
+  const viewportWidth = await page.evaluate(() => window.innerWidth);
+  const headers = page.locator('[data-testid^="column-"] .column-header');
+  await expect(headers).toHaveCount(6);
+  for (let index = 0; index < 6; index += 1) {
+    const box = await headers.nth(index).boundingBox();
+    expect(box).not.toBeNull();
+    if (box === null) {
+      throw new Error(`第 ${index + 1} 列列头不可见`);
+    }
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(viewportWidth);
+  }
+  const widths = await page.locator('[data-testid^="column-"]').evaluateAll((elements) =>
+    elements.map((element) => Number.parseFloat(getComputedStyle(element).width)),
+  );
+  expect(widths).toHaveLength(6);
+  for (const width of widths) {
+    expect(width).toBeGreaterThanOrEqual(130);
+  }
+  const board = await page.getByTestId('board').evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(board.scrollWidth).toBeLessThanOrEqual(board.clientWidth);
+}
+
+test('空账号与加载骨架可用，离线徽标与夹具标识可见', async () => {
+  const { app, page } = await launch(fixtures.empty, { MEDESK_E2E_DELAY_MS: '2500' });
+  try {
+    await expect(page.getByTestId('loading-skeleton')).toBeVisible();
+    await expect(page.getByTestId('empty-accounts')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('empty-accounts')).toContainText('尚未初始化账号');
+    await expect(page.getByTestId('empty-accounts')).toContainText('mdesk account init');
+    await expect(page.locator('.version')).toHaveText('v0.1.0');
+    await expect(page.getByTestId('offline-badge')).toHaveText('离线');
+    await expect(page.getByTestId('fixture-badge')).toHaveText('验收夹具，非真实业务数据');
+    await expect(page.getByTestId('new-sheet-button')).toBeDisabled();
+    await resize(app, 1280, 800);
+    await page.screenshot({
+      path: join(EVIDENCE, 'desktop-empty-1280x800.png'),
+      fullPage: false,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test('两个账号切换、6 列看板、详情、非法卡与截图', async () => {
+  const { app, page } = await launch(fixtures.populated);
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(2);
+    await expect(
+      page.locator('[data-testid="account-item"][data-account-id="acc_alpha"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    const columns = page.locator('[data-testid^="column-"]');
+    await expect(columns).toHaveCount(6);
+    for (const [index, label] of ['立项', '写稿', '筹备', '实拍', '剪辑', '复盘'].entries()) {
+      await expect(columns.nth(index)).toContainText(`${index + 1} ${label}`);
+    }
+
+    await expect(page.getByTestId('sheet-card')).toHaveCount(3);
+    await expect(page.getByTestId('waiting-badge').first()).toBeVisible();
+    await expect(page.getByTestId('stepper')).toBeVisible();
+    await expect(page.getByTestId('step-item')).toHaveCount(6);
+    await expect(page.getByTestId('agent-placeholder')).toContainText('Agent 未接入（Sprint 2）');
+    await expect(page.getByTestId('agent-placeholder').locator('textarea')).toBeDisabled();
+
+    await resize(app, 1440, 900);
+    await expectSixColumnsFullyVisible(page);
+    await page.screenshot({
+      path: join(EVIDENCE, 'desktop-populated-1440x900.png'),
+      fullPage: false,
+    });
+
+    await page.locator('[data-testid="account-item"][data-account-id="acc_beta"]').click();
+    await expect(
+      page.locator('[data-testid="account-item"][data-account-id="acc_beta"]'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('sheet-card')).toHaveCount(3);
+    await expect(page.getByTestId('invalid-card')).toHaveCount(1);
+    await expect(page.getByTestId('invalid-section')).toContainText('非法 sheet.json');
+
+    await page.locator('[data-testid="sheet-card"][data-status="5_edited"]').click();
+    await expect(page.getByTestId('stepper')).toBeVisible();
+    await expect(page.getByTestId('step-item')).toHaveCount(6);
+    await expect(page.getByTestId('step-item').last()).toContainText('复盘');
+    await expect(page.getByTestId('issue-list')).toContainText('SUBTITLE_TOO_LONG');
+
+    await page.getByTestId('invalid-card').click();
+    await expect(page.getByTestId('detail-error-panel')).toBeVisible();
+    await expect(page.getByTestId('detail-error-panel')).toContainText('MD_SCHEMA_INVALID');
+    await expectSixColumnsFullyVisible(page);
+    await page.screenshot({
+      path: join(EVIDENCE, 'desktop-error-1440x900.png'),
+      fullPage: false,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test('空制片单状态与六列骨架', async () => {
+  const { app, page } = await launch(fixtures.emptySheets);
+  try {
+    await expect(page.getByTestId('empty-sheets')).toBeVisible();
+    await expect(page.getByTestId('empty-sheets')).toContainText('mdesk sheet new');
+    await expect(page.locator('[data-testid^="column-"]')).toHaveCount(6);
+    await expect(page.getByTestId('new-sheet-button')).toBeDisabled();
+  } finally {
+    await app.close();
+  }
+});
+
+test('非 fixture 模式不向渲染泄漏绝对 root 与账号错误路径', async () => {
+  const securityRoot = join(
+    fileURLToPath(new URL('../../../', import.meta.url)),
+    'sandbox',
+    'e2e-desktop',
+    'security-root',
+  );
+  await rm(securityRoot, { recursive: true, force: true });
+  await mkdir(join(securityRoot, 'workspaces', 'acc_broken'), { recursive: true });
+  const { app, page } = await launch(securityRoot, { MEDESK_E2E_FIXTURE: '0' });
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(1);
+    await expect(page.getByTestId('sheets-error-panel')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId('fixture-badge')).toHaveCount(0);
+
+    const info = await page.evaluate(() => window.mdesk.app.info());
+    expect(info.ok).toBe(true);
+    if (!info.ok) {
+      throw new Error(`app.info 失败：${info.error.code}`);
+    }
+    expect(info.data.root).toBe('security-root');
+    expect(info.data.root).not.toContain(securityRoot);
+    expect(info.data.root).not.toContain(homedir());
+    expect(info.data.root).not.toMatch(/^[A-Za-z]:[\\/]/);
+
+    const accounts = await page.evaluate(() => window.mdesk.accounts.list());
+    expect(accounts.ok).toBe(true);
+    if (!accounts.ok) {
+      throw new Error(`accounts.list 失败：${accounts.error.code}`);
+    }
+    expect(accounts.data.accounts).toHaveLength(1);
+    const errors = accounts.data.accounts[0]?.errors ?? [];
+    expect(errors).toEqual(['MD_ACC_HANDBOOK_INVALID']);
+    expect(errors.join(' ')).not.toContain(securityRoot);
+    expect(errors.join(' ')).not.toContain(homedir());
+    expect(errors.join(' ')).not.toMatch(/[A-Za-z]:[\\/]/);
+
+    const bodyText = await page.evaluate(() => document.body.innerText);
+    expect(bodyText).not.toContain(securityRoot);
+    expect(bodyText).not.toContain(homedir());
+    expect(bodyText).not.toMatch(/[A-Za-z]:[\\/]/);
+  } finally {
+    await app.close();
+    await rm(securityRoot, { recursive: true, force: true });
+  }
+});
+
+test('安全边界、非法 IPC 入参与键盘可达', async () => {
+  const { app, page } = await launch(fixtures.populated);
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(2);
+
+    const security = await page.evaluate(() => {
+      const globalWindow = window as unknown as Record<string, unknown>;
+      const api = globalWindow['mdesk'] as Record<string, unknown>;
+      const csp =
+        document
+          .querySelector('meta[http-equiv="Content-Security-Policy"]')
+          ?.getAttribute('content') ?? '';
+      return {
+        requireType: typeof globalWindow['require'],
+        processType: typeof globalWindow['process'],
+        moduleType: typeof globalWindow['module'],
+        fsType: typeof globalWindow['fs'],
+        apiKeys: Object.keys(api).sort(),
+        appKeys: Object.keys(api['app'] as Record<string, unknown>).sort(),
+        hasRawInvoke: Object.values(api).some(
+          (value) =>
+            typeof value === 'object' &&
+            value !== null &&
+            Object.keys(value as Record<string, unknown>).includes('invoke'),
+        ),
+        csp,
+        html: document.documentElement.outerHTML,
+        bodyText: document.body.innerText,
+      };
+    });
+    expect(security.requireType).toBe('undefined');
+    expect(security.processType).toBe('undefined');
+    expect(security.moduleType).toBe('undefined');
+    expect(security.fsType).toBe('undefined');
+    expect(security.apiKeys).toEqual(['accounts', 'app', 'sheet', 'sheets']);
+    expect(security.appKeys).toEqual(['info']);
+    expect(security.hasRawInvoke).toBe(false);
+    expect(security.csp).toContain("default-src 'self'");
+    expect(security.csp).toContain("script-src 'self'");
+    expect(security.csp).not.toContain('unsafe-inline');
+    expect(security.html).not.toContain('test-value-not-secret');
+    expect(security.bodyText).not.toContain('test-value-not-secret');
+
+    const invalidAccount = await page.evaluate(() =>
+      window.mdesk.sheets.list({ accountId: '../acc_beta' }),
+    );
+    expect(invalidAccount.ok).toBe(false);
+    if (!invalidAccount.ok) {
+      expect(invalidAccount.error.code).toBe('MD_SCHEMA_INVALID');
+    }
+    const invalidSheet = await page.evaluate(() =>
+      window.mdesk.sheet.read({ accountId: 'acc_alpha', sheetId: '../bad' }),
+    );
+    expect(invalidSheet.ok).toBe(false);
+    const extraField = await page.evaluate(() =>
+      (window.mdesk.sheets.list as unknown as (input: unknown) => Promise<unknown>)({
+        accountId: 'acc_alpha',
+        admin: true,
+      }),
+    );
+    expect(extraField).toMatchObject({ ok: false });
+
+    const ipcState = await app.evaluate(({ ipcMain }) => ({
+      evil: ipcMain.listenerCount('mdesk:evil'),
+    }));
+    expect(ipcState.evil).toBe(0);
+
+    const webPreferences = await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      if (window === undefined) {
+        throw new Error('没有窗口');
+      }
+      return (
+        window.webContents as unknown as {
+          getLastWebPreferences(): {
+            contextIsolation?: boolean;
+            nodeIntegration?: boolean;
+            sandbox?: boolean;
+            webSecurity?: boolean;
+          };
+        }
+      ).getLastWebPreferences();
+    });
+    expect(webPreferences.contextIsolation).toBe(true);
+    expect(webPreferences.nodeIntegration).toBe(false);
+    expect(webPreferences.sandbox).toBe(true);
+    expect(webPreferences.webSecurity).not.toBe(false);
+
+    const firstCard = page.getByTestId('sheet-card').first();
+    await firstCard.focus();
+    const before = await page.evaluate(() =>
+      document.activeElement?.getAttribute('data-sheet-id'),
+    );
+    await page.keyboard.press('ArrowRight');
+    const after = await page.evaluate(() =>
+      document.activeElement?.getAttribute('data-sheet-id'),
+    );
+    expect(after).not.toBe(before);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('stepper')).toBeVisible();
+    await page.keyboard.press('3');
+    await expect(page.getByTestId('step-item').nth(2)).toBeFocused();
+    await page.keyboard.press('Control+r');
+    await expect(page.getByTestId('account-item')).toHaveCount(2);
+    await expect(page.getByTestId('sheet-card').first()).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});

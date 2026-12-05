@@ -3,24 +3,35 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "DSH-MediaDesk desktop: 占位（I7 实现 Electron 窗口）",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
+  "description": "DSH-MediaDesk desktop: 只读 6 步看板（Electron + React）",
+  "main": "./dist/main/index.js",
   "scripts": {
-    "build": "tsc -b",
-    "typecheck": "tsc -b --pretty false"
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json && tsc --noEmit -p tsconfig.tools.json",
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "test": "vitest run",
+    "e2e:desktop": "playwright test --config playwright.config.ts"
   },
   "dependencies": {
-    "@mediadesk/core": "workspace:*"
+    "@mediadesk/core": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.0",
-    "typescript": "5.9.3"
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
   }
 }
