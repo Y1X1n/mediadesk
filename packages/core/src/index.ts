@@ -41,6 +41,15 @@ export * from './schema/index.js';
 export * from './state/index.js';
 export * from './fs/index.js';
 export {
+  createSheet,
+  defaultSheetId,
+  FRAMEWORK_PREFIX,
+  MAX_IDEA_LENGTH,
+  type CreateSheetHooks,
+  type CreateSheetOptions,
+  type CreateSheetResult,
+} from './services/sheet.js';
+export {
   initAccount,
   getAccount,
   listAccounts,

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAIN = fileURLToPath(new URL('../dist/main.js', import.meta.url));
+const COMMAND_FIXTURES = fileURLToPath(new URL('./fixtures/commands', import.meta.url));
 
 function runCli(args: string[], env: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, [MAIN, ...args], {
@@ -77,15 +78,17 @@ describe('cli / 命令发现与退出码', () => {
     expect(result.stderr).toContain('Commands:');
   });
 
-  it('嵌套桩命令保留完整命令名并退出 6', () => {
-    const result = runCli(['sheet', 'new', '--json']);
+  it('未实现夹具命令保留完整命令名并退出 6', () => {
+    const result = runCli(['fixture', 'stub', '--json'], {
+      MEDIADESK_COMMAND_DIR: COMMAND_FIXTURES,
+    });
     expect(result.status).toBe(6);
     const envelope = JSON.parse(result.stdout.trim()) as {
       ok: boolean;
       command: string;
       error: { code: string };
     };
-    expect(envelope.command).toBe('sheet new');
+    expect(envelope.command).toBe('fixture stub');
     expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
   });
 
