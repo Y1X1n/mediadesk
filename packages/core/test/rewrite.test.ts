@@ -13,6 +13,8 @@ import {
   scoreRewrite,
   buildTitleCandidates,
   buildTopicCandidates,
+  factTokens,
+  numbersGrounded,
   type RewriteEngine,
   type RewriteReservation,
 } from '../src/index.js';
@@ -713,5 +715,40 @@ describe('复审 B1-B4：事实基线、缓存隔离、报告归属与损坏', (
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('事实数字归一：中文数词/阿拉伯数字/无单位/百分比', () => {
+  const grounded = (source: string, output: string): boolean => numbersGrounded(source, output);
+
+  it('中文与阿拉伯数字互相等价，不误判为篡改', () => {
+    expect(grounded('三小时卖出三十份，当天出餐三十份，排队二十分钟。', '3小时卖出30份，当天出餐30份，排队20分钟。')).toBe(true);
+    expect(grounded('3小时卖出30份', '三小时卖出三十份')).toBe(true);
+    expect(grounded('播放五万', '播放5万')).toBe(true);
+    expect(grounded('转化率百分之三十', '转化率30%')).toBe(true);
+  });
+
+  it('篡改数值或单位必须拦截', () => {
+    expect(grounded('三小时卖出三十份', '三天卖出三十份')).toBe(false);
+    expect(grounded('三小时卖出三十份', '三小时卖出三万份')).toBe(false);
+    expect(grounded('播放五万', '播放八万')).toBe(false);
+    expect(grounded('出餐三百', '出餐三千')).toBe(false);
+    expect(grounded('转化率百分之三十', '转化率百分之五十')).toBe(false);
+    expect(grounded('点赞三千', '点赞三万')).toBe(false);
+    expect(grounded('涨粉一万', '涨粉十万')).toBe(false);
+  });
+
+  it('省略允许；口语词与序数不误报', () => {
+    expect(grounded('三小时卖出三十份，排队二十分钟', '三小时卖出三十份')).toBe(true);
+    expect(grounded('我们一起出发', '我们一起出发')).toBe(true);
+    expect(grounded('第一次开店', '第一次开店')).toBe(true);
+    expect(grounded('十分好看', '十分好看')).toBe(true);
+    expect(grounded('第二天开门', '第二天开门')).toBe(true);
+  });
+
+  it('无单位中文数量词入 token（播放五万）', () => {
+    const tokens = factTokens('播放五万，出餐三百，点赞三千，涨粉一万');
+    expect(tokens.map((token) => token.value)).toEqual([50000, 300, 3000, 10000]);
+    expect(tokens.every((token) => token.unit === null)).toBe(true);
   });
 });

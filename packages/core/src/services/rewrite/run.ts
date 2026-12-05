@@ -77,11 +77,14 @@ const UNIT_PUNCT = /[\s，。！？；：、,.!?;:…—–\-“”‘’（）(
 
 export interface FactToken {
   index: number;
-  value: string;
-  unit: string;
+  /** 归一后的数值：中文数词与阿拉伯数字统一为 number，避免「三」与「3」误判。 */
+  value: number;
+  unit: string | null;
+  raw: string;
 }
 
 const TWO_CHAR_UNITS = new Set(['小时', '分钟', '公里', '公斤', '厘米', '毫米']);
+const ARABIC_NUMERAL = /\d+(?:[.,]\d+)?/g;
 
 function normalizeUnit(value: string): string {
   const cleaned = value.replace(UNIT_PUNCT, '');
@@ -92,29 +95,115 @@ function normalizeUnit(value: string): string {
   return cleaned.slice(0, 1);
 }
 
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+const CN_SCALES: Record<string, number> = { 十: 10, 百: 100, 千: 1000, 万: 10_000, 亿: 100_000_000 };
+
+/** 解析中文数词为数值（三十→30、五万→50000、两→2）；非纯数词返回 null。 */
+export function parseCnNumeral(text: string): number | null {
+  let total = 0;
+  let section = 0;
+  let number = 0;
+  let has = false;
+  for (const char of text) {
+    if (Object.hasOwn(CN_DIGITS, char)) {
+      number = CN_DIGITS[char] as number;
+      has = true;
+      continue;
+    }
+    const scale = CN_SCALES[char];
+    if (scale === undefined) {
+      return null;
+    }
+    has = true;
+    if (scale < 10_000) {
+      section += (number === 0 ? 1 : number) * scale;
+    } else {
+      section = (section + number) * scale;
+      total += section;
+      section = 0;
+    }
+    number = 0;
+  }
+  return has ? total + section + number : null;
+}
+
 /**
- * 事实 token：阿拉伯数字 + 中文数量词（仅当后接单位），保序带单位。
- * 只收“数字+单位”形态，避免把“第一次/一起”等普通词误判为事实。
+ * 事实 token：阿拉伯数字与中文数词统一归一为数值 + 可选单位，保序。
+ * - 有单位：中英文数字都收（「三小时」「3 小时」等价）。
+ * - 无单位：中文数词仅收 ≥10（「播放五万」「出餐三百」），排除「一起/一样」等口语词。
+ * - 序数（第X）、「十分/百分」作副词时不入 token，避免误报。
  */
 export function factTokens(text: string): FactToken[] {
-  const tokens: FactToken[] = extractNumberOccurrences(text).map((occurrence, order) => ({
-    index: order,
-    value: occurrence.value,
-    unit: normalizeUnit(occurrence.unit),
-  }));
+  const tokens: FactToken[] = [];
+  for (const match of text.matchAll(ARABIC_NUMERAL)) {
+    const raw = match[0];
+    let value = Number(raw.replace(/,/g, ''));
+    if (!Number.isFinite(value)) {
+      continue;
+    }
+    let rest = text.slice(match.index + raw.length);
+    // 「5万」「3亿」与「五万」等价：把量级后缀并入数值。
+    const scaleMatch = /^(万|亿)/.exec(rest);
+    if (scaleMatch !== null) {
+      value *= CN_SCALES[scaleMatch[1] as string] as number;
+      rest = rest.slice(1);
+    }
+    const unit = rest.startsWith('%') ? '%' : (FACT_UNIT.exec(rest)?.[0] ?? null);
+    tokens.push({
+      index: match.index,
+      value,
+      unit: unit === null ? null : normalizeUnit(unit),
+      raw,
+    });
+  }
   for (const match of text.matchAll(CN_NUMERAL)) {
-    const value = match[0];
-    const rest = text.slice(match.index + value.length);
+    const raw = match[0];
+    const value = parseCnNumeral(raw);
+    if (value === null) {
+      continue;
+    }
+    if (match.index > 0 && text[match.index - 1] === '第') {
+      continue;
+    }
+    // 「十分/百分之/十倍」在中文里常作副词或比例，不当作事实数字。
+    if (raw === '十分' || raw === '百分') {
+      continue;
+    }
+    // 「百分之」中的「百」是比例前缀，不是 100。
+    if (text.slice(match.index + raw.length, match.index + raw.length + 2) === '分之') {
+      continue;
+    }
+    const rest = text.slice(match.index + raw.length);
+    if (rest.startsWith('%') || text.slice(Math.max(0, match.index - 3), match.index) === '百分之') {
+      tokens.push({ index: match.index, value, unit: '%', raw });
+      continue;
+    }
     const unitMatch = FACT_UNIT.exec(rest);
     if (unitMatch === null) {
+      if (value < 10) {
+        continue;
+      }
+      tokens.push({ index: match.index, value, unit: null, raw });
       continue;
     }
     const unit = normalizeUnit(unitMatch[0]);
-    // “一天/一次/一些”等泛用量词不是事实，避免标题模板误报；三/百等仍按事实校验。
-    if (value === '一' && GENERIC_UNITS.has(unit)) {
+    // 「一天/一次/一些」等泛用量词不是事实；三/百等仍按事实校验。
+    if (raw === '一' && GENERIC_UNITS.has(unit)) {
       continue;
     }
-    tokens.push({ index: match.index, value, unit });
+    tokens.push({ index: match.index, value, unit, raw });
   }
   return tokens.sort((left, right) => left.index - right.index);
 }
