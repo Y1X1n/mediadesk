@@ -38,6 +38,39 @@ export const artifactPreviewInputSchema = sheetInput
   .extend({ path: z.string().min(1).max(500) })
   .strict();
 
+const radarItemIdSchema = z.string().regex(/^r_[a-f0-9]{8}$/);
+
+export const radarFilterSchema = z
+  .object({
+    keyword: z.string().min(1).max(200).optional(),
+    source: z.string().regex(/^[a-z][a-z0-9_]{2,31}$/).optional(),
+    sourceKind: z.enum(['youtube', 'github', 'rss', 'user_import', 'commercial_api']).optional(),
+    form: z.enum(['video', 'article', 'repository', 'post']).optional(),
+    publishedFrom: z.string().max(40).optional(),
+    publishedTo: z.string().max(40).optional(),
+    lowFanOnly: z.boolean().optional(),
+    lowFanThreshold: z.number().int().min(0).max(1_000_000_000).optional(),
+    sort: z
+      .enum(['imported_at_desc', 'published_at_desc', 'likes_desc', 'followers_desc', 'like_fan_ratio_desc'])
+      .optional(),
+    page: z.number().int().min(1).max(10_000).optional(),
+    pageSize: z.number().int().min(1).max(100).optional(),
+    todayOnly: z.boolean().optional(),
+  })
+  .strict();
+
+export const radarAddTopicSchema = z
+  .object({
+    accountId: accountIdSchema,
+    radarItemId: radarItemIdSchema,
+    note: z.string().max(2000).optional(),
+  })
+  .strict();
+
+export const radarRemoveTopicSchema = z
+  .object({ accountId: accountIdSchema, topicId: radarItemIdSchema })
+  .strict();
+
 export function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
   const result = schema.safeParse(payload);
   if (!result.success) {

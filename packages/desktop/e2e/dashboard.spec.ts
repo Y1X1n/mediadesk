@@ -16,6 +16,9 @@ const EVIDENCE = fileURLToPath(new URL('../../../docs/evidence/sprint1', import.
 const WORKFLOW_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.1/desktop-step1-3', import.meta.url),
 );
+const RADAR_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v2.2/radar-ui', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -30,6 +33,7 @@ test.beforeAll(async () => {
   fixtures = await createDesktopFixtures();
   await mkdir(EVIDENCE, { recursive: true });
   await mkdir(WORKFLOW_EVIDENCE, { recursive: true });
+  await mkdir(RADAR_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -294,7 +298,7 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     expect(security.processType).toBe('undefined');
     expect(security.moduleType).toBe('undefined');
     expect(security.fsType).toBe('undefined');
-    expect(security.apiKeys).toEqual(['accounts', 'agent', 'app', 'sheet', 'sheets', 'tasks']);
+    expect(security.apiKeys).toEqual(['accounts', 'agent', 'app', 'radar', 'sheet', 'sheets', 'tasks']);
     expect(security.appKeys).toEqual(['info']);
     expect(security.hasRawInvoke).toBe(false);
     expect(security.csp).toContain("default-src 'self'");
@@ -416,6 +420,111 @@ test('Step 1–3 可执行：新建确认、3 版脚本、人工选择、筹备�
     await expect(page.getByTestId('task-item')).not.toHaveCount(0);
     await expect(page.getByTestId('task-panel')).toContainText('任务与日志');
     await captureCssScreenshot(page, join(WORKFLOW_EVIDENCE, 'step3-preview-1440x900.png'));
+  } finally {
+    await app.close();
+  }
+});
+
+
+test('雷达工作台：筛选/排序/分页/今日新增/选题/CSV/空态', async () => {
+  const { app, page } = await launch(fixtures.radar);
+  try {
+    await expect(page.getByTestId('account-item')).toHaveCount(1);
+    await resize(app, 1440, 900);
+    await page.getByTestId('nav-radar').click();
+    await expect(page.getByTestId('radar-page')).toBeVisible();
+    await expect(page.getByTestId('radar-today-count')).toHaveText('4');
+    await expect(page.getByTestId('radar-lowfan-threshold')).toHaveText('5000');
+    await expect(page.getByTestId('radar-source')).toHaveCount(3);
+    await expect(page.getByTestId('radar-source').filter({ hasText: 'commercial_api_example' })).toContainText('商业 API');
+    await expect(page.getByTestId('radar-row')).toHaveCount(4);
+    await expect(page.getByTestId('radar-table')).toContainText('无粉丝案例');
+    await expect(
+      page.locator('[data-testid="radar-row"][data-radar-id="r_dddddddd"] [data-testid="radar-ratio"]'),
+    ).toHaveText('N/A');
+    await expect(
+      page.locator('[data-testid="radar-row"][data-radar-id="r_aaaaaaaa"] [data-testid="radar-ratio"]'),
+    ).toHaveText('10.0%');
+
+    await page.getByTestId('radar-lowfan').check();
+    await page.getByTestId('radar-search').click();
+    await expect(page.getByTestId('radar-row')).toHaveCount(2);
+    await expect(page.getByTestId('radar-table')).not.toContainText('高粉案例');
+    await page.getByTestId('radar-lowfan').uncheck();
+    await page.getByTestId('radar-search').click();
+
+    await page.getByTestId('radar-sort').selectOption('likes_desc');
+    await expect(page.getByTestId('radar-row').first()).toContainText('高粉案例');
+
+    await page.getByTestId('radar-keyword').fill('无粉丝');
+    await page.getByTestId('radar-search').click();
+    await expect(page.getByTestId('radar-row')).toHaveCount(1);
+    await page.getByTestId('radar-keyword').fill('');
+    await page.getByTestId('radar-search').click();
+
+    await page.getByTestId('radar-keyword').fill('不存在的条目');
+    await page.getByTestId('radar-search').click();
+    await expect(page.getByTestId('radar-empty')).toContainText('没有符合筛选');
+    await page.getByTestId('radar-keyword').fill('');
+    await page.getByTestId('radar-search').click();
+    await expect(page.getByTestId('radar-row')).toHaveCount(4);
+
+    await page.getByTestId('radar-add-topic').first().click();
+    await page.getByTestId('radar-note-input').fill('选题备注 A');
+    await page.getByTestId('radar-note-save').click();
+    await expect(page.getByTestId('radar-topic')).toHaveCount(1);
+    await expect(page.getByTestId('radar-topic')).toContainText('选题备注 A');
+    await expect(page.getByTestId('radar-message')).toContainText('已加入选题');
+
+    await expect(page.getByTestId('radar-prev')).toBeDisabled();
+    await expect(page.getByTestId('radar-page-label')).toContainText('共 4 条');
+
+    await page.getByTestId('radar-topic-remove').click();
+    await expect(page.getByTestId('radar-topic')).toHaveCount(0);
+    await expect(page.getByTestId('radar-topics-empty')).toBeVisible();
+
+    const csv = await page.evaluate(() =>
+      window.mdesk.radar.exportCsv({ page: 1, pageSize: 100 }),
+    );
+    expect(csv.ok).toBe(true);
+    if (!csv.ok) {
+      throw new Error(`CSV 导出失败：${csv.error.code}`);
+    }
+    expect(csv.data.content.charCodeAt(0)).toBe(0xfeff);
+    const header = csv.data.content.replace(String.fromCharCode(0xfeff), '').split(String.fromCharCode(10))[0];
+    expect(header).toBe(
+      'radar_item_id,source,source_kind,form,url,author,title,followers,likes,saves,plays,like_fan_ratio,published_at,imported_at,license',
+    );
+    expect(csv.data.content).toContain('"N/A"');
+    expect(csv.data.content).not.toContain('正文');
+    expect(csv.data.truncated).toBe(false);
+    expect(csv.data.rows).toBe(csv.data.total);
+
+    const board = await page.evaluate(() => {
+      const element = document.querySelector('[data-testid="radar-page"]');
+      return element === null
+        ? null
+        : { scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+    });
+    expect(board).not.toBeNull();
+    expect((board?.scrollWidth ?? 0)).toBeLessThanOrEqual(1440);
+    await captureCssScreenshot(page, join(RADAR_EVIDENCE, 'radar-workspace-1440x900.png'));
+
+    await page.getByTestId('nav-board').click();
+    await expect(page.getByTestId('board')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('雷达空库与关闭提示', async () => {
+  const { app, page } = await launch(fixtures.radarEmpty);
+  try {
+    await resize(app, 1440, 900);
+    await page.getByTestId('nav-radar').click();
+    await expect(page.getByTestId('radar-config-error')).toContainText('MD_RADAR_CONFIG');
+    await expect(page.getByTestId('radar-empty')).toContainText('尚未导入');
+    await captureCssScreenshot(page, join(RADAR_EVIDENCE, 'radar-empty-1440x900.png'));
   } finally {
     await app.close();
   }

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "auth_channels": {
     "openai_main": {
       "type": "oauth_local",
@@ -33,6 +33,23 @@
   },
   "budget_guard": {
     "daily_api_limit_cny": 50,
-    "max_images_per_sheet": 4
+    "max_images_per_sheet": 4,
+    "daily_asr_minutes": 120
+  },
+  "asr": {
+    "mode": "cloud_first",
+    "cloud": {
+      "base_url_env": "OPENAI_BASE_URL",
+      "api_key_env": "OPENAI_API_KEY",
+      "model": "whisper-1",
+      "timeout_ms": 120000,
+      "max_upload_mb": 20
+    },
+    "local": {
+      "python": "python",
+      "model": "small",
+      "device": "cpu",
+      "compute_type": "int8"
+    }
   }
 }
