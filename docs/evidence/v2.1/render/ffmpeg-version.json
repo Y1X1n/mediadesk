@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "platform": "win32",
+  "arch": "x64",
+  "generated_at": "2026-12-05T17:48:47.095Z",
+  "ffmpeg": {
+    "version": "6.1.1-essentials_build-www.gyan.dev",
+    "version_line": "ffmpeg version 6.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2023 the FFmpeg developers",
+    "bytes": 82797568,
+    "sha256": "04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00",
+    "source": "resources",
+    "license": "GPL-3.0-or-later"
+  },
+  "ffprobe": {
+    "version": "4.0.2",
+    "version_line": "ffprobe version 4.0.2 Copyright (c) 2007-2018 the FFmpeg developers",
+    "bytes": 63059968,
+    "sha256": "4303ec85855340689b1f8aa5d9c1dc06ef3e3090682de3034edc3fca2b0798d5",
+    "source": "resources",
+    "license": "MIT (ffprobe-static metadata; embedded FFmpeg build review required)"
+  }
+}

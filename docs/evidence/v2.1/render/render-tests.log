@@ -1,0 +1,14 @@
+# Issue #25 Render 基础测试证据
+
+- 日期：2026-12-06
+- 环境：Windows 本机，`MEDIADESK_OFFLINE=1`；无真实网络素材
+- 资源获取：`ffmpeg-static@5.3.0` 安装脚本首次因本机 TLS 证书失败；使用 `NODE_OPTIONS=--use-system-ca pnpm install` 成功，未伪造版本/哈希。`ffprobe-static@3.1.0` 随包安装。
+- 实测资源：ffmpeg `6.1.1-essentials_build-www.gyan.dev`（82,797,568 bytes，SHA-256 `04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00`）；ffprobe `4.0.2`（63,059,968 bytes，SHA-256 `4303ec85855340689b1f8aa5d9c1dc06ef3e3090682de3034edc3fca2b0798d5`）。详见 `ffmpeg-version.json`、`resources.json`。
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 226 / materials 15 / desktop 8 / render 20 / pi-extension 6 / cli 49 passed；合计 324 passed
+- 命令：`pnpm --filter @mediadesk/render test`（exit 0，4 files / 20 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，32 files / 324 tests passed）
+- coverage：全仓 lines 84.90%、branches 80.71%；`packages/render/src` lines 87.93%、branches 77.40%（均满足新增包 lines≥80%、branches≥75%）
+- 合成样本：`ffmpeg -f lavfi -i testsrc=size=1080x1920:rate=30 -f lavfi -i sine=frequency=1000 -t 1 ...` 生成 1080×1920/30fps H.264 + AAC 样本；`ffprobe -v error -print_format json -show_streams -show_format` 解析见 `ffprobe-sample.json`，断言尺寸/帧率/h264/aac/48k/2ch 全通过。
+- 命令/安全测试：manifest 非法规格、负时间戳、未引用 source 均 `MD_RENDER_VALIDATION` 且不生成命令；参数数组 `shell:false`，含空格/中文路径可构建；ffmpeg/ffprobe 缺失、超时、非零分别覆盖稳定错误码；诊断 JSON 不含绝对路径。
+- 打包：`packaging-contract.md` 记录 `asarUnpack: resources/bin/**` 与 `extraResources: resources/bin -> bin`；root `pnpm render:resources` 复制并校验资源，`resources/bin/` 不入库。
