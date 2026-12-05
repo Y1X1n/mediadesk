@@ -29,6 +29,8 @@ export interface AcquireLockOptions {
   staleAfterMs?: number | undefined;
   /** Windows 瞬时占用（EPERM/EBUSY/EACCES）的退避上限，默认 5 秒。 */
   retryTimeoutMs?: number | undefined;
+  /** 同主机确认 PID 退出后的回收宽限，默认 2 秒。 */
+  deadGraceMs?: number | undefined;
   now?: (() => Date) | undefined;
 }
 
@@ -139,7 +141,37 @@ async function readLockInfo(path: string): Promise<LockInfo | undefined> {
   }
 }
 
-type LockAssessment = 'live' | 'stale' | 'unknown';
+export type LockAssessment = 'live' | 'stale' | 'unknown';
+
+export type LockAssessmentReason =
+  | 'missing'
+  | 'same-host-alive'
+  | 'same-host-dead'
+  | 'same-host-dead-grace'
+  | 'other-host-fresh'
+  | 'other-host-stale'
+  | 'invalid-info-fresh'
+  | 'invalid-info-stale';
+
+export interface EvaluateLockOptions {
+  /** 异主机/无法判定时的陈旧阈值，默认 10 分钟。 */
+  staleAfterMs?: number | undefined;
+  /** 同主机确认 PID 已退出后的短宽限，默认 2s（避免与刚创建/刚退出进程竞态）。 */
+  deadGraceMs?: number | undefined;
+  now?: (() => Date) | undefined;
+}
+
+export interface LockEvaluation {
+  state: LockAssessment;
+  reason: LockAssessmentReason;
+  info: LockInfo | undefined;
+  /** 锁文件 mtime 龄（ms）；文件不可读时为 undefined。 */
+  ageMs: number | undefined;
+}
+
+const DEFAULT_DEAD_GRACE_MS = 2_000;
+const PID_PROBE_ATTEMPTS = 3;
+const PID_PROBE_INTERVAL_MS = 50;
 
 async function lockFileAgeMs(path: string): Promise<number | undefined> {
   try {
@@ -150,46 +182,68 @@ async function lockFileAgeMs(path: string): Promise<number | undefined> {
   }
 }
 
-/**
- * 只做保守判定：读不到/stat 失败/存活/不确定一律视为不可回收。
- * 陈旧回收必须在“同一主机进程已退出(ESRCH) 且锁文件 mtime 超过阈值”或
- * “跨主机 created_at 超过阈值”时才成立，避免把活锁误删。
- */
-async function assessLock(
-  path: string,
-  info: LockInfo | undefined,
-  staleAfterMs: number,
-  now: () => Date,
-): Promise<LockAssessment> {
-  const age = await lockFileAgeMs(path);
-  if (age === undefined) {
-    // 文件不存在或暂时不可读（Windows EPERM/EBUSY）：不判陈旧，交由调用方重试。
-    return 'unknown';
-  }
-  if (info === undefined) {
-    return age > staleAfterMs ? 'stale' : 'live';
-  }
-  if (info.hostname === hostname()) {
+/** 同主机 PID 探活：ESRCH 重试 3 次（50ms），防 Windows 误报；EPERM/EACCES 视为存活。 */
+async function probeSameHostPid(pid: number): Promise<'alive' | 'dead' | 'unknown'> {
+  for (let attempt = 0; attempt < PID_PROBE_ATTEMPTS; attempt += 1) {
     try {
-      process.kill(info.pid, 0);
-      return 'live';
+      process.kill(pid, 0);
+      return 'alive';
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'EPERM') {
-        return 'live';
+      if (code === 'EPERM' || code === 'EACCES') {
+        return 'alive';
       }
       if (code !== 'ESRCH') {
         return 'unknown';
       }
-      // Windows 高并发/PID 复用可能对活进程返回 ESRCH：必须同时超过 stale 窗口。
-      return age > staleAfterMs ? 'stale' : 'unknown';
+      if (attempt < PID_PROBE_ATTEMPTS - 1) {
+        await delay(PID_PROBE_INTERVAL_MS);
+      }
     }
   }
-  const created = Date.parse(info.created_at);
-  if (Number.isNaN(created)) {
-    return 'unknown';
+  return 'dead';
+}
+
+/**
+ * 统一锁判定（acquireLock 与 doctor 共用）：
+ * - 同主机 PID 存活 → 绝不回收（无论锁龄）。
+ * - 同主机 PID 确认退出 → 超过短宽限（默认 2s）即回收。
+ * - 异主机 → 仅 mtime 超过 staleAfterMs（默认 10min）。
+ * - 读不到/信息缺失 → 保守：未超窗视为 live，超窗才 stale。
+ */
+export async function evaluateLock(
+  path: string,
+  options: EvaluateLockOptions = {},
+): Promise<LockEvaluation> {
+  const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_MS;
+  const deadGraceMs = options.deadGraceMs ?? DEFAULT_DEAD_GRACE_MS;
+  const ageMs = await lockFileAgeMs(path);
+  if (ageMs === undefined) {
+    return { state: 'unknown', reason: 'missing', info: undefined, ageMs };
   }
-  return now().getTime() - created > staleAfterMs ? 'stale' : 'live';
+  const info = await readLockInfo(path);
+  if (info === undefined) {
+    return ageMs > staleAfterMs
+      ? { state: 'stale', reason: 'invalid-info-stale', info, ageMs }
+      : { state: 'live', reason: 'invalid-info-fresh', info, ageMs };
+  }
+  if (info.hostname === hostname()) {
+    const probe = await probeSameHostPid(info.pid);
+    if (probe === 'alive') {
+      return { state: 'live', reason: 'same-host-alive', info, ageMs };
+    }
+    if (probe === 'unknown') {
+      return { state: 'unknown', reason: 'same-host-alive', info, ageMs };
+    }
+    return ageMs >= deadGraceMs
+      ? { state: 'stale', reason: 'same-host-dead', info, ageMs }
+      : { state: 'unknown', reason: 'same-host-dead-grace', info, ageMs };
+  }
+  const created = Date.parse(info.created_at);
+  const baseAge = Number.isNaN(created) ? ageMs : Math.max(ageMs, (options.now?.() ?? new Date()).getTime() - created);
+  return baseAge > staleAfterMs
+    ? { state: 'stale', reason: 'other-host-stale', info, ageMs }
+    : { state: 'live', reason: 'other-host-fresh', info, ageMs };
 }
 
 function newLockInfo(command: string, now: () => Date): LockInfo {
@@ -268,7 +322,7 @@ async function reclaimStaleLock(
       moved.created_at === expected.created_at &&
       moved.nonce === expected.nonce);
   const stillStale = sameOwner
-    ? (await assessLock(tomb, moved, staleAfterMs, now)) === 'stale'
+    ? (await evaluateLock(tomb, { staleAfterMs, now })).state === 'stale'
     : false;
   if (!stillStale) {
     // 被并发替换成新锁：原样放回，让新持有者继续持有；放不回则保留 tomb 不删，
@@ -317,9 +371,13 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
       retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
       continue;
     }
-    const existing = await readLockInfo(options.path);
-    const assessment = await assessLock(options.path, existing, staleAfterMs, now);
-    if (assessment === 'live') {
+    const evaluation = await evaluateLock(options.path, {
+      staleAfterMs,
+      ...(options.deadGraceMs === undefined ? {} : { deadGraceMs: options.deadGraceMs }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+    });
+    const existing = evaluation.info;
+    if (evaluation.state === 'live') {
       throw new MdeskError('MD_LOCK_BUSY', '锁被占用', {
         remediation: '等待其他进程释放锁后重试',
         details: {
@@ -331,7 +389,7 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
         },
       });
     }
-    if (assessment === 'unknown') {
+    if (evaluation.state === 'unknown') {
       if (Date.now() >= deadline) {
         throw busyError(options.path, '锁状态无法判定');
       }
@@ -351,11 +409,15 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
     }
     try {
       // 持 guard 后重读：若已被其他回收者替换为新锁，放弃本次回收。
-      const latest = await readLockInfo(options.path);
-      if ((await assessLock(options.path, latest, staleAfterMs, now)) !== 'stale') {
+      const latest = await evaluateLock(options.path, {
+        staleAfterMs,
+        ...(options.deadGraceMs === undefined ? {} : { deadGraceMs: options.deadGraceMs }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+      if (latest.state !== 'stale') {
         continue;
       }
-      const reclaimed = await reclaimStaleLock(options.path, latest, staleAfterMs, now);
+      const reclaimed = await reclaimStaleLock(options.path, latest.info, staleAfterMs, now);
       if (reclaimed === 'reclaimed') {
         recovered = true;
       }
@@ -378,11 +440,13 @@ export function acquireAccountLock(options: {
   command: string;
   staleAfterMs?: number | undefined;
   retryTimeoutMs?: number | undefined;
+  deadGraceMs?: number | undefined;
   now?: (() => Date) | undefined;
 }): Promise<LockHandle> {
   return acquireLock({
     path: accountLockPath(options.root, options.accountId),
     command: options.command,
+    ...(options.deadGraceMs === undefined ? {} : { deadGraceMs: options.deadGraceMs }),
     staleAfterMs: options.staleAfterMs,
     retryTimeoutMs: options.retryTimeoutMs,
     now: options.now,
@@ -395,12 +459,16 @@ export function acquireSheetLock(options: {
   sheetId: string;
   command: string;
   staleAfterMs?: number | undefined;
+  retryTimeoutMs?: number | undefined;
+  deadGraceMs?: number | undefined;
   now?: (() => Date) | undefined;
 }): Promise<LockHandle> {
   return acquireLock({
     path: sheetLockPath(options.root, options.accountId, options.sheetId),
     command: options.command,
+    ...(options.deadGraceMs === undefined ? {} : { deadGraceMs: options.deadGraceMs }),
     staleAfterMs: options.staleAfterMs,
+    retryTimeoutMs: options.retryTimeoutMs,
     now: options.now,
   });
 }

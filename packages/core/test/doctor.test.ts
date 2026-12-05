@@ -437,7 +437,7 @@ describe('目录、账号与锁', () => {
 
       await writeFile(
         join(base, '.lock'),
-        JSON.stringify({ pid: 12345, hostname: 'other-host', created_at: old }),
+        JSON.stringify({ pid: 12345, hostname: 'other-host', created_at: old, command: 'doctor' }),
         'utf8',
       );
       await mkdir(sheetDir, { recursive: true });
@@ -447,24 +447,31 @@ describe('目录、账号与锁', () => {
           pid: process.pid,
           hostname: hostname(),
           created_at: new Date().toISOString(),
+          command: 'doctor',
         }),
         'utf8',
       );
       result = await runDoctor(baseOptions(workspace));
       expect(getCheck(result, 'lock.stale').message).toContain('1 个陈旧锁');
 
+      const sheetLockPath = join(sheetDir, '.lock');
       await writeFile(
-        join(sheetDir, '.lock'),
+        sheetLockPath,
         JSON.stringify({
           pid: 999999,
           hostname: hostname(),
           created_at: new Date().toISOString(),
+          command: 'doctor',
         }),
         'utf8',
       );
+      // 死 PID 有 2s 短宽限；超过宽限后才算陈旧。
+      const pastGrace = new Date(Date.now() - 3_000);
+      await utimes(sheetLockPath, pastGrace, pastGrace);
       result = await runDoctor(baseOptions(workspace));
       expect(getCheck(result, 'lock.stale').message).toContain('2 个陈旧锁');
 
+      // 不可解析的新鲜锁保守视为占用（防半写竞态），超窗后才判陈旧。
       await writeFile(join(sheetDir, '.lock'), 'not-json', 'utf8');
       result = await runDoctor(baseOptions(workspace));
       expect(getCheck(result, 'lock.stale').message).toContain('1 个陈旧锁');
@@ -474,7 +481,8 @@ describe('目录、账号与锁', () => {
       result = await runDoctor(baseOptions(workspace));
       expect(getCheck(result, 'lock.stale').message).toContain('2 个陈旧锁');
 
-      await writeFile(join(sheetDir, '.lock'), 'null', 'utf8');
+      await writeFile(sheetLock, 'null', 'utf8');
+      await utimes(sheetLock, aged, aged);
       await writeFile(join(base, 'sheets', 'plain-file'), 'x', 'utf8');
       result = await runDoctor(baseOptions(workspace));
       expect(getCheck(result, 'lock.stale').message).toContain('2 个陈旧锁');
@@ -489,13 +497,15 @@ describe('目录、账号与锁', () => {
     const lockPath = join(base, '.lock');
     try {
       const malformed = [
-        { hostname: 'other-host', created_at: new Date().toISOString() },
-        { pid: 12345, created_at: new Date().toISOString() },
-        { pid: 12345, hostname: 'other-host' },
-        { pid: 12345, hostname: 'other-host', created_at: 'not-a-date' },
+        { hostname: 'other-host', created_at: new Date().toISOString(), command: 'doctor' },
+        { pid: 12345, created_at: new Date().toISOString(), command: 'doctor' },
+        { pid: 12345, hostname: 'other-host', command: 'doctor' },
+        { pid: 12345, hostname: 'other-host', created_at: 'not-a-date', command: 'doctor' },
       ];
+      const agedMalformed = new Date(Date.now() - STALE_LOCK_MS - 60_000);
       for (const info of malformed) {
         await writeFile(lockPath, JSON.stringify(info), 'utf8');
+        await utimes(lockPath, agedMalformed, agedMalformed);
         const result = await runDoctor(baseOptions(workspace));
         expect(getCheck(result, 'lock.stale').message).toContain('1 个陈旧锁');
       }
@@ -512,8 +522,10 @@ describe('目录、账号与锁', () => {
     const workspace = await createBase();
     const lockPath = join(workspace.root, 'workspaces', 'acc_main', '.lock');
     try {
+      const agedRaw = new Date(Date.now() - STALE_LOCK_MS - 60_000);
       for (const raw of ['null', '123', 'true']) {
         await writeFile(lockPath, raw, 'utf8');
+        await utimes(lockPath, agedRaw, agedRaw);
         const result = await runDoctor(baseOptions(workspace));
         expect(getCheck(result, 'lock.stale').message).toContain('1 个陈旧锁');
       }

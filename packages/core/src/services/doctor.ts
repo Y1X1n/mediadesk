@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
-import { homedir, hostname } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '../errors.js';
 import { resolveAccountPath } from '../fs/path-guard.js';
+import { evaluateLock } from '../fs/lock.js';
 import { isAccountId } from '../ids.js';
 import { expandHomePath, resolveAppStateDir } from '../paths.js';
 import { parseHandbook } from '../schema/handbook.js';
@@ -310,53 +311,10 @@ async function inspectAccounts(root: string): Promise<DoctorCheck> {
   );
 }
 
-interface LockFileLike {
-  pid: number;
-  hostname: string;
-  created_at: string;
-}
-
+/** 与 acquireLock 共用 evaluateLock：死进程快速回收、活进程绝不回收、异主机按 mtime 超窗。 */
 async function isStaleLockFile(path: string): Promise<boolean> {
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch {
-    return false;
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    try {
-      return Date.now() - (await stat(path)).mtimeMs > STALE_LOCK_MS;
-    } catch {
-      return false;
-    }
-  }
-  if (typeof value !== 'object' || value === null) {
-    return true;
-  }
-  const info = value as Partial<LockFileLike>;
-  if (
-    typeof info.pid !== 'number' ||
-    typeof info.hostname !== 'string' ||
-    typeof info.created_at !== 'string'
-  ) {
-    return true;
-  }
-  if (info.hostname === hostname()) {
-    try {
-      process.kill(info.pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  }
-  const created = Date.parse(info.created_at);
-  if (Number.isNaN(created)) {
-    return true;
-  }
-  return Date.now() - created > STALE_LOCK_MS;
+  const evaluation = await evaluateLock(path, { staleAfterMs: STALE_LOCK_MS });
+  return evaluation.state === 'stale';
 }
 
 async function countStaleLocks(root: string): Promise<number> {
