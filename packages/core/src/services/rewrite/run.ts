@@ -177,8 +177,22 @@ export function factTokens(text: string): FactToken[] {
     if (match.index > 0 && text[match.index - 1] === '第') {
       continue;
     }
-    // 「十分/百分之/十倍」在中文里常作副词或比例，不当作事实数字。
+    // 「十分」作副词时 CN_NUMERAL 只匹配「十」，且后接「分」而非「分钟」。
+    // 「二十分钟/三分钟」等仍是正常时间单位，不能误杀。
     if (raw === '十分' || raw === '百分') {
+      continue;
+    }
+    if (raw === '十' && text.startsWith('分', match.index + raw.length) && !text.startsWith('分钟', match.index + raw.length)) {
+      continue;
+    }
+    // 「千万」「百忙」「万一」等是固定词，不是数量。
+    if (raw === '千万' || raw === '万一' || raw === '百忙') {
+      continue;
+    }
+    if (raw === '千' && text.startsWith('万', match.index + raw.length)) {
+      continue;
+    }
+    if (raw === '百' && text.startsWith('忙', match.index + raw.length)) {
       continue;
     }
     // 「百分之」中的「百」是比例前缀，不是 100。

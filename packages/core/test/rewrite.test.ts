@@ -743,6 +743,10 @@ describe('事实数字归一：中文数词/阿拉伯数字/无单位/百分比'
     expect(grounded('我们一起出发', '我们一起出发')).toBe(true);
     expect(grounded('第一次开店', '第一次开店')).toBe(true);
     expect(grounded('十分好看', '十分好看')).toBe(true);
+    expect(grounded('现场十分热闹', '现场十分热闹')).toBe(true);
+    expect(grounded('千万要注意', '千万要注意')).toBe(true);
+    expect(grounded('万一失败', '万一失败')).toBe(true);
+    expect(grounded('百忙之中', '百忙之中')).toBe(true);
     expect(grounded('第二天开门', '第二天开门')).toBe(true);
   });
 
