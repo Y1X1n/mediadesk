@@ -1,6 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
+  acquireSheetLock,
   atomicWriteJson,
   parseAsr,
   parseProviders,
@@ -10,10 +11,17 @@ import {
   type Logger,
   type Providers,
 } from '@mediadesk/core';
+import {
+  commitAsrReservation,
+  estimatedAsrMinutes,
+  reserveAsrBudget,
+  rollbackAsrReservation,
+  type AsrBudgetReservation,
+} from './budget.js';
 import { CloudWhisperAdapter } from './cloud-whisper.js';
 import { asrError, ASR_CONFIG, ASR_CONSENT_REQUIRED, ASR_INPUT, ASR_PROVIDER_UNAVAILABLE } from './errors.js';
 import { findSheetForAsr } from './sheet.js';
-import type { AsrAdapter, AudioPreparer, FetchLike } from './types.js';
+import type { AsrAdapter, AsrTranscription, AudioPreparer, FetchLike } from './types.js';
 
 export interface AsrCloudOverride {
   baseUrl?: string;
@@ -162,6 +170,11 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
   }
   const cloud = resolveCloudOptions(providers, env, options.cloud);
   const appDir = options.appDir ?? resolveAppStateDir({ env });
+  const budgetOptions = {
+    appDir,
+    dailyLimitMinutes: cloud.dailyLimitMinutes,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  };
   const audioPreparer = options.audioPreparer;
   const adapter =
     options.adapter ??
@@ -183,11 +196,7 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       ...(options.logger === undefined ? {} : { logger: options.logger }),
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
-      budget: {
-        appDir,
-        dailyLimitMinutes: cloud.dailyLimitMinutes,
-        ...(options.now === undefined ? {} : { now: options.now }),
-      },
+      budget: budgetOptions,
     });
   const asrRelativeFile = sheetRef.sheet.step4_asr?.asr_segments_file ?? 'asr.json';
   const asrPath = resolveSheetPath(
@@ -197,11 +206,36 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
     asrRelativeFile,
     'asr_segments_file',
   );
-  const transcription = await adapter.transcribe({
-    audioPath: absoluteVideoPath,
-    language: 'zh',
-    model: cloud.model,
-  });
+  // 自定义 adapter 不经过 CloudWhisperAdapter 内部预算，仍需在调用前预留、
+  // 成功后结算、失败回滚，保证所有云端路径共用同一分钟账本。
+  let customReservation: AsrBudgetReservation | undefined;
+  let customCommitted = false;
+  let transcription: AsrTranscription;
+  try {
+    if (options.adapter !== undefined) {
+      customReservation = await reserveAsrBudget(budgetOptions, 1);
+    }
+    transcription = await adapter.transcribe({
+      audioPath: absoluteVideoPath,
+      language: 'zh',
+      model: cloud.model,
+    });
+    if (customReservation !== undefined) {
+      await commitAsrReservation(budgetOptions, customReservation, {
+        provider: transcription.provider,
+        model: transcription.model,
+        minutes: estimatedAsrMinutes(transcription.durationMs),
+        durationMs: transcription.durationMs,
+        bytes: 0,
+        checksum: transcription.checksum ?? '',
+      });
+      customCommitted = true;
+    }
+  } finally {
+    if (customReservation !== undefined && !customCommitted) {
+      await rollbackAsrReservation(budgetOptions, customReservation).catch(() => undefined);
+    }
+  }
   const asrData = {
     schema_version: 2 as const,
     sheet_id: sheetRef.sheet.sheet_id,
@@ -225,20 +259,32 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
     ...(transcription.checksum === undefined ? {} : { checksum: transcription.checksum }),
   };
   const asr = parseAsr(asrData);
-  await mkdir(dirname(asrPath), { recursive: true });
-  await atomicWriteJson(asrPath, asr);
-  const now = options.now?.() ?? new Date();
-  const updatedSheet = parseSheet({
-    ...sheetRef.sheet,
-    updated_at: now.toISOString(),
-    step4_asr: {
-      ...(sheetRef.sheet.step4_asr ?? {}),
-      raw_video_duration_ms: transcription.durationMs,
-      asr_segments_file: asrRelativeFile,
-      asr_segments_count: asr.segments.length,
-    },
+  // asr.json 与 sheet.json 必须成对更新；用制片单锁串行化写入，避免交错覆盖。
+  const lock = await acquireSheetLock({
+    root: options.root,
+    accountId: sheetRef.accountId,
+    sheetId: sheetRef.sheet.sheet_id,
+    command: 'sheet asr',
+    ...(options.now === undefined ? {} : { now: options.now }),
   });
-  await atomicWriteJson(sheetRef.sheetPath, updatedSheet);
+  try {
+    await mkdir(dirname(asrPath), { recursive: true });
+    await atomicWriteJson(asrPath, asr);
+    const now = options.now?.() ?? new Date();
+    const updatedSheet = parseSheet({
+      ...sheetRef.sheet,
+      updated_at: now.toISOString(),
+      step4_asr: {
+        ...(sheetRef.sheet.step4_asr ?? {}),
+        raw_video_duration_ms: transcription.durationMs,
+        asr_segments_file: asrRelativeFile,
+        asr_segments_count: asr.segments.length,
+      },
+    });
+    await atomicWriteJson(sheetRef.sheetPath, updatedSheet);
+  } finally {
+    await lock.release().catch(() => undefined);
+  }
   return {
     sheetId: sheetRef.sheet.sheet_id,
     accountId: sheetRef.accountId,

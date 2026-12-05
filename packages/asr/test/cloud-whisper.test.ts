@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
@@ -12,6 +12,7 @@ import {
   ASR_OUTPUT_INVALID,
   ASR_TIMEOUT,
   CloudWhisperAdapter,
+  asrBudgetLedgerPath,
   type AudioPreparer,
   type FetchLike,
 } from '../src/index.js';
@@ -372,5 +373,109 @@ describe('CloudWhisperAdapter：失败信号与隐私', () => {
       await preparer.prepare('ignored.mp4', { maxBytes: 1 }).then((value) => value.cleanup());
       await rm(appDir, { recursive: true, force: true });
     }
+  });
+});
+
+
+describe('CloudWhisperAdapter：预算预留并发与 body 超时', () => {
+  const NOW = () => new Date('2026-01-02T12:00:00Z');
+
+  it('并发两个请求只有一个上传，另一个在 fetch 前返回 MD_ASR_BUDGET', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-budget-'));
+    const preparer = await makePreparer();
+    const ledgerPath = asrBudgetLedgerPath({ appDir, now: NOW, dailyLimitMinutes: 1 });
+    let fetchCalls = 0;
+    let ledgerDuringFetch: { used_minutes: number; reserved_minutes: number; reservations: unknown[] } | undefined;
+    const fetchImpl: FetchLike = async () => {
+      fetchCalls += 1;
+      ledgerDuringFetch = JSON.parse(await readFile(ledgerPath, 'utf8')) as typeof ledgerDuringFetch;
+      return response(verboseBody());
+    };
+    const options = {
+      budget: { appDir, dailyLimitMinutes: 1, now: NOW },
+    };
+    const first = makeAdapter(fetchImpl, preparer, options);
+    const second = makeAdapter(fetchImpl, preparer, options);
+    try {
+      const settled = await Promise.allSettled([
+        first.transcribe({ audioPath: 'ignored.mp4' }),
+        second.transcribe({ audioPath: 'ignored.mp4' }),
+      ]);
+      const rejected = settled.filter(
+        (entry): entry is PromiseRejectedResult => entry.status === 'rejected',
+      );
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]?.reason).toBeInstanceOf(MdeskError);
+      expect((rejected[0]?.reason as MdeskError).code).toBe(ASR_BUDGET);
+      expect(fetchCalls).toBe(1);
+      expect(ledgerDuringFetch).toMatchObject({
+        used_minutes: 0,
+        reserved_minutes: 1,
+      });
+      expect(ledgerDuringFetch?.reservations).toHaveLength(1);
+      const ledger = JSON.parse(await readFile(ledgerPath, 'utf8')) as {
+        used_minutes: number;
+        reserved_minutes: number;
+        reservations: unknown[];
+      };
+      expect(ledger).toMatchObject({ used_minutes: 1, reserved_minutes: 0 });
+      expect(ledger.reservations).toEqual([]);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('上传失败回滚预留，随后可再次使用预算', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-budget-'));
+    const preparer = await makePreparer();
+    const ledgerPath = asrBudgetLedgerPath({ appDir, now: NOW, dailyLimitMinutes: 1 });
+    let fetchCalls = 0;
+    const failing = makeAdapter(
+      async () => {
+        fetchCalls += 1;
+        throw new Error('network down');
+      },
+      preparer,
+      { budget: { appDir, dailyLimitMinutes: 1, now: NOW } },
+    );
+    try {
+      const error = await catchMdesk(failing.transcribe({ audioPath: 'ignored.mp4' }));
+      expect(error.code).toBe('MD_ASR_REQUEST_FAILED');
+      const rolledBack = JSON.parse(await readFile(ledgerPath, 'utf8')) as {
+        used_minutes: number;
+        reserved_minutes: number;
+        reservations: unknown[];
+      };
+      expect(rolledBack).toMatchObject({ used_minutes: 0, reserved_minutes: 0 });
+      expect(rolledBack.reservations).toEqual([]);
+
+      const succeeding = makeAdapter(
+        async () => {
+          fetchCalls += 1;
+          return response(verboseBody());
+        },
+        preparer,
+        { budget: { appDir, dailyLimitMinutes: 1, now: NOW } },
+      );
+      await succeeding.transcribe({ audioPath: 'ignored.mp4' });
+      expect(fetchCalls).toBe(2);
+      const used = JSON.parse(await readFile(ledgerPath, 'utf8')) as { used_minutes: number };
+      expect(used.used_minutes).toBe(1);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('headers 返回后 body 挂起也会超时（不永久挂起）', async () => {
+    const preparer = await makePreparer();
+    const hanging = new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    const adapter = makeAdapter(async () => hanging, preparer, { timeoutMs: 20 });
+    const startedAt = Date.now();
+    const error = await catchMdesk(adapter.transcribe({ audioPath: 'ignored.mp4' }));
+    expect(error.code).toBe(ASR_TIMEOUT);
+    expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
 });

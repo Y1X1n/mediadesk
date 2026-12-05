@@ -3,30 +3,47 @@
 - 日期：2026-12-06
 - 环境：Windows 本机，MEDIADESK_OFFLINE=1；全部 HTTP 使用注入 fetch/fixture，无真实网络请求
 - FFmpeg：本机 PATH 未找到 ffmpeg（`where ffmpeg` 无结果）；测试通过注入 `CommandRunner`/`AudioPreparer` 覆盖抽音参数、10 分钟分段与偏移合并，不依赖真实 ffmpeg 二进制，也未提交二进制资源
-- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
-  - core 224 / materials 15 / desktop 8 / asr 32 / pi-extension 6 / cli 52 passed；合计 337 passed
-- 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 32 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，34 files / 337 tests passed）
+- 命令：`pnpm build`（exit 0）
+- 命令：`pnpm typecheck`（exit 0）
+- 命令：`pnpm lint`（exit 0）
+- 命令：`pnpm test`（exit 0）
+  - core 224 / materials 15 / desktop 8 / asr 41 / pi-extension 6 / cli 52 passed；合计 346 passed
+- 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 41 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，34 files / 346 tests passed）
 
-## asr 包测试明细（5 files / 32 tests）
+## 本轮 PR #54 修复证据
+
+- B1 预算并发超额：请求前在 `.asr.lock` 内预留分钟（`reserved_minutes` + `reservations[]`），上传成功后结算、失败回滚；并发第二个请求在 fetch 前返回 `MD_ASR_BUDGET`。
+  - 测试：`cloud-whisper.test.ts`「并发两个请求只有一个上传，另一个在 fetch 前返回 MD_ASR_BUDGET」断言 `fetchCalls=1`、fetch 时账本 `reserved_minutes=1`、结束后 `used_minutes=1/reserved_minutes=0`。
+  - 测试：`cloud-whisper.test.ts`「上传失败回滚预留，随后可再次使用预算」断言失败后 `used=0/reserved=0/reservations=[]`，后续请求可正常上传。
+  - 测试：`budget.test.ts` 预留 → 结算不重复扣分钟；回滚后可重新预留。
+- B2 body 超时：`fetchWithTimeout` 在同一 AbortSignal/超时 race 内读取 `response.text()`，再解析 JSON。
+  - 复现：`timeoutMs=20`，fetch 返回 headers 后 body 永不结束；修复前 `transcript` 永久挂起。
+  - 测试：`cloud-whisper.test.ts`「headers 返回后 body 挂起也会超时（不永久挂起）」断言 `MD_ASR_TIMEOUT` 且 2s 内返回。
+- 关键非阻塞：
+  - `runSheetAsr` 写 `asr.json` + `sheet.json` 前获取制片单锁；锁被占用返回 `MD_LOCK_BUSY`，不写文件。测试见 `sheet-asr.test.ts`「runSheetAsr 写文件时持有制片单锁，锁被占则拒绝写入」。
+  - `findSheetForAsr` 扫描 `workspaces` 前显式调用 `resolveWorkspacePath`；根外 junction 返回 `MD_PATH_ESCAPE`。测试见 `sheet-asr.test.ts`「workspaces 为根外 junction 时 findSheetForAsr 显式 path-guard 拒绝」。
+  - 自定义 adapter 注入路径同样预留/结算/回滚分钟预算；第二次调用在 adapter 前 `MD_ASR_BUDGET`，adapter 失败回滚。测试见 `sheet-asr.test.ts` 对应 2 条用例。
+
+## asr 包测试明细（5 files / 41 tests）
 
 - `test/audio.test.ts`（8）：16kHz 单声道 FLAC 参数；10 分钟段 + 200ms 重叠计划；超过 maxBytes 自动切分；未超限单文件；缺失输入 → `MD_ASR_INPUT`；非法 ffprobe → `MD_ASR_FFMPEG`；默认命令执行器成功/非零/超时/取消/命令不存在
-- `test/cloud-whisper.test.ts`（13）：200 verbose_json 分段/模型/语言/multipart；429 重试 1 次（2s）；5xx 重试 1 次（8s）；401/400 不重试；120s 超时；413 强制分段；连续 3 次失败 → `MD_ASR_FALLBACK_LOCAL`；预算超限在上传前拒绝；日志不含正文/密钥；非法响应/空 segments
+- `test/cloud-whisper.test.ts`（16）：200 verbose_json 分段/模型/语言/multipart；429 重试 1 次（2s）；5xx 重试 1 次（8s）；401/400 不重试；120s 超时；413 强制分段；连续 3 次失败 → `MD_ASR_FALLBACK_LOCAL`；预算超限在上传前拒绝；日志不含正文/密钥；非法响应/空 segments；B1 并发预留/回滚；B2 body 挂起超时
 - `test/merge.test.ts`（3）：分段偏移叠加；200ms 重叠同文本去重；非重复重叠裁剪
-- `test/budget.test.ts`（3）：分钟向上取整/账本落盘；超限拒绝；非法账本拒绝
-- `test/sheet-asr.test.ts`（5）：查找 sheet、写 `asr.json` v2、回填 step4；providers 缺失/非法、local_only 拒绝；默认 cloud 组装与分钟账本；consent/raw_video/sheet 缺失拒绝；非法 sheet_id/空工作区拒绝
+- `test/budget.test.ts`（5）：分钟向上取整/账本落盘；超限拒绝；非法账本拒绝；预留/结算；回滚后重新预留
+- `test/sheet-asr.test.ts`（9）：查找 sheet、写 `asr.json` v2、回填 step4；providers 缺失/非法、local_only 拒绝；默认 cloud 组装与分钟账本；consent/raw_video/sheet 缺失拒绝；非法 sheet_id/空工作区拒绝；自定义 adapter 预算/回滚；写锁；workspaces path-guard
 - `packages/cli/test/sheet-asr.test.ts`（3）：命令注册；缺 --sheet 用法错误；未同意拒绝；非 cloud 通道拒绝
 
 ## coverage summary
 
  Test Files  34 passed (34)
-      Tests  337 passed (337)
-All files          |   84.53 |    80.27 |   79.51 |   85.21 |
- asr/src           |   91.00 |    78.23 |   83.87 |   92.52 |
+      Tests  346 passed (346)
+All files          |   84.76 |    80.4 |   79.74 |   85.49 |
+ asr/src           |   91.41 |     79.1 |   84.41 |   93.12 |
   audio.ts         |   91.34 |    90.32 |   86.95 |   92.07 |
-  budget.ts        |    87.5 |    58.33 |   81.81 |   90.56 |
-  cloud-whisper.ts |   91.93 |    78.02 |    71.42 |   94.16 |
+  budget.ts        |   91.75 |    66.66 |   95.65 |   92.55 |
+  cloud-whisper.ts |    91.6 |    79.59 |   66.66 |   94.44 |
   merge.ts         |     100 |    85.71 |     100 |     100 |
-  sheet-asr.ts     |   91.48 |    76.47 |     100 |   91.48 |
-  sheet.ts         |   78.26 |       75 |      50 |   81.81 |
+  sheet-asr.ts     |   90.32 |    76.28 |   66.66 |   93.33 |
+  sheet.ts         |   80.76 |    82.35 |      50 |      84 |
   verbose.ts       |    90.9 |       70 |     100 |    90.9 |

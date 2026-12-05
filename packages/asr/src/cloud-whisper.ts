@@ -13,7 +13,13 @@ import {
   ASR_TIMEOUT,
 } from './errors.js';
 import { FfmpegAudioPreparer } from './audio.js';
-import { assertAsrBudgetAvailable, estimatedAsrMinutes, recordAsrUsage } from './budget.js';
+import {
+  commitAsrReservation,
+  estimatedAsrMinutes,
+  reserveAsrBudget,
+  rollbackAsrReservation,
+  type AsrBudgetReservation,
+} from './budget.js';
 import { mergeSegments, type SegmentChunk } from './merge.js';
 import { parseVerboseJson, type VerboseJson } from './verbose.js';
 import type { AsrAdapter, AsrInput, AsrSegment, AsrTranscription, PreparedAudio, CloudWhisperOptions } from './types.js';
@@ -96,9 +102,11 @@ export class CloudWhisperAdapter implements AsrAdapter {
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     let splitRetried = false;
+    let reservation: AsrBudgetReservation | undefined;
+    let reservationCommitted = false;
     try {
       if (this.options.budget !== undefined) {
-        await assertAsrBudgetAvailable(
+        reservation = await reserveAsrBudget(
           this.options.budget,
           estimatedAsrMinutes(prepared.durationMs),
         );
@@ -134,8 +142,8 @@ export class CloudWhisperAdapter implements AsrAdapter {
           remediation: '检查音频是否包含语音',
         });
       }
-      if (this.options.budget !== undefined) {
-        await recordAsrUsage(this.options.budget, {
+      if (this.options.budget !== undefined && reservation !== undefined) {
+        await commitAsrReservation(this.options.budget, reservation, {
           provider: this.id,
           model,
           minutes: estimatedAsrMinutes(prepared.durationMs),
@@ -143,6 +151,7 @@ export class CloudWhisperAdapter implements AsrAdapter {
           bytes: prepared.totalBytes,
           checksum: prepared.checksum,
         });
+        reservationCommitted = true;
       }
       const cost = this.options.costPerMinuteCny;
       return {
@@ -157,6 +166,9 @@ export class CloudWhisperAdapter implements AsrAdapter {
         checksum: prepared.checksum,
       };
     } finally {
+      if (this.options.budget !== undefined && reservation !== undefined && !reservationCommitted) {
+        await rollbackAsrReservation(this.options.budget, reservation).catch(() => undefined);
+      }
       await prepared.cleanup().catch(() => undefined);
     }
   }
@@ -244,7 +256,7 @@ export class CloudWhisperAdapter implements AsrAdapter {
 
     let attempt = 0;
     for (;;) {
-      let response: Response;
+      let response: { ok: boolean; status: number; text: string };
       try {
         response = await this.fetchWithTimeout(form, signal);
       } catch (error) {
@@ -261,7 +273,7 @@ export class CloudWhisperAdapter implements AsrAdapter {
         this.consecutiveFailures = 0;
         let raw: unknown;
         try {
-          raw = await response.json();
+          raw = JSON.parse(response.text) as unknown;
         } catch (error) {
           throw asrError(ASR_OUTPUT_INVALID, '云 ASR 响应不是合法 JSON', {
             cause: error,
@@ -293,7 +305,10 @@ export class CloudWhisperAdapter implements AsrAdapter {
     }
   }
 
-  private async fetchWithTimeout(form: FormData, signal?: AbortSignal): Promise<Response> {
+  private async fetchWithTimeout(
+    form: FormData,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; status: number; text: string }> {
     const timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const controller = new AbortController();
     const combined = signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal]);
@@ -311,7 +326,7 @@ export class CloudWhisperAdapter implements AsrAdapter {
     });
     try {
       const fetchImpl = this.options.fetchImpl ?? globalThis.fetch;
-      return await Promise.race([
+      const response = await Promise.race([
         fetchImpl(cloudWhisperEndpoint(this.options.baseUrl), {
           method: 'POST',
           headers: { Authorization: `Bearer ${this.options.apiKey}` },
@@ -320,6 +335,9 @@ export class CloudWhisperAdapter implements AsrAdapter {
         }),
         timeoutPromise,
       ]);
+      // 响应体读取也必须受同一超时约束，避免 headers 返回后 body 永久挂起。
+      const text = await Promise.race([response.text(), timeoutPromise]);
+      return { ok: response.ok, status: response.status, text };
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === ASR_TIMEOUT) {
         throw error;

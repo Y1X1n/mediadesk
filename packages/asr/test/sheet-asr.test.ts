@@ -1,20 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   MdeskError,
+  acquireSheetLock,
   parseAsr,
   parseProviders,
   parseSheet,
   type Sheet,
 } from '@mediadesk/core';
 import {
+  ASR_BUDGET,
   ASR_CONFIG,
   ASR_CONSENT_REQUIRED,
   ASR_INPUT,
   ASR_PROVIDER_UNAVAILABLE,
   ASR_SHEET_NOT_FOUND,
+  findSheetForAsr,
   loadWorkspaceProviders,
   runSheetAsr,
   type AsrAdapter,
@@ -127,12 +130,14 @@ async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
 describe('sheet asr：查找、写 asr.json v2 与回填', () => {
   it('合法 sheet → asr.json v2 与 step4_asr 计数/时长回填', async () => {
     const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
     try {
       const result = await runSheetAsr({
         root,
         sheetId: SHEET_ID,
         consent: true,
         adapter: fakeAdapter(),
+        appDir,
         cloud: { baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
         now: () => new Date('2026-01-02T00:00:00Z'),
       });
@@ -167,6 +172,7 @@ describe('sheet asr：查找、写 asr.json v2 与回填', () => {
       expect(sheet.step4_asr?.raw_video_duration_ms).toBe(60_000);
     } finally {
       await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
     }
   });
 
@@ -324,6 +330,143 @@ describe('sheet asr：查找、写 asr.json v2 与回填', () => {
       expect(missingError.code).toBe(ASR_SHEET_NOT_FOUND);
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+
+describe('sheet asr：写锁、path-guard 与自定义 adapter 预算', () => {
+  function budgetProviders(limit: number) {
+    return parseProviders({
+      schema_version: 2,
+      auth_channels: { compat: { type: 'api_key', api_key_env: 'OPENAI_API_KEY' } },
+      task_routing: { deconstruct_and_writer: { primary: 'compat:model' } },
+      budget_guard: { daily_api_limit_cny: 1, max_images_per_sheet: 1, daily_asr_minutes: limit },
+      asr: {
+        mode: 'cloud_first',
+        cloud: {
+          base_url_env: 'OPENAI_BASE_URL',
+          api_key_env: 'OPENAI_API_KEY',
+          model: 'whisper-1',
+        },
+      },
+    });
+  }
+
+  it('自定义 adapter 也走分钟预算：第二次调用在 adapter 前拒绝', async () => {
+    const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
+    const adapter = fakeAdapter();
+    const common = {
+      root,
+      sheetId: SHEET_ID,
+      consent: true,
+      providers: budgetProviders(1),
+      appDir,
+      cloud: { baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
+      now: () => new Date('2026-01-02T00:00:00Z'),
+    } as const;
+    try {
+      const first = await runSheetAsr({ ...common, adapter });
+      expect(first.segmentCount).toBe(2);
+      expect(adapter.calls).toBe(1);
+      const error = await catchMdesk(runSheetAsr({ ...common, adapter }));
+      expect(error.code).toBe(ASR_BUDGET);
+      expect(adapter.calls).toBe(1);
+      const ledger = JSON.parse(
+        await readFile(join(appDir, 'budget', 'asr-2026-01-02.json'), 'utf8'),
+      ) as { used_minutes: number; reserved_minutes: number };
+      expect(ledger).toMatchObject({ used_minutes: 1, reserved_minutes: 0 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('自定义 adapter 失败时回滚预留', async () => {
+    const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
+    const failing: AsrAdapter = {
+      id: 'cloud-whisper',
+      async transcribe() {
+        throw new MdeskError('MD_ASR_REQUEST_FAILED', '模拟上传失败');
+      },
+    };
+    try {
+      const error = await catchMdesk(
+        runSheetAsr({
+          root,
+          sheetId: SHEET_ID,
+          consent: true,
+          adapter: failing,
+          providers: budgetProviders(1),
+          appDir,
+          cloud: { baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
+          now: () => new Date('2026-01-02T00:00:00Z'),
+        }),
+      );
+      expect(error.code).toBe('MD_ASR_REQUEST_FAILED');
+      const ledger = JSON.parse(
+        await readFile(join(appDir, 'budget', 'asr-2026-01-02.json'), 'utf8'),
+      ) as { used_minutes: number; reserved_minutes: number; reservations: unknown[] };
+      expect(ledger).toMatchObject({ used_minutes: 0, reserved_minutes: 0 });
+      expect(ledger.reservations).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('runSheetAsr 写文件时持有制片单锁，锁被占则拒绝写入', async () => {
+    const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
+    const lock = await acquireSheetLock({
+      root,
+      accountId: ACCOUNT,
+      sheetId: SHEET_ID,
+      command: 'test',
+      now: () => new Date('2026-01-02T00:00:00Z'),
+    });
+    try {
+      const error = await catchMdesk(
+        runSheetAsr({
+          root,
+          sheetId: SHEET_ID,
+          consent: true,
+          adapter: fakeAdapter(),
+          appDir,
+          providers: budgetProviders(5),
+          cloud: { baseUrl: 'https://api.example.com/v1', apiKey: 'k' },
+          now: () => new Date('2026-01-02T00:00:00Z'),
+        }),
+      );
+      expect(error.code).toBe('MD_LOCK_BUSY');
+      const asrFile = await readFile(
+        join(root, 'workspaces', ACCOUNT, 'sheets', SHEET_ID, 'asr.json'),
+        'utf8',
+      ).catch(() => undefined);
+      expect(asrFile).toBeUndefined();
+    } finally {
+      await lock.release().catch(() => undefined);
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('workspaces 为根外 junction 时 findSheetForAsr 显式 path-guard 拒绝', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-asr-root-'));
+    const external = await mkdtemp(join(tmpdir(), 'mdesk-asr-outside-'));
+    try {
+      await symlink(
+        external,
+        join(root, 'workspaces'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+      const error = await catchMdesk(findSheetForAsr(root, SHEET_ID));
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(external, { recursive: true, force: true });
     }
   });
 });

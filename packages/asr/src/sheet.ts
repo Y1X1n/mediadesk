@@ -1,6 +1,12 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { isAccountId, isSheetId, parseSheet, resolveAccountPath, type Sheet } from '@mediadesk/core';
+import {
+  isAccountId,
+  isSheetId,
+  parseSheet,
+  resolveAccountPath,
+  resolveWorkspacePath,
+  type Sheet,
+} from '@mediadesk/core';
 import { asrError, ASR_INPUT, ASR_SHEET_NOT_FOUND } from './errors.js';
 
 export interface SheetReference {
@@ -21,8 +27,13 @@ export async function findSheetForAsr(root: string, sheetId: string): Promise<Sh
   }
   let entries;
   try {
-    entries = await readdir(join(root, 'workspaces'), { withFileTypes: true });
-  } catch {
+    // 先经 core path-guard 解析 workspaces，再扫描账号目录。
+    const workspaces = resolveWorkspacePath(root, 'workspaces', 'workspaces');
+    entries = await readdir(workspaces, { withFileTypes: true });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'MD_PATH_ESCAPE') {
+      throw error;
+    }
     throw asrError(ASR_SHEET_NOT_FOUND, `制片单不存在: ${sheetId}`, {
       details: { sheet_id: sheetId },
     });

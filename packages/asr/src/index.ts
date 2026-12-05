@@ -18,10 +18,14 @@ export {
 export {
   asrBudgetLedgerPath,
   assertAsrBudgetAvailable,
+  commitAsrReservation,
   estimatedAsrMinutes,
   recordAsrUsage,
+  reserveAsrBudget,
+  rollbackAsrReservation,
   type AsrBudgetLedger,
   type AsrBudgetOptions,
+  type AsrBudgetReservation,
   type AsrBudgetUsageEntry,
   type AsrBudgetUsageInput,
 } from './budget.js';
