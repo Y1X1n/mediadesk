@@ -45,6 +45,12 @@ export const ERROR_CODES = {
   MD_NOT_IMPLEMENTED: 6,
   // 用法（I1）
   MD_USAGE: 2,
+  // 素材（S2）
+  MD_MATERIAL_SOURCE_DENIED: 1,
+  MD_MATERIALS_DISABLED: 1,
+  MD_MATERIAL_RATE_LIMITED: 4,
+  MD_MATERIAL_FETCH_FAILED: 6,
+  MD_MATERIAL_LICENSE_UNKNOWN: 1,
 } as const;
 
 export interface MdeskErrorOptions {

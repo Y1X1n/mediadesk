@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "material_id": "m_1a2b3c4d",
+  "source_id": "fixture_hotspot",
+  "source_kind": "hotspot",
+  "canonical_url": "https://example.com/items/1",
+  "title": "公开热点元数据样例",
+  "summary": "只保留标题、摘要、链接与拆解结论。",
+  "captured_at": "2026-01-02T03:04:05.000Z",
+  "ttl_expires_at": "2026-01-03T03:04:05.000Z",
+  "license": "public_domain",
+  "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "metadata_only"
+}
