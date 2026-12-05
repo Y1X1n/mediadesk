@@ -429,7 +429,7 @@ export class CreditsLedger {
         });
       }
       const reserve = this.findTransaction(state, { taskId: input.taskId, type: 'reserve' });
-      const units = input.units ?? reserve?.units;
+      const units = reserve?.units ?? input.units;
       if (units === undefined) {
         throw creditsError(CREDITS_RESERVE_NOT_FOUND, '找不到可退回的预扣事务', {
           details: { task_id: input.taskId },

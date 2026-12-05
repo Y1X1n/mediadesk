@@ -6,7 +6,7 @@
   - core 223 / materials 15 / desktop 8 / credits 12 / pi-extension 6 / cli 49 passed；合计 313 passed
 - 命令：`pnpm --filter @mediadesk/credits test`（exit 0，3 files / 12 tests passed）
 - 命令：`pnpm test:coverage`（exit 0，31 files / 313 tests passed）
-- coverage：全仓 lines 84.80%、branches 80.74%；`packages/credits/src` lines 88.27%、branches 78.77%
+- coverage：全仓 lines 84.80%、branches 80.68%；`packages/credits/src` lines 88.27%、branches 78.36%
 - 账本样本：`credit-ledger-sample.json`（grant/reserve/consume/refund，余额 9）；`cache-entry-sample.json`（cache_key、7 天过期、credits_charged=0）
 - 并发：10 个并发预扣、50 单位余额，恰好 5 成功/5 余额不足，余额最终 0，事务无丢账。
 - 幂等：重复 transaction_id、同 task_id+type 的 reserve/refund/consume 均返回既有事务且不重复扣/退。
