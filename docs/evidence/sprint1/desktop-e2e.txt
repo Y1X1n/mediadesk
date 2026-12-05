@@ -3,13 +3,13 @@
 - 命令：`pnpm e2e:desktop`
 - Electron：45.6.1；Playwright：1.65.2
 - 夹具：sandbox/e2e-desktop（验收夹具，非真实业务数据）
-- 结果：5 passed (12.1s)
+- 结果：5 passed (10.5s)
 
-  1. ok 空账号与加载骨架可用，离线徽标与夹具标识可见 (7.3s)
-  2. ok 两个账号切换、6 列看板、详情、非法卡与截图 (1.6s)
-  3. ok 空制片单状态与六列骨架 (795ms)
-  4. ok 非 fixture 模式不向渲染泄漏绝对 root 与账号错误路径 (706ms)
-  5. ok 安全边界、非法 IPC 入参与键盘可达 (879ms)
+  1. ok 空账号与加载骨架可用，离线徽标与夹具标识可见 (6.4s)
+  2. ok 两个账号切换、6 列看板、详情、非法卡与截图 (1.2s)
+  3. ok 空制片单状态与六列骨架 (643ms)
+  4. ok 非 fixture 模式不向渲染泄漏绝对 root 与账号错误路径 (658ms)
+  5. ok 安全边界、非法 IPC 入参与键盘可达 (877ms)
 
 - 断言摘要：DOM 6 列中文标签；1440×900 下 6 个列头 boundingBox 均满足
   `x >= 0 && x + width <= viewportWidth`，每列 computed width ≥130px，且看板容器
