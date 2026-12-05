@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "corpus_id": "c_1a2b3c4d",
+  "account_id": "acc_main",
+  "added_at": "2026-01-01T09:00:00.000Z",
+  "source": "voice_transcript",
+  "title": "口播样稿",
+  "tags": ["开场", "反转"],
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "char_count": 128,
+  "original_filename": "sample.txt",
+  "text_file": "c_1a2b3c4d.txt"
+}

@@ -13,6 +13,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "test": "pnpm -r test",
+    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
@@ -20,9 +21,11 @@
     "@eslint/js": "10.0.1",
     "@mediadesk/cli": "workspace:*",
     "@types/node": "24.19.0",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
     "prettier": "3.10.2",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
   }
 }
