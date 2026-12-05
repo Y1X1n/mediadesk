@@ -193,6 +193,28 @@ describe('必填与类型错误', () => {
     expect(issues.some((issue) => issue.path === 'text_file')).toBe(true);
   });
 
+  it('asr v2 接受新增可选字段，checksum 非法仍拒绝', () => {
+    const v2 = {
+      ...(fixture('asr.valid.json') as Record<string, unknown>),
+      schema_version: 2,
+      provider: 'cloud-whisper',
+      model: 'whisper-1',
+      language: 'zh',
+      srt_file: 'asr.srt',
+      ass_file: 'asr.ass',
+      cost_estimate_cny: 0.12,
+      checksum: 'b'.repeat(64),
+      segmentation: { rules_version: 'v1', max_chars_per_line: 11 },
+    };
+    const parsed = parseAsr(v2);
+    expect(parsed.schema_version).toBe(2);
+    expect(parsed.provider).toBe('cloud-whisper');
+    expect(parsed.segmentation?.max_chars_per_line).toBe(11);
+
+    const bad = { ...v2, checksum: 'not-a-sha256' };
+    expect(catchMdesk(() => parseAsr(bad)).code).toBe('MD_SCHEMA_INVALID');
+  });
+
   it('asr segments 越界与 text 超长', () => {
     const asr = fixture('asr.valid.json') as {
       duration_ms: number;
@@ -206,7 +228,7 @@ describe('必填与类型错误', () => {
     for (const [label, schema, valid] of strictCases) {
       const value = { ...(valid as Record<string, unknown>), schema_version: 2 };
       const result = schema.safeParse(value);
-      expect(result.success, label).toBe(label === 'providers');
+      expect(result.success, label).toBe(label === 'providers' || label === 'asr');
     }
   });
 });

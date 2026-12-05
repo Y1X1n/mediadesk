@@ -105,6 +105,19 @@ describe('provider 路由（§7.6）', () => {
     };
     v2['materials'] = { enabled: false, sources: [], download_authorized_only: true };
     expect(providersSchema.parse(v2).schema_version).toBe(2);
+
+    const cloud = validProviders();
+    cloud['schema_version'] = 2;
+    cloud['asr'] = {
+      cloud: {
+        base_url_env: 'OPENAI_BASE_URL',
+        api_key_env: 'OPENAI_API_KEY',
+      },
+    };
+    const parsedCloud = providersSchema.parse(cloud);
+    expect(parsedCloud.asr?.mode).toBe('cloud_first');
+    expect(parsedCloud.asr?.cloud?.model).toBe('whisper-1');
+    expect(parsedCloud.budget_guard.daily_asr_minutes).toBe(120);
   });
 
   it('合法路由返回 channel/model/authChannel', () => {

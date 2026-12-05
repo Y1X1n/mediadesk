@@ -1,0 +1,32 @@
+# Issue #22 ASR 适配器与云端 Whisper 测试证据
+
+- 日期：2026-12-06
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1；全部 HTTP 使用注入 fetch/fixture，无真实网络请求
+- FFmpeg：本机 PATH 未找到 ffmpeg（`where ffmpeg` 无结果）；测试通过注入 `CommandRunner`/`AudioPreparer` 覆盖抽音参数、10 分钟分段与偏移合并，不依赖真实 ffmpeg 二进制，也未提交二进制资源
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 224 / materials 15 / desktop 8 / asr 32 / pi-extension 6 / cli 52 passed；合计 337 passed
+- 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 32 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，34 files / 337 tests passed）
+
+## asr 包测试明细（5 files / 32 tests）
+
+- `test/audio.test.ts`（8）：16kHz 单声道 FLAC 参数；10 分钟段 + 200ms 重叠计划；超过 maxBytes 自动切分；未超限单文件；缺失输入 → `MD_ASR_INPUT`；非法 ffprobe → `MD_ASR_FFMPEG`；默认命令执行器成功/非零/超时/取消/命令不存在
+- `test/cloud-whisper.test.ts`（13）：200 verbose_json 分段/模型/语言/multipart；429 重试 1 次（2s）；5xx 重试 1 次（8s）；401/400 不重试；120s 超时；413 强制分段；连续 3 次失败 → `MD_ASR_FALLBACK_LOCAL`；预算超限在上传前拒绝；日志不含正文/密钥；非法响应/空 segments
+- `test/merge.test.ts`（3）：分段偏移叠加；200ms 重叠同文本去重；非重复重叠裁剪
+- `test/budget.test.ts`（3）：分钟向上取整/账本落盘；超限拒绝；非法账本拒绝
+- `test/sheet-asr.test.ts`（5）：查找 sheet、写 `asr.json` v2、回填 step4；providers 缺失/非法、local_only 拒绝；默认 cloud 组装与分钟账本；consent/raw_video/sheet 缺失拒绝；非法 sheet_id/空工作区拒绝
+- `packages/cli/test/sheet-asr.test.ts`（3）：命令注册；缺 --sheet 用法错误；未同意拒绝；非 cloud 通道拒绝
+
+## coverage summary
+
+ Test Files  34 passed (34)
+      Tests  337 passed (337)
+All files          |   84.53 |    80.27 |   79.51 |   85.21 |
+ asr/src           |   91.00 |    78.23 |   83.87 |   92.52 |
+  audio.ts         |   91.34 |    90.32 |   86.95 |   92.07 |
+  budget.ts        |    87.5 |    58.33 |   81.81 |   90.56 |
+  cloud-whisper.ts |   91.93 |    78.02 |    71.42 |   94.16 |
+  merge.ts         |     100 |    85.71 |     100 |     100 |
+  sheet-asr.ts     |   91.48 |    76.47 |     100 |   91.48 |
+  sheet.ts         |   78.26 |       75 |      50 |   81.81 |
+  verbose.ts       |    90.9 |       70 |     100 |    90.9 |

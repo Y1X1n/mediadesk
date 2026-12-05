@@ -17,6 +17,11 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_MATERIAL_RATE_LIMITED', '限速').exitCode).toBe(4);
     expect(new MdeskError('MD_MATERIAL_FETCH_FAILED', '失败').exitCode).toBe(6);
     expect(new MdeskError('MD_MATERIAL_LICENSE_UNKNOWN', '许可证').exitCode).toBe(1);
+    expect(new MdeskError('MD_ASR_CONSENT_REQUIRED', '未同意').exitCode).toBe(1);
+    expect(new MdeskError('MD_ASR_BUDGET', '预算').exitCode).toBe(3);
+    expect(new MdeskError('MD_ASR_RATE_LIMITED', '限流').exitCode).toBe(4);
+    expect(new MdeskError('MD_ASR_FFMPEG', 'FFmpeg').exitCode).toBe(6);
+    expect(new MdeskError('MD_ASR_AUTH_FAILED', '鉴权').exitCode).toBe(3);
   });
 
   it('保留结构化 details 与 remediation', () => {
