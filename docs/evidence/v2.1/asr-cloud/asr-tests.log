@@ -7,9 +7,9 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 224 / materials 15 / desktop 8 / asr 41 / pi-extension 6 / cli 52 passed；合计 346 passed
+  - core 245 / materials 35 / desktop 8 / asr 41 / pi-extension 6 / cli 56 passed；合计 391 passed
 - 命令：`pnpm --filter @mediadesk/asr test`（exit 0，5 files / 41 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，34 files / 346 tests passed）
+- 命令：`pnpm test:coverage`（exit 0，42 files / 391 tests passed）
 
 ## 本轮 PR #54 修复证据
 
@@ -36,9 +36,9 @@
 
 ## coverage summary
 
- Test Files  34 passed (34)
-      Tests  346 passed (346)
-All files          |   84.76 |    80.4 |   79.74 |   85.49 |
+ Test Files  42 passed (42)
+      Tests  391 passed (391)
+All files          |   83.93 |     77.9 |   78.54 |   84.79 |
  asr/src           |   91.41 |     79.1 |   84.41 |   93.12 |
   audio.ts         |   91.34 |    90.32 |   86.95 |   92.07 |
   budget.ts        |   91.75 |    66.66 |   95.65 |   92.55 |
