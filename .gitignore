@@ -24,3 +24,5 @@ auth.json
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+# FFmpeg/ffprobe 平台二进制由构建期复制，不入库
+resources/bin/
