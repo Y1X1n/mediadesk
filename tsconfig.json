@@ -4,6 +4,7 @@
   "references": [
     { "path": "packages/core" },
     { "path": "packages/deconstruct" },
+    { "path": "packages/subtitle" },
     { "path": "packages/cli" },
     { "path": "packages/pi-extension" },
     { "path": "packages/desktop" }

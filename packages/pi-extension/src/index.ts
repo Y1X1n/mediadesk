@@ -6,6 +6,8 @@ export {
   mdeskDedupCheckTool,
   mdeskDeaiRewriteTool,
   mdeskDeconstructSubmitTool,
+  mdeskRewriteReviewTool,
+  mdeskRewriteScoreTool,
   mdeskScriptGenerateTool,
   mdeskScriptSelectTool,
   mdeskTaskStatusTool,

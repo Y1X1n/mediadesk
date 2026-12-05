@@ -1259,3 +1259,237 @@ kbd {
   overflow: auto;
   font-size: 11px;
 }
+
+/* 选题雷达 */
+.topbar-nav {
+  display: flex;
+  gap: 4px;
+  margin-left: 12px;
+}
+
+.nav-tab {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.nav-tab.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.radar-area {
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  background: var(--surface-2);
+}
+
+.radar-page {
+  display: grid;
+  gap: 10px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.radar-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.radar-header h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.radar-header p {
+  margin: 4px 0 0;
+  font-size: 11px;
+}
+
+.radar-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.radar-note {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.radar-note.error {
+  border-color: #e2c28e;
+  color: var(--warning);
+}
+
+.radar-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.radar-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.radar-source.status-commercial_disabled,
+.radar-source.status-disabled {
+  color: var(--muted);
+}
+
+.radar-license {
+  color: var(--info);
+}
+
+.radar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 8px;
+}
+
+.radar-filters label {
+  display: grid;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.radar-filters input,
+.radar-filters select {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.radar-filters .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.radar-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.radar-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.radar-table th,
+.radar-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 7px;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.radar-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.radar-title {
+  display: grid;
+  gap: 1px;
+  min-width: 220px;
+  white-space: normal;
+}
+
+.radar-title a {
+  color: var(--info);
+  text-decoration: none;
+}
+
+.radar-title a:hover {
+  text-decoration: underline;
+}
+
+.radar-note-form {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.radar-note-form input {
+  min-width: 120px;
+}
+
+.radar-pagination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.radar-empty {
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--surface);
+}
+
+.radar-topics {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.radar-topic-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.radar-topic {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.radar-topic > div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}

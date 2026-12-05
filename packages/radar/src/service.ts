@@ -247,6 +247,10 @@ export class RadarService {
     return this.store.listTopics(accountId);
   }
 
+  async removeTopic(accountId: string, topicId: string): Promise<{ topicId: string; removed: true }> {
+    return this.store.removeTopic(accountId, topicId);
+  }
+
   getConfig(): RadarConfig {
     return this.options.config;
   }

@@ -192,6 +192,110 @@ export interface AgentInfoDto {
   error: UiError | null;
 }
 
+export type RadarSourceKind =
+  | 'youtube'
+  | 'github'
+  | 'rss'
+  | 'user_import'
+  | 'commercial_api';
+export type RadarLicense =
+  | 'public_domain'
+  | 'licensed_api'
+  | 'user_owned'
+  | 'user_authorized'
+  | 'unknown';
+export type RadarForm = 'video' | 'article' | 'repository' | 'post';
+export type RadarSort =
+  | 'imported_at_desc'
+  | 'published_at_desc'
+  | 'likes_desc'
+  | 'followers_desc'
+  | 'like_fan_ratio_desc';
+
+export interface RadarSourceStatusDto {
+  id: string;
+  sourceKind: RadarSourceKind;
+  enabled: boolean;
+  license: RadarLicense;
+  requiresUserKey: boolean;
+  status: 'ready' | 'disabled' | 'commercial_disabled' | 'needs_key';
+  note: string | null;
+}
+
+export interface RadarConfigDto {
+  enabled: boolean;
+  lowFanThreshold: number;
+  sources: RadarSourceStatusDto[];
+  error: UiError | null;
+}
+
+export interface RadarItemDto {
+  radarItemId: string;
+  source: string;
+  sourceKind: RadarSourceKind;
+  form: RadarForm | null;
+  url: string;
+  author: string;
+  title: string;
+  excerpt: string;
+  followers: number | null;
+  likes: number | null;
+  saves: number | null;
+  plays: number | null;
+  likeFanRatio: number | null;
+  publishedAt: string | null;
+  importedAt: string;
+  license: RadarLicense;
+  status: 'new' | 'shortlisted' | 'discarded' | 'archived';
+  accountId: string | null;
+}
+
+export interface RadarSearchDto {
+  items: RadarItemDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  emptyReason: string | null;
+  todayCount: number;
+  lowFanThreshold: number;
+}
+
+export interface RadarTopicDto {
+  topicId: string;
+  radarItemId: string;
+  accountId: string;
+  title: string;
+  url: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface RadarFilterInput {
+  keyword?: string | undefined;
+  source?: string | undefined;
+  sourceKind?: RadarSourceKind | undefined;
+  form?: RadarForm | undefined;
+  publishedFrom?: string | undefined;
+  publishedTo?: string | undefined;
+  lowFanOnly?: boolean | undefined;
+  lowFanThreshold?: number | undefined;
+  sort?: RadarSort | undefined;
+  page?: number | undefined;
+  pageSize?: number | undefined;
+  todayOnly?: boolean | undefined;
+}
+
+export interface RadarCsvDto {
+  filename: string;
+  content: string;
+  /** 实际导出行数（单次上限 100）。 */
+  rows: number;
+  /** 命中总数；大于 rows 时表示被截断。 */
+  total: number;
+  truncated: boolean;
+}
+
 export interface MediaDeskApi {
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
@@ -224,5 +328,17 @@ export interface MediaDeskApi {
   };
   agent: {
     info(): Promise<UiResult<AgentInfoDto>>;
+  };
+  radar: {
+    config(): Promise<UiResult<RadarConfigDto>>;
+    search(input: RadarFilterInput): Promise<UiResult<RadarSearchDto>>;
+    listTopics(input: { accountId: string }): Promise<UiResult<{ topics: RadarTopicDto[] }>>;
+    addTopic(input: {
+      accountId: string;
+      radarItemId: string;
+      note?: string;
+    }): Promise<UiResult<RadarTopicDto>>;
+    removeTopic(input: { accountId: string; topicId: string }): Promise<UiResult<{ topicId: string }>>;
+    exportCsv(input: RadarFilterInput): Promise<UiResult<RadarCsvDto>>;
   };
 }
