@@ -428,3 +428,109 @@ describe('改写边界：来源/模型复核/权限', () => {
     }
   });
 });
+
+describe('改写覆盖补充分支', () => {
+  it('过检未提供重复相似度、无风险时通过；话题兜底', async () => {
+    const clean = reviewText({ text: '当天出餐三十份，排队二十分钟。', dedupThreshold: 0.35 });
+    expect(clean.passed).toBe(true);
+    expect(clean.risks).toEqual([]);
+    const rate = reviewText({ text: '评论区刷屏求转发抽奖。', dedupThreshold: 0.35 });
+    expect(rate.risks.some((risk) => risk.category === 'rate_limit')).toBe(true);
+    expect(buildTopicCandidates('这是一段没有任何专名的普通文本。')).toEqual(['真实记录']);
+  });
+
+  it('指定 accountId 与缺失 sheet 路径', async () => {
+    const root = await makeRoot();
+    try {
+      const { report } = await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: engine(),
+        sourceText: '授权文本 A',
+        now: NOW,
+      });
+      expect(report.account_id).toBe(ACCOUNT);
+      await expect(
+        runRewrite({
+          root,
+          sheetId: '20260101_120000_ffff',
+          engine: engine(),
+          sourceText: '授权文本 B',
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_INVALID' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('空评论数组、评论上限、非对象评论拒绝', async () => {
+    expect(assertAuthorizedComments(undefined)).toEqual([]);
+    expect(assertAuthorizedComments([])).toEqual([]);
+    const many = Array.from({ length: 51 }, (_, index) => ({
+      id: `c${index}`,
+      text: '评论',
+      source: 'official_api',
+      authorized: true,
+    }));
+    expect(() => assertAuthorizedComments(many)).toThrow(
+      expect.objectContaining({ code: 'MD_REWRITE_INVALID' }),
+    );
+    expect(() => assertAuthorizedComments([null])).toThrow(
+      expect.objectContaining({ code: 'MD_REWRITE_INVALID' }),
+    );
+  });
+
+  it('引擎返回非法正文/时长拒绝', async () => {
+    const root = await makeRoot();
+    try {
+      const shortBody = engine({
+        async rewrite(_input) {
+          return { body_markdown: '   ', estimated_duration_sec: 30 };
+        },
+      });
+      await expect(
+        runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: shortBody, now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
+      const badDuration = engine({
+        async rewrite(_input) {
+          return { body_markdown: '正文内容', estimated_duration_sec: 9999 };
+        },
+      });
+      await expect(
+        runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: badDuration, now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('模型未给标题/话题时使用本地模板；评分理由覆盖', async () => {
+    const root = await makeRoot();
+    try {
+      const emptyMeta = engine({
+        async metadata() {
+          return { titles: [], topics: [] };
+        },
+      });
+      const { report } = await runRewrite({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: emptyMeta,
+        now: NOW,
+      });
+      expect(report.titles.length).toBeGreaterThan(0);
+      expect(report.topics.length).toBeGreaterThan(0);
+      const low = scoreRewrite({
+        sixPoint: { hook: '短', pain: '', solution: '', evidence: '', turn: '', action: '' },
+        body: '短',
+      });
+      expect(low.total).toBeLessThan(100);
+      expect(low.items[1]?.reason.length).toBeGreaterThan(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

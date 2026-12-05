@@ -6,10 +6,10 @@
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 259 / asr 42 / materials 35 / desktop 24 / pi-extension 8 / render 21 / radar 12 / cli 58；合计 459 passed
-- 命令：`pnpm test:coverage`（exit 0，53 files / 459 tests）
-  - 全仓 lines 83.10%、branches 75.01%（阈值 80/75 未降）
-  - `core/src/services/rewrite` lines 87.60%、branches 63.98%（由全局阈值与关键断言覆盖）
+  - core 264 / asr 42 / materials 35 / desktop 24 / pi-extension 8 / render 21 / radar 12 / cli 58；合计 464 passed
+- 命令：`pnpm test:coverage`（exit 0，53 files / 464 tests）
+  - 全仓 lines 83.20%、branches 75.53%（阈值 80/75 未降）
+  - `core/src/services/rewrite` lines 89.66%、branches 72.98%（全局阈值 80/75 已通过）
 
 ## W5 验收对照
 
