@@ -240,6 +240,9 @@ importers:
       '@mediadesk/core':
         specifier: workspace:*
         version: link:../core
+      '@mediadesk/materials':
+        specifier: workspace:*
+        version: link:../materials
       commander:
         specifier: 15.1.0
         version: 15.1.0

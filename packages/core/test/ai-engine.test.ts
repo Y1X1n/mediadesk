@@ -240,6 +240,7 @@ describe('预算账本（§6）', () => {
             appDir,
             now: NOW,
             limitCny: 10,
+            lockWaitMs: 30_000,
             usage: {
               task: `script_variants_${index}`,
               channel: 'openai_main',

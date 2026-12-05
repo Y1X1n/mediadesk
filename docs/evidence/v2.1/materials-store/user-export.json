@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "canonical_url": "https://example.com/user/1",
+      "title": "用户自有素材",
+      "summary": "用户导出链接元数据；默认 metadata_only，未下载。",
+      "license": "user_owned",
+      "tags": ["用户", "自有"],
+      "captured_at": "2026-01-02T03:04:05.000Z",
+      "authorization": {
+        "type": "user_owned",
+        "evidence_path": "public_pool/materials/evidence/user-1.txt",
+        "confirmed_at": "2026-01-02T03:04:05.000Z"
+      }
+    },
+    {
+      "canonical_url": "https://example.com/user/2",
+      "title": "许可证未知素材",
+      "summary": "unknown 仅参考，不得用于成片。",
+      "license": "unknown",
+      "tags": ["参考"]
+    }
+  ]
+}
