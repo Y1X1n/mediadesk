@@ -94,7 +94,8 @@ describe('白名单与关闭开关', () => {
     const config = parseMaterialsSources(example);
     expect(config.enabled).toBe(true);
     expect(config.sources.map((source) => source.id)).toEqual([
-      'public_meta_fixture',
+      'public_api_fixture',
+      'user_export',
       'licensed_api_example',
     ]);
 

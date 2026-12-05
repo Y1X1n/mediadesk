@@ -1,0 +1,34 @@
+# Issue #20 素材源/素材库测试证据
+
+- 命令：`pnpm --filter @mediadesk/materials test`
+- 命令：`pnpm --filter @mediadesk/cli exec vitest run test/materials-cli.test.ts test/materials-commands.test.ts`
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1（HTTP 全部本地 fixture），无真实平台请求
+- 全仓：core 207 / cli 52 / desktop 8 / pi-extension 1 / materials 24 passed；coverage lines 84.44% / branches 79.21%
+## materials package
+$ vitest run -- --reporter=verbose
+
+ RUN  v5.1.2 <repo>/packages/materials
+
+ ✓ test/sources-runtime.test.ts (6 tests) 76ms
+ ✓ test/materials.test.ts (12 tests) 100ms
+ ✓ test/store.test.ts (6 tests) 167ms
+
+ Test Files  3 passed (3)
+      Tests  24 passed (24)
+   Start at  23:26:32
+   Duration  487ms (tests 40%, import 39%, transform 19%, worker 2%)
+
+
+## materials CLI
+
+ RUN  v5.1.2 <repo>/packages/cli
+
+ ✓ test/materials-commands.test.ts > materials command handlers（进程内覆盖） > fetch/import/list 主路径与参数拒绝 75ms
+ ✓ test/materials-cli.test.ts > materials CLI（fetch/import/list） > 离线 fetch 去重、import、list 过滤；审计落盘 768ms
+ ✓ test/materials-cli.test.ts > materials CLI（fetch/import/list） > 未登记源拒绝；关闭开关零请求 350ms
+
+ Test Files  2 passed (2)
+      Tests  3 passed (3)
+   Start at  23:26:33
+   Duration  1.27s (tests 87%, import 8%, transform 4%, worker 1%)
+
