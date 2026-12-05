@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
+import { join, parse, sep } from 'node:path';
 import { MdeskError } from '../src/errors.js';
 import {
   accountLockPath,
+  isPathInsideOrEqual,
   isPathStrictlyInside,
   resolveAccountPath,
   resolveSheetPath,
@@ -245,6 +247,109 @@ describe('账号隔离与真实路径', () => {
       expect(catchMdesk(() => sheetRelativePath('bad-id', 'sheet.json')).code).toBe(
         'MD_SCHEMA_INVALID',
       );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+describe('链接包含性（悬空 junction / 循环）', () => {
+  it('isPathInsideOrEqual 覆盖相等/根/子路径/兄弟', () => {
+    const root = parse(tmpdir()).root;
+    expect(isPathInsideOrEqual(root, root)).toBe(true);
+    expect(isPathInsideOrEqual(root, join(root, 'a'))).toBe(true);
+    expect(isPathInsideOrEqual(join(root, 'a'), join(root, 'a', 'b'))).toBe(true);
+    expect(isPathInsideOrEqual(join(root, 'a'), join(root, 'ab'))).toBe(false);
+    expect(isPathInsideOrEqual(join(root, 'a'), join(root, 'b'))).toBe(false);
+  });
+
+  it('工作区根本身悬空 junction → MD_PATH_ESCAPE', async () => {
+    const parent = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    const link = join(parent, 'root-link');
+    try {
+      await createDirLink(join(parent, 'missing-root'), link);
+      const error = catchMdesk(() => resolveWorkspacePath(link, 'a.txt'));
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  });
+
+  it('workspaces 悬空 junction → MD_PATH_ESCAPE', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    const outsideRoot = await mkdtemp(join(tmpdir(), 'mdesk-path-outside-'));
+    try {
+      await createDirLink(
+        join(outsideRoot, 'missing-workspaces'),
+        join(root, 'workspaces'),
+      );
+      const error = catchMdesk(() => resolveAccountPath(root, 'acc_a', 'file.txt'));
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outsideRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('账号目录悬空 junction → MD_PATH_ESCAPE', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    try {
+      await mkdir(join(root, 'workspaces'), { recursive: true });
+      await createDirLink(
+        join(root, 'missing-account'),
+        join(root, 'workspaces', 'acc_dangle'),
+      );
+      const error = catchMdesk(() => resolveAccountPath(root, 'acc_dangle', 'file.txt'));
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('acc_a/sheets 悬空 junction 指向根外 → 拒绝且外部目录不产生', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    const outsideRoot = await mkdtemp(join(tmpdir(), 'mdesk-path-outside-'));
+    const outside = join(outsideRoot, 'outside-missing');
+    try {
+      const account = join(root, 'workspaces', 'acc_a');
+      await mkdir(account, { recursive: true });
+      await createDirLink(outside, join(account, 'sheets'));
+      const error = catchMdesk(() =>
+        resolveAccountPath(root, 'acc_a', 'sheets/20260101_120000_abcd/sheet.json'),
+      );
+      expect(error.code).toBe('MD_PATH_ESCAPE');
+      expect(existsSync(outside)).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outsideRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('账号内正常链接可用（目录链接/自指链接）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    try {
+      const account = join(root, 'workspaces', 'acc_a');
+      await mkdir(join(account, 'real'), { recursive: true });
+      await writeFile(join(account, 'real', 'file.txt'), 'x');
+      await createDirLink(join(account, 'real'), join(account, 'link'));
+      expect(resolveAccountPath(root, 'acc_a', 'link/file.txt')).toBe(
+        join(account, 'link', 'file.txt'),
+      );
+      await createDirLink(account, join(account, 'self'));
+      expect(resolveAccountPath(root, 'acc_a', 'self')).toBe(join(account, 'self'));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('链接循环 → MD_PATH_ESCAPE', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-path-link-'));
+    try {
+      const account = join(root, 'workspaces', 'acc_a');
+      await mkdir(account, { recursive: true });
+      await createDirLink(join(account, 'b'), join(account, 'a'));
+      await createDirLink(join(account, 'a'), join(account, 'b'));
+      const error = catchMdesk(() => resolveAccountPath(root, 'acc_a', 'a/file.txt'));
+      expect(error.code).toBe('MD_PATH_ESCAPE');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { MdeskError } from '../errors.js';
 import { findHomeRelativePathProblem, findRelativePathProblem } from '../fs/path-rules.js';
-import { ACCOUNT_ID_PATTERN, CORPUS_ID_PATTERN, SHEET_ID_PATTERN } from '../ids.js';
+import {
+  CORPUS_ID_PATTERN,
+  SHEET_ID_PATTERN,
+  isAccountId,
+} from '../ids.js';
 
 export const schemaVersionSchema = z.literal(1).default(1);
 
@@ -38,8 +42,8 @@ export const isoUtcSchema = z
   .string()
   .refine(isValidIsoUtc, { message: '必须是 ISO 8601 UTC 时间（Z 结尾）' });
 
-export const accountIdSchema = z.string().regex(ACCOUNT_ID_PATTERN, {
-  message: '账号 ID 必须匹配 ^[a-z][a-z0-9_]{2,31}$',
+export const accountIdSchema = z.string().refine(isAccountId, {
+  message: '账号 ID 必须匹配 ^[a-z][a-z0-9_]{2,31}$ 且不是 Windows 保留名',
 });
 
 export const sheetIdSchema = z.string().regex(SHEET_ID_PATTERN, {

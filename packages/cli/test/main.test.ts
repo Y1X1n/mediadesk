@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MAIN = fileURLToPath(new URL('../dist/main.js', import.meta.url));
@@ -45,6 +45,38 @@ describe('cli / 命令发现与退出码', () => {
     expect(envelope.error.code).toBe('MD_USAGE');
   });
 
+  const usageCases = [
+    ['doctor', '--strict', '--json'],
+    ['account', '--json'],
+    ['account', 'badsub', '--json'],
+    ['doctor', 'extra', '--json'],
+  ] as const;
+  for (const args of usageCases) {
+    it(`子命令用法错误输出 JSON envelope 并退出 2：${args.join(' ')}`, () => {
+      const result = runCli([...args]);
+      expect(result.status).toBe(2);
+      const lines = result.stdout.trim().split('\n');
+      expect(lines).toHaveLength(1);
+      const envelope = JSON.parse(lines[0]!) as {
+        ok: boolean;
+        command: string;
+        error: { code: string };
+      };
+      expect(envelope.ok).toBe(false);
+      expect(envelope.error.code).toBe('MD_USAGE');
+      expect(envelope.command.length).toBeGreaterThan(0);
+      expect(result.stderr).toContain('MD_USAGE');
+    });
+  }
+
+  it('--json 无命令时帮助写 stderr 且退出 0', () => {
+    const result = runCli(['--json']);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('Usage: mdesk');
+    expect(result.stderr).toContain('Commands:');
+  });
+
   it('桩命令 doctor 输出 MD_NOT_IMPLEMENTED 且退出 6', () => {
     const result = runCli(['doctor', '--json']);
     expect(result.status).toBe(6);
@@ -74,7 +106,7 @@ describe('cli / 命令发现与退出码', () => {
         join(dir, 'fixture.command.js'),
         `export const command = { path: ['fixture', 'ping'], summary: 'fixture', run: async (_argv, ctx) => ({ data: { ping: 'pong', root: ctx.root, rootSource: ctx.rootSource }, warnings: [] }) };\n`,
       );
-      const result = runCli(['fixture', 'ping', '--json', '--root', './sandbox'], {
+      const result = runCli(['--root', './sandbox', '--json', 'fixture', 'ping'], {
         MEDIADESK_COMMAND_DIR: dir,
       });
       expect(result.status).toBe(0);
@@ -91,7 +123,7 @@ describe('cli / 命令发现与退出码', () => {
           command: 'fixture ping',
           data: {
             ping: 'pong',
-            root: resolve('sandbox'),
+            root: '<root>',
             rootSource: 'flag',
           },
         }),

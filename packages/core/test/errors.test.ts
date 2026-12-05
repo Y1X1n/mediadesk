@@ -38,6 +38,8 @@ describe('MdeskError', () => {
     expect(wrapped.code).toBe('MD_INTERNAL');
     expect(wrapped.exitCode).toBe(6);
     expect((wrapped.cause as Error).message).toBe('boom');
+    expect(wrapped.details).toEqual({ name: 'TypeError' });
+    expect(JSON.stringify(wrapped.details)).not.toContain('boom');
   });
 });
 

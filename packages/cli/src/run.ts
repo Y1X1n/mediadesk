@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { readFileSync } from 'node:fs';
 import { Command, CommanderError } from 'commander';
-import { MdeskError, toMdeskError } from '@mediadesk/core';
+import { MdeskError, resolveWorkspaceRoot, toMdeskError } from '@mediadesk/core';
 import type { CommandDefinition, CommandResult } from './define.js';
 import { loadCommands } from './loader.js';
 import { addGlobalOptions, type GlobalOptions } from './global-options.js';
@@ -19,7 +19,34 @@ function hasFlag(argv: string[], flag: string): boolean {
 }
 
 function guessCommand(argv: string[]): string {
-  return argv.find((token) => !token.startsWith('-')) ?? '';
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === undefined) {
+      break;
+    }
+    if (token === '--root') {
+      index += 1;
+      continue;
+    }
+    if (token.startsWith('-')) {
+      continue;
+    }
+    return token;
+  }
+  return '';
+}
+
+function rootFromArgv(argv: string[]): string | undefined {
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index];
+    if (token === '--root') {
+      return argv[index + 1];
+    }
+    if (token !== undefined && token.startsWith('--root=')) {
+      return token.slice('--root='.length);
+    }
+  }
+  return undefined;
 }
 
 function buildProgram(): Command {
@@ -36,10 +63,26 @@ function buildProgram(): Command {
 
 function ensureGroup(root: Command, segments: string[]): Command {
   let current = root;
+  const traversed: string[] = [];
   for (const segment of segments) {
+    traversed.push(segment);
     const existing = current.commands.find((candidate) => candidate.name() === segment);
     if (existing === undefined) {
-      const group = new Command(segment).description(`${segment} 命令组`);
+      const group = new Command(segment)
+        .description(`${segment} 命令组`)
+        .allowExcessArguments(false)
+        .exitOverride();
+      addGlobalOptions(group);
+      group.action(async () => {
+        throw new MdeskError(
+          'MD_USAGE',
+          `命令组 ${traversed.join(' ')} 缺少子命令`,
+          {
+            exitCode: 2,
+            remediation: `运行 mdesk ${traversed.join(' ')} --help 查看可用子命令`,
+          },
+        );
+      });
       current.addCommand(group);
       current = group;
       continue;
@@ -58,7 +101,7 @@ function registerCommands(
 ): void {
   for (const definition of definitions) {
     const leaf = new Command(definition.path.at(-1) as string);
-    leaf.description(definition.summary).allowExcessArguments(false);
+    leaf.description(definition.summary).allowExcessArguments(false).exitOverride();
     addGlobalOptions(leaf);
     definition.configure?.(leaf);
     leaf.action(async (...actionArgs: unknown[]) => {
@@ -76,6 +119,7 @@ function registerCommands(
         json: ctx.json,
         command: ctx.command,
         version: CLI_VERSION,
+        root: ctx.root,
         result,
       });
     });
@@ -94,18 +138,28 @@ export async function runCli(options: RunCliOptions = {}): Promise<number> {
   const json = hasFlag(argv, '--json');
   const verbose = hasFlag(argv, '--verbose');
   let command = guessCommand(argv);
+  const rootForOutput = resolveWorkspaceRoot({ root: rootFromArgv(argv), env }).root;
   const program = buildProgram();
-
-  if (argv.length === 0) {
-    program.outputHelp();
-    return 0;
-  }
 
   try {
     const definitions = await loadCommands();
     registerCommands(program, definitions, argv, env, (invoked) => {
       command = invoked;
     });
+    if (
+      guessCommand(argv) === '' &&
+      !hasFlag(argv, '--help') &&
+      !hasFlag(argv, '-h') &&
+      !hasFlag(argv, '--version')
+    ) {
+      if (json) {
+        program.configureOutput({
+          writeOut: (text) => process.stderr.write(text),
+        });
+      }
+      program.outputHelp();
+      return 0;
+    }
     await program.parseAsync(argv, { from: 'user' });
     return 0;
   } catch (error) {
@@ -122,11 +176,25 @@ export async function runCli(options: RunCliOptions = {}): Promise<number> {
         remediation: '运行 mdesk --help 查看可用命令与参数',
         details: { commanderCode: error.code },
       });
-      emitFailure({ json, verbose, command, version: CLI_VERSION, error: usage });
+      emitFailure({
+        json,
+        verbose,
+        command,
+        version: CLI_VERSION,
+        root: rootForOutput,
+        error: usage,
+      });
       return 2;
     }
     const mdeskError = toMdeskError(error);
-    emitFailure({ json, verbose, command, version: CLI_VERSION, error: mdeskError });
+    emitFailure({
+      json,
+      verbose,
+      command,
+      version: CLI_VERSION,
+      root: rootForOutput,
+      error: mdeskError,
+    });
     return mdeskError.exitCode;
   }
 }
