@@ -120,9 +120,12 @@ export interface UserExportRecord {
 export interface MaterialDownloadOptions {
   root: string;
   materialId: string;
-  authorization: MaterialItem['authorization'];
+  authorization: MaterialItem['authorization'] | undefined;
   fetchImpl?: typeof fetch;
   maxBytes?: number;
   now?: () => Date;
   appDir?: string;
+  actor?: string;
+  /** 源白名单配置；提供时校验 allowsDownload。 */
+  config?: MaterialsConfig;
 }

@@ -9,7 +9,7 @@ const rawSchema = z
     summary: z.string().min(1).max(2000),
     content_hash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     captured_at: isoUtcSchema.optional(),
-    license: z.string().optional(),
+    license: z.enum(['public_domain', 'unknown']).optional(),
     tags: z.array(z.string().min(1).max(40)).max(20).optional(),
   })
   .strict();

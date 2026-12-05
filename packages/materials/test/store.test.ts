@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import { MdeskError, assertMaterialUsable } from '@mediadesk/core';
 import {
   MATERIAL_DOWNLOAD_DENIED,
+  MATERIAL_FETCH_FAILED,
   MaterialsStore,
   materialAssetDirPath,
   materialCachePath,
   materialItemPath,
+  type MaterialsConfig,
   type SaveMaterialInput,
 } from '../src/index.js';
 
@@ -169,6 +171,8 @@ describe('用户导入、授权下载与撤下', () => {
       const store = new MaterialsStore({ root, appDir, now: NOW_FN });
       const authorized = await store.save(
         material({
+          sourceId: 'user_export',
+          sourceKind: 'user_export',
           canonicalUrl: 'https://example.com/asset.png',
           license: 'user_authorized',
           title: '授权图片',
@@ -214,6 +218,148 @@ describe('用户导入、授权下载与撤下', () => {
         expect(error.code).toBe(MATERIAL_DOWNLOAD_DENIED);
         expect(existsSync(materialAssetDirPath(root, denied.item.material_id))).toBe(false);
       }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('非 user_export 源声明用户许可证被拒绝（许可证升级守卫）', async () => {
+    const { root, appDir } = await roots();
+    try {
+      const store = new MaterialsStore({ root, appDir, now: NOW_FN });
+      for (const license of ['user_owned', 'user_authorized'] as const) {
+        const error = await catchMdesk(
+          store.save(
+            material({
+              canonicalUrl: `https://example.com/upgrade-${license}`,
+              license,
+              title: `升级 ${license}`,
+            }),
+          ),
+        );
+        expect(error.code).toBe('MD_MATERIAL_STORE_INVALID');
+      }
+      expect(await store.list({ includeExpired: true })).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('下载缺 authorization：拒绝并审计，assets 为空', async () => {
+    const { root, appDir } = await roots();
+    try {
+      const store = new MaterialsStore({ root, appDir, now: NOW_FN });
+      const authorized = await store.save(
+        material({
+          sourceId: 'user_export',
+          sourceKind: 'user_export',
+          canonicalUrl: 'https://example.com/needs-auth.png',
+          license: 'user_owned',
+          title: '缺授权',
+        }),
+      );
+      let fetched = 0;
+      const error = await catchMdesk(
+        store.downloadAuthorized({
+          root,
+          materialId: authorized.item.material_id,
+          authorization: undefined,
+          fetchImpl: async () => {
+            fetched += 1;
+            return new Response(new Uint8Array([1]), { status: 200 });
+          },
+          appDir,
+          now: NOW_FN,
+        }),
+      );
+      expect(error.code).toBe(MATERIAL_DOWNLOAD_DENIED);
+      expect(fetched).toBe(0);
+      expect(existsSync(materialAssetDirPath(root, authorized.item.material_id))).toBe(false);
+      const audit = (
+        await readFile(join(appDir, 'logs', 'materials-audit.jsonl'), 'utf8')
+      )
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(audit.at(-1)).toMatchObject({
+        result: 'denied',
+        error_code: MATERIAL_DOWNLOAD_DENIED,
+        purpose: 'download',
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('源 allowsDownload=false 或 content-length 超限：拒绝/失败并审计', async () => {
+    const { root, appDir } = await roots();
+    try {
+      const store = new MaterialsStore({ root, appDir, now: NOW_FN });
+      const authorized = await store.save(
+        material({
+          sourceId: 'user_export',
+          sourceKind: 'user_export',
+          canonicalUrl: 'https://example.com/limited.png',
+          license: 'user_authorized',
+          title: '受限源',
+        }),
+      );
+      const config: MaterialsConfig = {
+        enabled: true,
+        downloadAuthorizedOnly: true,
+        sources: [
+          {
+            id: 'user_export',
+            enabled: true,
+            capabilities: ['metadata'],
+            license: 'user_authorized',
+            rateLimit: { perMinute: 10, daily: 100 },
+            requiresUserKey: false,
+            requiresAuthorization: true,
+            allowsDownload: false,
+          },
+        ],
+      };
+      let fetched = 0;
+      const error = await catchMdesk(
+        store.downloadAuthorized({
+          root,
+          materialId: authorized.item.material_id,
+          authorization: AUTH,
+          config,
+          fetchImpl: async () => {
+            fetched += 1;
+            return new Response(new Uint8Array([1]), { status: 200 });
+          },
+          appDir,
+          now: NOW_FN,
+        }),
+      );
+      expect(error.code).toBe(MATERIAL_DOWNLOAD_DENIED);
+      expect(fetched).toBe(0);
+
+      const oversized = await catchMdesk(
+        store.downloadAuthorized({
+          root,
+          materialId: authorized.item.material_id,
+          authorization: AUTH,
+          fetchImpl: async () =>
+            new Response(new Uint8Array([1]), {
+              status: 200,
+              headers: { 'content-length': String(60 * 1024 * 1024) },
+            }),
+          appDir,
+          now: NOW_FN,
+        }),
+      );
+      expect(oversized.code).toBe(MATERIAL_FETCH_FAILED);
+      expect(existsSync(materialAssetDirPath(root, authorized.item.material_id))).toBe(false);
+      const audit = await readFile(join(appDir, 'logs', 'materials-audit.jsonl'), 'utf8');
+      expect(audit).toContain('MD_MATERIAL_DOWNLOAD_DENIED');
+      expect(audit).toContain('MD_MATERIAL_FETCH_FAILED');
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });

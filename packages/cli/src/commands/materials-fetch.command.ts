@@ -7,13 +7,7 @@ import { MdeskError } from '@mediadesk/core';
 import type { Command } from 'commander';
 import { defineCommand } from '../define.js';
 
-const MATERIAL_LICENSES = new Set<MaterialLicense>([
-  'public_domain',
-  'licensed_api',
-  'user_owned',
-  'user_authorized',
-  'unknown',
-]);
+
 
 interface MaterialsFetchFlags {
   source: string;
@@ -35,21 +29,30 @@ const materialsFetchFlags: MaterialsFetchFlags = {
   fixture: undefined,
 };
 
-function mapLicense(
+/**
+ * 许可证映射：公开源只允许 public_domain|unknown；商业源 licensed_api；
+ * user_owned/user_authorized 仅能通过 materials import 进入。
+ * 远端声明用户许可证一律降级为 unknown，不得升级。
+ */
+export function mapLicense(
   adapterLicense: 'public' | 'commercial_api' | 'user_authorized' | 'unknown',
   rawLicense: string | undefined,
 ): MaterialLicense {
-  if (rawLicense !== undefined && MATERIAL_LICENSES.has(rawLicense as MaterialLicense)) {
-    return rawLicense as MaterialLicense;
-  }
   if (adapterLicense === 'public') {
-    return 'public_domain';
+    // 无声明视为源级 public；任何其它声明降级为 unknown，绝不允许升级。
+    if (rawLicense === undefined || rawLicense === 'public_domain') {
+      return 'public_domain';
+    }
+    return 'unknown';
   }
   if (adapterLicense === 'commercial_api') {
     return 'licensed_api';
   }
   if (adapterLicense === 'user_authorized') {
-    return 'user_authorized';
+    // 用户授权源也必须由 import 记录 authorization 后才允许 user_authorized。
+    return rawLicense === 'user_authorized' || rawLicense === 'user_owned'
+      ? (rawLicense as MaterialLicense)
+      : 'unknown';
   }
   return 'unknown';
 }

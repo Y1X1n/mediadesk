@@ -121,6 +121,30 @@ function isExpired(item: MaterialItem, now: Date): boolean {
   return Date.parse(item.ttl_expires_at) <= now.getTime();
 }
 
+/**
+ * 许可证升级守卫：公开/商业源不得声称 user_owned/user_authorized。
+ * 仅 user_export 源可以携带用户自有/授权许可证。
+ */
+export function assertLicenseAllowedForSource(
+  sourceId: string,
+  sourceKind: 'hotspot' | 'benchmark' | 'user_export',
+  license: MaterialLicense,
+): void {
+  const userLicensed = license === 'user_owned' || license === 'user_authorized';
+  if (userLicensed && sourceId !== 'user_export' && sourceKind !== 'user_export') {
+    throw materialError(
+      MATERIAL_STORE_INVALID,
+      '非用户导出源不得声明用户自有/授权许可证',
+      { sourceId, sourceKind, license },
+      1,
+      '用户自有/授权素材只能通过 mdesk materials import 导入',
+    );
+  }
+  if (sourceKind !== 'user_export' && license === 'licensed_api') {
+    return;
+  }
+}
+
 function licenseForAudit(license: MaterialLicense): 'public' | 'commercial_api' | 'user_authorized' | 'unknown' {
   if (license === 'public_domain') {
     return 'public';
@@ -146,6 +170,7 @@ export class MaterialsStore {
   }
 
   async save(input: SaveMaterialInput): Promise<SaveMaterialResult> {
+    assertLicenseAllowedForSource(input.sourceId, input.sourceKind, input.license);
     const now = this.now();
     const canonicalUrl =
       input.canonicalUrl === undefined ? undefined : canonicalizeUrl(input.canonicalUrl);
@@ -274,7 +299,7 @@ export class MaterialsStore {
     return updated;
   }
 
-  async cleanupExpired(): Promise<string[]> {
+  async cleanupExpired(actor = 'cli'): Promise<string[]> {
     const now = this.now();
     const removed: string[] = [];
     for (const entry of await readAllItems(this.options.root)) {
@@ -290,6 +315,22 @@ export class MaterialsStore {
         recursive: true,
         force: true,
       }).catch(() => undefined);
+      await appendMaterialsAudit(
+        {
+          actor,
+          source_id: entry.item.source_id,
+          url: entry.item.canonical_url ?? null,
+          purpose: 'cleanup_expired',
+          license: licenseForAudit(entry.item.license),
+          authorization:
+            entry.item.license === 'user_owned' || entry.item.license === 'user_authorized'
+              ? 'required'
+              : 'not_required',
+          result: 'success',
+          error_code: null,
+        },
+        this.options,
+      );
       removed.push(entry.item.material_id);
     }
     return removed;
@@ -388,81 +429,139 @@ export class MaterialsStore {
 
   async downloadAuthorized(options: MaterialDownloadOptions): Promise<MaterialItem> {
     const item = await this.get(options.materialId);
-    const denied = (message: string) =>
-      materialError(
-        MATERIAL_DOWNLOAD_DENIED,
-        message,
-        { materialId: item.material_id, license: item.license },
-        1,
-        '仅 user_owned/user_authorized 素材可下载，并必须记录 authorization 证据',
-      );
-    if (item.license !== 'user_owned' && item.license !== 'user_authorized') {
-      throw denied('该许可证不允许下载');
-    }
-    const url = item.canonical_url;
-    if (url === undefined) {
-      throw denied('素材缺少 canonical_url');
-    }
-    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    const now = options.now?.() ?? new Date();
+    const actor = options.actor ?? 'cli';
     const auditBase = {
-      actor: 'cli',
+      actor,
       source_id: item.source_id,
-      url,
+      url: item.canonical_url ?? null,
       purpose: 'download',
       license: licenseForAudit(item.license),
       authorization: 'required' as const,
     };
-    let response: Response;
-    try {
-      response = await fetchImpl(url);
-    } catch (error) {
+    const denied = async (message: string, code: string, details: Record<string, unknown>) => {
       await appendMaterialsAudit(
-        { ...auditBase, result: 'failure', error_code: MATERIAL_FETCH_FAILED },
+        { ...auditBase, result: 'denied', error_code: code },
         options,
       );
-      throw new MdeskError(MATERIAL_FETCH_FAILED, '素材下载失败', {
+      throw materialError(
+        MATERIAL_DOWNLOAD_DENIED,
+        message,
+        { materialId: item.material_id, license: item.license, ...details },
+        1,
+        '仅 user_owned/user_authorized 素材可下载，并必须记录 authorization 证据',
+      );
+    };
+
+    // 1) 先做全部拒绝性校验，再发起任何请求或写入。
+    if (item.license !== 'user_owned' && item.license !== 'user_authorized') {
+      await denied('该许可证不允许下载', MATERIAL_DOWNLOAD_DENIED, { reason: 'license' });
+    }
+    if (options.config !== undefined) {
+      const source = options.config.sources.find((entry) => entry.id === item.source_id);
+      if (source === undefined || source.allowsDownload !== true) {
+        await denied('源配置不允许下载', MATERIAL_DOWNLOAD_DENIED, {
+          reason: 'source_download_not_allowed',
+        });
+      }
+    }
+    const authorization = options.authorization;
+    if (
+      authorization === undefined ||
+      authorization.type.trim().length === 0 ||
+      authorization.evidence_path.trim().length === 0
+    ) {
+      await denied('缺少 authorization 证据', MATERIAL_DOWNLOAD_DENIED, {
+        reason: 'authorization_missing',
+      });
+    }
+    const url = item.canonical_url;
+    if (url === undefined) {
+      await denied('素材缺少 canonical_url', MATERIAL_DOWNLOAD_DENIED, {
+        reason: 'missing_url',
+      });
+    }
+    // 2) 预检 content-length，再下载；失败/超限均审计。
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    const now = options.now?.() ?? new Date();
+    const maxBytes = options.maxBytes ?? 50 * 1024 * 1024;
+    const failed = async (
+      message: string,
+      code: string,
+      details: Record<string, unknown>,
+    ): Promise<never> => {
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'failure', error_code: code },
+        { ...options, now: () => now },
+      );
+      throw new MdeskError(code, message, {
+        exitCode: 6,
+        details: { materialId: item.material_id, ...details },
+      });
+    };
+
+    const response: Response = await fetchImpl(url as string).catch(async (error: unknown) => {
+      void error;
+      await failed('素材下载失败', MATERIAL_FETCH_FAILED, { reason: 'fetch' });
+      throw new MdeskError(MATERIAL_FETCH_FAILED, '素材下载失败', { exitCode: 6 });
+    });
+    if (!response.ok) {
+      await failed('素材下载响应失败', MATERIAL_FETCH_FAILED, {
+        reason: 'status',
+        status: response.status,
+      });
+    }
+    const declaredLength = Number(response.headers.get('content-length') ?? '0');
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      await failed('素材超过大小上限', MATERIAL_FETCH_FAILED, {
+        reason: 'content_length',
+        bytes: declaredLength,
+      });
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
+      await failed('素材大小非法', MATERIAL_FETCH_FAILED, {
+        reason: 'bytes',
+        bytes: bytes.byteLength,
+      });
+    }
+
+    // 3) 先构造并通过契约校验，再写 asset + item；任一失败清理资产。
+    const pathname = new URL(url as string).pathname;
+    const rawName = basename(pathname) || 'asset.bin';
+    const filename = rawName.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'asset.bin';
+    const relativeAsset = `${MATERIALS_ROOT}assets/${item.material_id}/${filename}`;
+    const assetPath = materialAssetPath(this.options.root, item.material_id, filename);
+    let updated: MaterialItem;
+    try {
+      updated = parseMaterialItem({
+        ...item,
+        authorization,
+        status: 'authorized_asset',
+        local_asset_path: relativeAsset,
+      });
+    } catch (error) {
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'failure', error_code: MATERIAL_STORE_INVALID },
+        { ...options, now: () => now },
+      );
+      throw error;
+    }
+    try {
+      await mkdir(dirname(assetPath), { recursive: true });
+      await atomicWriteFile(assetPath, bytes);
+      await atomicWriteJson(this.itemPath(item.material_id), updated);
+    } catch (error) {
+      await rm(assetPath, { force: true }).catch(() => undefined);
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'failure', error_code: MATERIAL_STORE_INVALID },
+        { ...options, now: () => now },
+      );
+      throw new MdeskError(MATERIAL_STORE_INVALID, '素材写入失败', {
         cause: error,
         exitCode: 6,
         details: { materialId: item.material_id },
       });
     }
-    if (!response.ok) {
-      await appendMaterialsAudit(
-        { ...auditBase, result: 'failure', error_code: MATERIAL_FETCH_FAILED },
-        options,
-      );
-      throw new MdeskError(MATERIAL_FETCH_FAILED, '素材下载响应失败', {
-        exitCode: 6,
-        details: { materialId: item.material_id, status: response.status },
-      });
-    }
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const maxBytes = options.maxBytes ?? 50 * 1024 * 1024;
-    if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) {
-      await appendMaterialsAudit(
-        { ...auditBase, result: 'failure', error_code: MATERIAL_FETCH_FAILED },
-        options,
-      );
-      throw new MdeskError(MATERIAL_FETCH_FAILED, '素材大小非法', {
-        exitCode: 6,
-        details: { materialId: item.material_id, bytes: bytes.byteLength },
-      });
-    }
-    const pathname = new URL(url).pathname;
-    const rawName = basename(pathname) || 'asset.bin';
-    const filename = rawName.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 120) || 'asset.bin';
-    const assetPath = materialAssetPath(this.options.root, item.material_id, filename);
-    await mkdir(dirname(assetPath), { recursive: true });
-    await atomicWriteFile(assetPath, bytes);
-    const relativeAsset = `${MATERIALS_ROOT}assets/${item.material_id}/${filename}`;
-    const updated = parseMaterialItem({
-      ...item,
-      authorization: options.authorization,
-      status: 'authorized_asset',
-      local_asset_path: relativeAsset,
-    });
-    await atomicWriteJson(this.itemPath(item.material_id), updated);
     await appendMaterialsAudit(
       { ...auditBase, result: 'success', error_code: null },
       { ...options, now: () => now },

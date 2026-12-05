@@ -7,6 +7,7 @@ import { loadMaterialsSourcesFile } from './whitelist.js';
 import {
   createCommercialApiSkeletonAdapter,
   createPublicApiFixtureAdapter,
+  createUserExportAdapter,
 } from './sources/public-api-fixture.js';
 import type { MaterialSourceAdapter, MaterialsConfig } from './types.js';
 
@@ -72,6 +73,12 @@ export async function createMaterialsRuntime(
           rateLimit: source.rateLimit,
         }),
       );
+      continue;
+    }
+    if (source.id === 'user_export') {
+      // user_export 元数据由 MaterialsStore.importUserExport 写入；
+      // 运行时只注册空适配器以通过白名单注册，fetch 返回空集，避免隐式读取。
+      adapters.push(createUserExportAdapter([], source.rateLimit));
       continue;
     }
     if (source.requiresUserKey) {

@@ -192,6 +192,8 @@ describe('materials runtime（config + fixture + collector/store）', () => {
           query: { keyword: 'x', limit: 1 },
           actor: 'tester',
           purpose: 'test',
+          authorization: { confirmed: true },
+          apiKey: 'test-key',
         }),
       );
       expect(error.code).toBe('MD_MATERIAL_FETCH_FAILED');
