@@ -1,0 +1,44 @@
+# Issue #18 三方案写稿 / 去 AI 味 / 查重测试证据
+
+- 命令：`pnpm --filter @mediadesk/core exec vitest run test/script.test.ts test/script-variant.test.ts`
+- 命令：`pnpm --filter @mediadesk/cli exec vitest run test/sheet-script.test.ts`
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1，MEDIADESK_SCRIPT_FIXTURE=1，无真实 LLM/网络
+- 全仓：core 229 / cli 50 / desktop 8 / pi-extension 6 passed；coverage lines 82.16% / branches 78.86%
+## core script services
+
+ RUN  v5.1.2 <repo>/packages/core
+
+ ✓ test/script-variant.test.ts > script_variant（§7.1） > 合法夹具通过 4ms
+ ✓ test/script-variant.test.ts > script_variant（§7.1） > 非法夹具返回 MD_SCHEMA_INVALID；未知字段 strict 拒绝 1ms
+ ✓ test/script.test.ts > 两阶段去 AI 味 > 本地黑名单 + QA 通过才 deai_passed；数字不变 3ms
+ ✓ test/script.test.ts > 两阶段去 AI 味 > QA 仍命中黑名单或改动数字时 deai_passed=false 1ms
+ ✓ test/script.test.ts > Mode-3 查重 > 字符 3-gram Jaccard：34% 通过、36% 触发重写 3ms
+ ✓ test/script.test.ts > Mode-3 查重 > 查重审计不含正文/家目录，记录候选与动作 3ms
+ ✓ test/script.test.ts > Mode-3 查重 > 只扫描同 matrix_group_id 其他子号近 14 天 script_final 121ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 并发生成 3 版、每版 Zod、文件落盘；未 select 仍为 1_brief 49ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > Mode-3 生成会把 >35% 变体交给查重重写并记录 dedup 93ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 3 版全部失败返回明确错误码且不写半成品 39ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > angles 必须为 3 个不同合法值 22ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 单版失败隔离；重试 ≤2 55ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 后写 script_final、推进 2_scripted 与 history 55ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > deai 未通过不得 select；失败不覆盖旧 script_final 44ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 前置闸门失败时恢复旧 script_final 且不推进 42ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 预算超限拒绝且不生成文件 16ms
+
+ Test Files  2 passed (2)
+      Tests  16 passed (16)
+   Start at  23:05:57
+   Duration  820ms (tests 72%, import 21%, transform 6%, worker 1%)
+
+
+## cli sheet script/select
+
+ RUN  v5.1.2 <repo>/packages/cli
+
+ ✓ test/sheet-script.test.ts > mdesk sheet script / select（S2-2 fixture） > 并行生成 3 版、JSON 单行、select 推进 2_scripted 816ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:05:58
+   Duration  962ms (tests 98%, import 1%, worker 1%)
+

@@ -112,3 +112,50 @@ export {
   type EnginePrompt,
   type PromptOptions,
 } from './services/ai/prompts.js';
+export {
+  SCRIPT_GENERATION_FAILED,
+  SCRIPT_VARIANT_FAILED,
+  VARIANT_IDS,
+  generateScriptVariants,
+} from './services/script/generate.js';
+export {
+  SCRIPT_ACCOUNT_AMBIGUOUS,
+  SCRIPT_DEAI_FAILED,
+  SCRIPT_VARIANT_NOT_FOUND,
+  selectScriptVariant,
+} from './services/script/select.js';
+export {
+  extractNumberTokens,
+  loadDeaiBlacklist,
+  runDeaiStages,
+  scanBlacklist,
+  type DeaiBlacklist,
+  type DeaiStageOptions,
+  type DeaiStageResult,
+} from './services/script/deai.js';
+export {
+  DEDUP_THRESHOLD,
+  assertDedupReport,
+  charNgrams,
+  evaluateDedup,
+  findRecentMatrixGroupScripts,
+  jaccardSimilarity,
+  type DedupCandidate,
+  type DedupAuditOptions,
+  type EvaluateDedupOptions,
+  type EvaluateDedupResult,
+} from './services/script/dedup.js';
+export type {
+  DedupRewriteInput,
+  DeaiQaInput,
+  GenerateScriptVariantsOptions,
+  GenerateScriptVariantsResult,
+  GeneratedScript,
+  ScriptBudgetOptions,
+  ScriptGenerateInput,
+  ScriptGenerationEngine,
+  ScriptVariantArtifact,
+  ScriptVariantFailure,
+  SelectScriptOptions,
+  SelectScriptResult,
+} from './services/script/types.js';

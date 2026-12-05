@@ -78,3 +78,15 @@ export {
 } from './review.js';
 export { corpusMetaSchema, parseCorpusMeta, type CorpusMeta } from './corpus.js';
 export { asrSchema, asrSegmentSchema, parseAsr, type Asr, type AsrSegment } from './asr.js';
+export {
+  SCRIPT_ANGLES,
+  parseScriptVariant,
+  scriptAngleSchema,
+  scriptVariantIdSchema,
+  scriptVariantSchema,
+  type DedupReport,
+  type DeaiReport,
+  type ScriptAngle,
+  type ScriptVariant,
+  type ScriptVariantId,
+} from './script-variant.js';
