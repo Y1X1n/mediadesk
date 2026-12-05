@@ -230,3 +230,98 @@ describe('V8 验收：11 字全行、时间不重叠、跨段', () => {
     }
   });
 });
+
+describe('B1 时间约束：任何 cue 0.8–6s 且不越 duration', () => {
+  function assertTime(cues: Array<{ startMs: number; endMs: number }>, duration: number): void {
+    for (const cue of cues) {
+      expect(cue.endMs).toBeGreaterThan(cue.startMs);
+      expect(cue.endMs).toBeLessThanOrEqual(duration);
+      expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(MIN_CUE_MS);
+      expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(MAX_CUE_MS);
+    }
+    for (let index = 1; index < cues.length; index += 1) {
+      expect(cues[index]!.startMs).toBeGreaterThanOrEqual(cues[index - 1]!.endMs);
+    }
+  }
+
+  it('末尾 300ms 短段不越 duration', () => {
+    const result = segmentSubtitles([
+      { start_ms: 0, end_ms: 3000, text: '第一句内容比较长需要两行显示。' },
+      { start_ms: 3000, end_ms: 3300, text: '尾。' },
+    ]);
+    assertTime(result.cues, 3300);
+  });
+
+  it('2 行后 581ms 残余不产生 <0.8s cue', () => {
+    const result = segmentSubtitles([
+      { start_ms: 0, end_ms: 3000, text: '两行内容先填满第一行和第二行的文字。' },
+      { start_ms: 3000, end_ms: 3581, text: '残句' },
+    ]);
+    assertTime(result.cues, 3581);
+  });
+
+  it('单字符 9s 段截断到 6s 且标记 unsplittable', () => {
+    const result = segmentSubtitles([{ start_ms: 0, end_ms: 9000, text: '好' }]);
+    assertTime(result.cues, 9000);
+    expect(result.cues[0]?.unsplittable).toBe(true);
+    expect(result.cues[0]?.endMs - result.cues[0]?.startMs).toBe(MAX_CUE_MS);
+  });
+
+  it('总段长不足 0.8s 时保持原区间（不越界）', () => {
+    const result = segmentSubtitles([{ start_ms: 0, end_ms: 500, text: '短' }]);
+    for (const cue of result.cues) {
+      expect(cue.endMs).toBeLessThanOrEqual(500);
+      expect(cue.endMs).toBeGreaterThan(cue.startMs);
+    }
+  });
+});
+
+describe('B2 标点不落行首（中英混排）', () => {
+  it('Programming， 不在逗号处切行', () => {
+    const lines = packLines(tokenize('我用 Programming，然后复盘。'), 11);
+    for (const line of lines) {
+      expect('，。！？；：、,.!?;:'.includes(line[0] as string)).toBe(false);
+    }
+    expect(lines.join('')).toContain('Programming，');
+  });
+
+  it('长英文 token 硬切也不让标点开头', () => {
+    const lines = packLines(['Programming，然后复盘'], 11);
+    for (const line of lines) {
+      expect(Array.from(line).length).toBeLessThanOrEqual(11);
+      expect(line.startsWith('，')).toBe(false);
+    }
+  });
+});
+
+describe('边界补充：借时间与切分点', () => {
+  it('中间短 cue 向邻居借时间，仍满足 0.8–6s', () => {
+    const result = segmentSubtitles([
+      { start_ms: 0, end_ms: 3000, text: '前半段内容较长需要多行显示。' },
+      { start_ms: 3000, end_ms: 3400, text: '中。' },
+      { start_ms: 3400, end_ms: 6400, text: '后半段内容同样较长需要多行显示。' },
+    ]);
+    for (const cue of result.cues) {
+      expect(cue.endMs).toBeLessThanOrEqual(6400);
+      expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(MIN_CUE_MS);
+      expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(MAX_CUE_MS);
+    }
+    for (let index = 1; index < result.cues.length; index += 1) {
+      expect(result.cues[index]!.startMs).toBeGreaterThanOrEqual(result.cues[index - 1]!.endMs);
+    }
+  });
+
+  it('超长单行切分点跳过标点，行首无标点', () => {
+    const result = segmentSubtitles([
+      { start_ms: 0, end_ms: 9000, text: '这是一个很长的句子，需要在标点附近切开但不能让逗号出现在下一行开头。' },
+    ]);
+    for (const cue of result.cues) {
+      for (const line of cue.lines) {
+        expect(line.startsWith('，')).toBe(false);
+        expect(Array.from(line).length).toBeLessThanOrEqual(11);
+      }
+      expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(MIN_CUE_MS);
+      expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(MAX_CUE_MS);
+    }
+  });
+});

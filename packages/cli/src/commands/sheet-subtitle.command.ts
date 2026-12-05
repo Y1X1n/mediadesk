@@ -5,13 +5,13 @@ import { defineCommand } from '../define.js';
 interface SheetSubtitleFlags {
   account: string | undefined;
   sheet: string;
-  overwrite: boolean;
+  force: boolean;
 }
 
 const sheetSubtitleFlags: SheetSubtitleFlags = {
   account: undefined,
   sheet: '',
-  overwrite: false,
+  force: false,
 };
 
 export const command = defineCommand({
@@ -21,16 +21,16 @@ export const command = defineCommand({
     cmd.exitOverride();
     cmd.requiredOption('--sheet <sheet_id>', '制片单 ID');
     cmd.option('--account <id>', '账号 ID（缺省自动定位）');
-    cmd.option('--overwrite', '覆盖已有 asr.srt/asr.ass（默认保护人工微调）');
+    cmd.option('--force', '强制覆盖已有 asr.srt/asr.ass（默认保护人工微调）');
     cmd.hook('preAction', (_thisCommand, actionCommand) => {
       const opts = actionCommand.opts() as {
         account?: string;
         sheet?: string;
-        overwrite?: boolean;
+        force?: boolean;
       };
       sheetSubtitleFlags.account = opts.account;
       sheetSubtitleFlags.sheet = opts.sheet ?? '';
-      sheetSubtitleFlags.overwrite = opts.overwrite === true;
+      sheetSubtitleFlags.force = opts.force === true;
     });
   },
   async run(_argv, ctx) {
@@ -40,7 +40,7 @@ export const command = defineCommand({
       ...(sheetSubtitleFlags.account === undefined
         ? {}
         : { accountId: sheetSubtitleFlags.account }),
-      ...(sheetSubtitleFlags.overwrite ? { overwrite: true } : {}),
+      ...(sheetSubtitleFlags.force ? { force: true } : {}),
     });
     return {
       data: {
@@ -57,7 +57,7 @@ export const command = defineCommand({
       },
       human: [
         result.skipped
-          ? `已存在 ${result.srtFile}/${result.assFile}，保留人工微调（如需重生成加 --overwrite）`
+          ? `已存在 ${result.srtFile}/${result.assFile}，保留人工微调（如需重生成加 --force）`
           : `已生成 ${result.srtFile} 与 ${result.assFile}`,
         `行宽上限 ${result.maxCharsPerLine}，最长行 ${result.maxLineWidth}，${result.cues} 条字幕`,
       ].join('\n'),

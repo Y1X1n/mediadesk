@@ -102,3 +102,27 @@ describe('mdesk sheet subtitle（S3-3）', () => {
     }
   });
 });
+
+
+describe('mdesk sheet subtitle --force', () => {
+  it('默认保护人工微调，--force 覆盖', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-subtitle-cli-'));
+    try {
+      const sheetDir = await seed(root);
+      await writeFile(join(sheetDir, 'asr.srt'), '人工字幕' + String.fromCharCode(10), 'utf8');
+      const skipped = runCli(['sheet', 'subtitle', '--account', ACCOUNT, '--sheet', SHEET, '--root', root, '--json']);
+      expect(skipped.status, skipped.stderr).toBe(0);
+      const skippedPayload = JSON.parse(skipped.stdout.trim()) as { data: { skipped: boolean } };
+      expect(skippedPayload.data.skipped).toBe(true);
+      expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8')).toBe('人工字幕' + String.fromCharCode(10));
+
+      const forced = runCli(['sheet', 'subtitle', '--account', ACCOUNT, '--sheet', SHEET, '--force', '--root', root, '--json']);
+      expect(forced.status, forced.stderr).toBe(0);
+      const forcedPayload = JSON.parse(forced.stdout.trim()) as { data: { skipped: boolean } };
+      expect(forcedPayload.data.skipped).toBe(false);
+      expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8')).not.toBe('人工字幕' + String.fromCharCode(10));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

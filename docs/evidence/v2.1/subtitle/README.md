@@ -13,15 +13,17 @@
 
 ## V8 验收对照
 
-- 11 字限制：`segment.test.ts` 多段混合与 V8 用例逐行断言 `Array.from(line).length ≤ 11`；样本 `asr.srt` 行宽 `[11,5,11,4,11,3]`，最大 11。
-- 标点：token 化将标点附到前一 token；用例断言行首不为 `，。`，不吞标点；英文/数字专名（`ChatGPT-4o`、`3.5`）不拆词。
+- 11 字限制：`segment.test.ts` 多段混合与 V8 用例逐行断言 `Array.from(line).length ≤ 11`；样本 `asr.srt` 行宽 `[11,5,11,4,11,3]`，最大 11；行宽上限 5–30 与 handbook/schema 一致。
+- 标点：token 化将标点附到前一 token；硬切/超长行切分点跳过标点（`Programming，` 不拆成 `Programming`+`，`）；用例断言行首不为 `，。`，不吞标点；英文/数字专名不拆词。
 - 最多 2 行：所有 cue `lines.length ≤ 2`；超 2 行强制新 cue。
-- 时间：每 cue 0.8–6s、严格 `start ≥ previous.end`、不超源 duration；时间只在源段区间按字符比例分配，不重算。
+- 时间：每 cue 0.8–6s、严格 `start ≥ previous.end`、`end ≤ duration`；末尾 300ms / 581ms 残余合并或借时间；单字符 9s 段截断到 6s 并标记 `unsplittable`；时间只在源段区间分配，不重算。
 - 跨段：短相邻段在 ≤2 行、≤6s、无重叠时合并；否则保持独立。
 - 异常：非整数/倒置/重叠时间戳 → `MD_SUBTITLE_INVALID`；空段跳过。
 - SRT：序号/`HH:MM:SS,mmm --> ...` 格式、文本断言、块数等于 cue 数。
 - ASS：1080×1920 模板、`Style: Default,Noto Sans SC,56`、`Dialogue` 时间；`{`/`}`/`\` 转义，`{\pos}` 注入不生效。
-- 幂等：同输入二次生成（overwrite）字节一致；已存在 `asr.srt/asr.ass` 默认跳过（`skipped=true`），保护人工微调，仅刷新 `asr.json.segmentation`。
+- 幂等：同输入二次生成（force）字节一致；任一 `asr.srt`/`asr.ass` 存在即默认跳过（`skipped=true`），保护人工微调，仅刷新 `asr.json.segmentation`；`--force` 才覆盖。
+- 落盘顺序：先校验（行宽/`parseAsr`）并序列化，再原子写 SRT/ASS/`asr.json`；失败零落盘。
+- 证据 SRT/ASS 与实现一致使用 LF（`.gitattributes` 固定 `docs/evidence/v2.1/subtitle/* eol=lf`）。
 - `asr.json` v2 `segmentation={rules_version:'v1',max_chars_per_line:11}` 写回；`srt_file/asr.ass_file` 落盘。
 - CLI：`mdesk sheet subtitle --sheet <id> [--account] [--overwrite]`，缺 `--sheet` 退出 2；不存在 sheet → `MD_SUBTITLE_OUTPUT`；JSON 单行。
 

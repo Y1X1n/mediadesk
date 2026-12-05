@@ -99,7 +99,7 @@ describe('字幕服务：写盘、segmentation 与人工微调保护', () => {
       const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
       const srt1 = await readFile(join(sheetDir, 'asr.srt'), 'utf8');
       const ass1 = await readFile(join(sheetDir, 'asr.ass'), 'utf8');
-      await generateSubtitles({ root, sheetId: SHEET, overwrite: true });
+      await generateSubtitles({ root, sheetId: SHEET, force: true });
       expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8')).toBe(srt1);
       expect(await readFile(join(sheetDir, 'asr.ass'), 'utf8')).toBe(ass1);
     } finally {
@@ -107,18 +107,50 @@ describe('字幕服务：写盘、segmentation 与人工微调保护', () => {
     }
   });
 
-  it('人工微调不被覆盖：已存在文件默认跳过，segmentation 仍刷新', async () => {
+  it('人工微调不被覆盖：仅 SRT 或仅 ASS 存在也默认跳过；--force 才覆盖', async () => {
+    for (const only of ['srt', 'ass'] as const) {
+      const root = await makeRoot();
+      try {
+        const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+        const manual = `人工校对后的 ${only.toUpperCase()}
+`;
+        await writeFile(join(sheetDir, `asr.${only}`), manual, 'utf8');
+        const result = await generateSubtitles({ root, sheetId: SHEET });
+        expect(result.skipped).toBe(true);
+        expect(await readFile(join(sheetDir, `asr.${only}`), 'utf8')).toBe(manual);
+        const asr = parseAsr(JSON.parse(await readFile(join(sheetDir, 'asr.json'), 'utf8')) as unknown);
+        expect(asr.segmentation?.rules_version).toBe('v1');
+
+        const forced = await generateSubtitles({ root, sheetId: SHEET, force: true });
+        expect(forced.skipped).toBe(false);
+        expect(await readFile(join(sheetDir, `asr.${only}`), 'utf8')).not.toBe(manual);
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it('非法行宽/非法 ASR 先校验后写：失败零落盘', async () => {
     const root = await makeRoot();
     try {
       const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
-      await writeFile(join(sheetDir, 'asr.srt'), '人工校对后的字幕\n', 'utf8');
-      await writeFile(join(sheetDir, 'asr.ass'), '人工校对后的 ASS\n', 'utf8');
-      const result = await generateSubtitles({ root, sheetId: SHEET });
-      expect(result.skipped).toBe(true);
-      expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8')).toBe('人工校对后的字幕\n');
-      expect(await readFile(join(sheetDir, 'asr.ass'), 'utf8')).toBe('人工校对后的 ASS\n');
-      const asr = parseAsr(JSON.parse(await readFile(join(sheetDir, 'asr.json'), 'utf8')) as unknown);
-      expect(asr.segmentation?.rules_version).toBe('v1');
+      await expect(
+        generateSubtitles({ root, sheetId: SHEET, maxCharsPerLine: 3 }),
+      ).rejects.toMatchObject({
+        code: 'MD_SUBTITLE_INVALID',
+      });
+      expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8').catch(() => undefined)).toBeUndefined();
+      expect(await readFile(join(sheetDir, 'asr.ass'), 'utf8').catch(() => undefined)).toBeUndefined();
+      const asr = JSON.parse(await readFile(join(sheetDir, 'asr.json'), 'utf8')) as Record<string, unknown>;
+      expect(asr['segmentation']).toBeUndefined();
+
+      const broken = JSON.parse(await readFile(join(sheetDir, 'asr.json'), 'utf8')) as Record<string, unknown>;
+      broken['segments'] = [];
+      await writeFile(join(sheetDir, 'asr.json'), JSON.stringify(broken), 'utf8');
+      await expect(generateSubtitles({ root, sheetId: SHEET })).rejects.toMatchObject({
+        code: 'MD_SCHEMA_INVALID',
+      });
+      expect(await readFile(join(sheetDir, 'asr.srt'), 'utf8').catch(() => undefined)).toBeUndefined();
     } finally {
       await rm(root, { recursive: true, force: true });
     }

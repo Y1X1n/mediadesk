@@ -33,8 +33,8 @@ export interface GenerateSubtitlesOptions {
   maxCharsPerLine?: number;
   /** 测试/覆盖：直接提供 ASR 内容而非读盘。 */
   asr?: Asr;
-  /** 人工微调保护：目标文件已存在时默认跳过。 */
-  overwrite?: boolean;
+  /** 人工微调保护：任一产物存在即跳过；true 表示强制覆盖。 */
+  force?: boolean;
 }
 
 export interface GeneratedSubtitles {
@@ -159,20 +159,32 @@ export async function generateSubtitles(
     asr = parseAsr(JSON.parse(await readFile(asrPath, 'utf8')) as unknown);
   }
 
+  // 先完成全部校验与序列化，再落盘：任何失败都不留下半成品。
   const artifacts = buildSubtitles(asr, { maxCharsPerLine });
+  if (
+    artifacts.segmentation.maxCharsPerLine !== maxCharsPerLine ||
+    artifacts.segmentation.lineWidths.some((width) => width > maxCharsPerLine)
+  ) {
+    throw subtitleError(SUBTITLE_OUTPUT, '字幕行宽与配置不一致', {
+      details: {
+        max_chars_per_line: maxCharsPerLine,
+        actual_max: artifacts.segmentation.lineWidths.length === 0
+          ? 0
+          : Math.max(...artifacts.segmentation.lineWidths),
+      },
+    });
+  }
   const srtRelative = 'asr.srt';
   const assRelative = 'asr.ass';
   const srtPath = resolveSheetPath(options.root, accountId, options.sheetId, srtRelative, 'srt_file');
   const assPath = resolveSheetPath(options.root, accountId, options.sheetId, assRelative, 'ass_file');
-  const existingSrt = await readFile(srtPath, 'utf8').catch(() => undefined);
-  const existingAss = await readFile(assPath, 'utf8').catch(() => undefined);
-  const skipped = options.overwrite !== true && existingSrt !== undefined && existingAss !== undefined;
-  if (!skipped) {
-    await mkdir(dirname(srtPath), { recursive: true });
-    await atomicWriteFile(srtPath, artifacts.srt);
-    await atomicWriteFile(assPath, artifacts.ass);
-  }
-
+  const asrPath = resolveSheetPath(
+    options.root,
+    accountId,
+    options.sheetId,
+    sheet.step4_asr?.asr_segments_file ?? 'asr.json',
+    'asr_segments_file',
+  );
   const next = parseAsr({
     ...asr,
     schema_version: 2,
@@ -183,10 +195,17 @@ export async function generateSubtitles(
       max_chars_per_line: artifacts.segmentation.maxCharsPerLine,
     },
   });
-  await atomicWriteJson(
-    resolveSheetPath(options.root, accountId, options.sheetId, sheet.step4_asr?.asr_segments_file ?? 'asr.json', 'asr_segments_file'),
-    next,
-  );
+
+  // 任一人工产物存在即视为人工微调：默认跳过；--force 才覆盖。
+  const existingSrt = await readFile(srtPath, 'utf8').catch(() => undefined);
+  const existingAss = await readFile(assPath, 'utf8').catch(() => undefined);
+  const skipped = options.force !== true && (existingSrt !== undefined || existingAss !== undefined);
+  if (!skipped) {
+    await mkdir(dirname(srtPath), { recursive: true });
+    await atomicWriteFile(srtPath, artifacts.srt);
+    await atomicWriteFile(assPath, artifacts.ass);
+  }
+  await atomicWriteJson(asrPath, next);
 
   const lineWidths = artifacts.segmentation.lineWidths;
   return {
