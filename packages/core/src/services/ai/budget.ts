@@ -1,7 +1,8 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { MdeskError } from '../../errors.js';
+import { MdeskError, isMdeskError } from '../../errors.js';
 import { atomicWriteJson } from '../../fs/atomic-write.js';
+import { acquireLock, type LockHandle } from '../../fs/lock.js';
 import { resolveAppStateDir } from '../../paths.js';
 
 export const BUDGET_EXCEEDED = 'MD_BUDGET_EXCEEDED';
@@ -40,6 +41,8 @@ export interface BudgetOptions {
   appDir?: string;
   /** 日期来源；默认当前时间。 */
   now?: () => Date;
+  /** 等待预算锁的超时毫秒，默认 5000；超时 MD_LOCK_BUSY。 */
+  lockWaitMs?: number;
 }
 
 export interface BudgetCheck extends BudgetOptions {
@@ -85,6 +88,35 @@ export function budgetLedgerPath(options: BudgetOptions = {}): string {
   const now = options.now?.() ?? new Date();
   const appDir = options.appDir ?? resolveAppStateDir();
   return join(appDir, 'budget', `${localDate(now)}.json`);
+}
+
+export function budgetLockPath(options: BudgetOptions = {}): string {
+  const appDir = options.appDir ?? resolveAppStateDir();
+  return join(appDir, 'budget', '.lock');
+}
+
+async function acquireBudgetLock(options: BudgetOptions): Promise<LockHandle> {
+  const path = budgetLockPath(options);
+  await mkdir(dirname(path), { recursive: true });
+  const deadline = Date.now() + (options.lockWaitMs ?? 5000);
+  for (;;) {
+    try {
+      return await acquireLock({
+        path,
+        command: 'budget record',
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+    } catch (error) {
+      if (
+        !isMdeskError(error) ||
+        error.code !== 'MD_LOCK_BUSY' ||
+        Date.now() >= deadline
+      ) {
+        throw error;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
+    }
+  }
 }
 
 function parseLedger(raw: unknown, date: string, limitCny: number): BudgetLedger {
@@ -153,7 +185,6 @@ export async function assertBudgetAvailable(
   const status = classifyBudget(ledger.spent_cny, options.limitCny);
   if (status !== 'below') {
     throw new MdeskError(BUDGET_EXCEEDED, '超出当日 API 预算限制', {
-      exitCode: 3,
       remediation: '调整 providers.json budget_guard 或等待次日预算重置',
       details: {
         status,
@@ -178,48 +209,51 @@ export async function assertBudgetAvailable(
 export async function recordBudgetUsage(
   options: RecordBudgetUsageOptions,
 ): Promise<RecordBudgetUsageResult> {
-  const check = await assertBudgetAvailable(options);
-  const ledger = await readBudgetLedger(options);
-  const nextSpent = roundCny(ledger.spent_cny + options.usage.costCny);
-  if (nextSpent > options.limitCny) {
-    throw new MdeskError(BUDGET_EXCEEDED, '本次请求将超出当日 API 预算', {
-      exitCode: 3,
-      remediation: '降低单次请求成本或调整 budget_guard',
-      details: {
-        status: 'exceeded',
-        spent_cny: ledger.spent_cny,
-        cost_cny: options.usage.costCny,
-        limit_cny: options.limitCny,
-        date: ledger.date,
-      },
-    });
+  const lock = await acquireBudgetLock(options);
+  try {
+    const check = await assertBudgetAvailable(options);
+    const ledger = await readBudgetLedger(options);
+    const nextSpent = roundCny(ledger.spent_cny + options.usage.costCny);
+    if (nextSpent > options.limitCny) {
+      throw new MdeskError(BUDGET_EXCEEDED, '本次请求将超出当日 API 预算', {
+        remediation: '降低单次请求成本或调整 budget_guard',
+        details: {
+          status: 'exceeded',
+          spent_cny: ledger.spent_cny,
+          cost_cny: options.usage.costCny,
+          limit_cny: options.limitCny,
+          date: ledger.date,
+        },
+      });
+    }
+    const now = options.now?.() ?? new Date();
+    const entry: BudgetUsageEntry = {
+      at: now.toISOString(),
+      task: options.usage.task,
+      channel: options.usage.channel,
+      model_id: options.usage.modelId,
+      cost_cny: roundCny(options.usage.costCny),
+      ...(options.usage.inputTokens === undefined
+        ? {}
+        : { input_tokens: options.usage.inputTokens }),
+      ...(options.usage.outputTokens === undefined
+        ? {}
+        : { output_tokens: options.usage.outputTokens }),
+    };
+    const next: BudgetLedger = {
+      ...ledger,
+      limit_cny: options.limitCny,
+      spent_cny: nextSpent,
+      usage: [...ledger.usage, entry],
+    };
+    await atomicWriteJson(check.ledgerPath, next);
+    return {
+      ...check,
+      spentCny: nextSpent,
+      entry,
+      ledgerPath: check.ledgerPath,
+    };
+  } finally {
+    await lock.release().catch(() => undefined);
   }
-  const now = options.now?.() ?? new Date();
-  const entry: BudgetUsageEntry = {
-    at: now.toISOString(),
-    task: options.usage.task,
-    channel: options.usage.channel,
-    model_id: options.usage.modelId,
-    cost_cny: roundCny(options.usage.costCny),
-    ...(options.usage.inputTokens === undefined
-      ? {}
-      : { input_tokens: options.usage.inputTokens }),
-    ...(options.usage.outputTokens === undefined
-      ? {}
-      : { output_tokens: options.usage.outputTokens }),
-  };
-  const next: BudgetLedger = {
-    ...ledger,
-    limit_cny: options.limitCny,
-    spent_cny: nextSpent,
-    usage: [...ledger.usage, entry],
-  };
-  await mkdir(dirname(check.ledgerPath), { recursive: true });
-  await atomicWriteJson(check.ledgerPath, next);
-  return {
-    ...check,
-    spentCny: nextSpent,
-    entry,
-    ledgerPath: check.ledgerPath,
-  };
 }

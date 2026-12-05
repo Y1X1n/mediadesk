@@ -22,7 +22,6 @@ export interface ResolvedTaskRoute extends ParsedModelRoute {
 
 function routeError(message: string, details: Record<string, unknown>): MdeskError {
   return new MdeskError(MODEL_ROUTE_INVALID, message, {
-    exitCode: 5,
     remediation: '检查 providers.json 的 auth_channels 与 task_routing',
     details,
   });
