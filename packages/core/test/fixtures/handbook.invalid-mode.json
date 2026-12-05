@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "account_id": "acc_main",
+  "mode": 4,
+  "persona": {
+    "role": "（待补充）",
+    "target_audience": "（待补充）"
+  },
+  "editing_rules": {
+    "master_template": "templates/acc_main_master"
+  }
+}

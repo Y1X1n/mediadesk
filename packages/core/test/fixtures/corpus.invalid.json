@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "corpus_id": "c_1a2b3c4d",
+  "account_id": "acc_main",
+  "added_at": "2026-01-01T09:00:00.000Z",
+  "source": "voice_transcript",
+  "title": "非法哈希",
+  "sha256": "not-a-sha256",
+  "char_count": 1,
+  "text_file": "wrong.txt"
+}

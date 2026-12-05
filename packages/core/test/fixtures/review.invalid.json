@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sheet_id": "20260101_120000_abcd",
+  "account_id": "acc_main",
+  "platform": "douyin",
+  "metrics_24h": {
+    "completion_rate": 1.5,
+    "sec3_retention": 0.58,
+    "leads": 12
+  }
+}
