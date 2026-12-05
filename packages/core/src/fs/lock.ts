@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { open, readFile, unlink, stat } from 'node:fs/promises';
+import { link, open, readFile, rename, unlink, stat } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { basename } from 'node:path';
 import { MdeskError } from '../errors.js';
@@ -139,46 +139,57 @@ async function readLockInfo(path: string): Promise<LockInfo | undefined> {
   }
 }
 
-async function isLockStale(
+type LockAssessment = 'live' | 'stale' | 'unknown';
+
+async function lockFileAgeMs(path: string): Promise<number | undefined> {
+  try {
+    const metadata = await stat(path);
+    return Date.now() - metadata.mtimeMs;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 只做保守判定：读不到/stat 失败/存活/不确定一律视为不可回收。
+ * 陈旧回收必须在“同一主机进程已退出(ESRCH) 且锁文件 mtime 超过阈值”或
+ * “跨主机 created_at 超过阈值”时才成立，避免把活锁误删。
+ */
+async function assessLock(
   path: string,
   info: LockInfo | undefined,
   staleAfterMs: number,
   now: () => Date,
-): Promise<boolean> {
+): Promise<LockAssessment> {
+  const age = await lockFileAgeMs(path);
+  if (age === undefined) {
+    // 文件不存在或暂时不可读（Windows EPERM/EBUSY）：不判陈旧，交由调用方重试。
+    return 'unknown';
+  }
   if (info === undefined) {
-    try {
-      const metadata = await stat(path);
-      return now().getTime() - metadata.mtimeMs > staleAfterMs;
-    } catch {
-      return true;
-    }
+    return age > staleAfterMs ? 'stale' : 'live';
   }
   if (info.hostname === hostname()) {
     try {
       process.kill(info.pid, 0);
-      return false;
+      return 'live';
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ESRCH') {
-        // Windows 在高并发/短命进程下可能对仍存活进程返回 ESRCH；
-        // 只有锁文件实际超过 stale 窗口才允许回收，避免误删活跃持有者。
-        try {
-          const metadata = await stat(path);
-          return Date.now() - metadata.mtimeMs > staleAfterMs;
-        } catch {
-          return true;
-        }
-      }
       if (code === 'EPERM') {
-        return false;
+        return 'live';
       }
+      if (code !== 'ESRCH') {
+        return 'unknown';
+      }
+      // Windows 高并发/PID 复用可能对活进程返回 ESRCH：必须同时超过 stale 窗口。
+      return age > staleAfterMs ? 'stale' : 'unknown';
     }
   }
   const created = Date.parse(info.created_at);
   if (Number.isNaN(created)) {
-    return true;
+    return 'unknown';
   }
-  return now().getTime() - created > staleAfterMs;
+  return now().getTime() - created > staleAfterMs ? 'stale' : 'live';
 }
 
 function newLockInfo(command: string, now: () => Date): LockInfo {
@@ -203,48 +214,80 @@ function isSameLockOwner(existing: LockInfo, info: LockInfo): boolean {
   );
 }
 
-/** 用独立 guard 串行化陈旧锁回收，防止两个回收者重复 unlink 掉新持有者。 */
-async function acquireRecoveryGuard(
-  path: string,
-  deadline: number,
-): Promise<LockHandle | undefined> {
+/** 回收 guard：只用于串行化，不承担互斥；fresh guard 直接拒绝，stale guard 清理后重试。 */
+async function ensureRecoveryGuard(path: string): Promise<'ready' | 'busy'> {
   const guardPath = `${path}.recover`;
-  const info = newLockInfo('lock recovery', () => new Date());
-  let retryMs = RETRY_INITIAL_MS;
-  for (;;) {
-    const result = await createLockFile(guardPath, info);
-    if (result === 'created') {
-      return {
-        path: guardPath,
-        info,
-        recovered: false,
-        release: async () => {
-          await releaseLock(guardPath, info);
-        },
-      };
-    }
-    if (result === 'transient') {
-      if (Date.now() >= deadline) {
-        return undefined;
-      }
-      await delay(retryMs);
-      retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
-      continue;
-    }
-    try {
-      const metadata = await stat(guardPath);
-      if (Date.now() - metadata.mtimeMs > RECOVERY_GUARD_STALE_MS) {
-        await unlinkWithRetry(guardPath, 500);
-      }
-    } catch {
-      // 已被其他进程回收。
-    }
-    return undefined;
+  const guardInfo = newLockInfo('lock recovery', () => new Date());
+  const created = await createLockFile(guardPath, guardInfo);
+  if (created === 'created') {
+    return 'ready';
   }
+  if (created === 'transient') {
+    return 'busy';
+  }
+  const age = await lockFileAgeMs(guardPath);
+  if (age === undefined) {
+    return 'busy';
+  }
+  if (age > RECOVERY_GUARD_STALE_MS) {
+    await unlinkWithRetry(guardPath, 500).catch(() => undefined);
+    return 'ready';
+  }
+  return 'busy';
+}
+
+function releaseRecoveryGuard(path: string): Promise<void> {
+  return unlinkWithRetry(`${path}.recover`, 500).catch(() => undefined);
+}
+
+/** 原子抢占陈旧锁：rename 到唯一回收名；rename 失败说明他人已处理。 */
+async function reclaimStaleLock(
+  path: string,
+  expected: LockInfo | undefined,
+  staleAfterMs: number,
+  now: () => Date,
+): Promise<'reclaimed' | 'lost' | 'skip'> {
+  const tomb = `${path}.stale-${process.pid}-${randomBytes(8).toString('hex')}`;
+  try {
+    await rename(path, tomb);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || isTransientLockError(error)) {
+      return 'lost';
+    }
+    throw toLockError(path, error);
+  }
+  // 只有持 tomb 的进程能继续；校验内容仍是刚才判定的陈旧锁，否则原子放回。
+  const moved = await readLockInfo(tomb);
+  const sameOwner =
+    (expected === undefined && moved === undefined) ||
+    (expected !== undefined &&
+      moved !== undefined &&
+      moved.pid === expected.pid &&
+      moved.hostname === expected.hostname &&
+      moved.created_at === expected.created_at &&
+      moved.nonce === expected.nonce);
+  const stillStale = sameOwner
+    ? (await assessLock(tomb, moved, staleAfterMs, now)) === 'stale'
+    : false;
+  if (!stillStale) {
+    // 被并发替换成新锁：原样放回，让新持有者继续持有；放不回则保留 tomb 不删，
+    // 避免误删未知持有者的锁文件。
+    try {
+      await link(tomb, path);
+      await unlinkWithRetry(tomb, 500).catch(() => undefined);
+    } catch {
+      // 目标已被新持有者创建：保留 tomb（唯一名，不影响互斥），绝不覆盖现有锁。
+    }
+    return 'skip';
+  }
+  await unlinkWithRetry(tomb, 500).catch(() => undefined);
+  return 'reclaimed';
 }
 
 /**
- * 获取排他锁；`open(..., "wx")` 创建，进程存活不回收，陈旧锁回收并 warning。
+ * 获取排他锁：`open('wx')` 是唯一互斥点；陈旧回收用 rename 原子抢占 tomb，
+ * 先移动再校验，保证同一时刻只有一个回收者、绝不覆盖活锁。
  */
 export async function acquireLock(options: AcquireLockOptions): Promise<LockHandle> {
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_MS;
@@ -275,7 +318,8 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
       continue;
     }
     const existing = await readLockInfo(options.path);
-    if (!(await isLockStale(options.path, existing, staleAfterMs, now))) {
+    const assessment = await assessLock(options.path, existing, staleAfterMs, now);
+    if (assessment === 'live') {
       throw new MdeskError('MD_LOCK_BUSY', '锁被占用', {
         remediation: '等待其他进程释放锁后重试',
         details: {
@@ -287,25 +331,36 @@ export async function acquireLock(options: AcquireLockOptions): Promise<LockHand
         },
       });
     }
-    if (Date.now() >= deadline) {
-      throw busyError(options.path, '锁回收等待超时');
+    if (assessment === 'unknown') {
+      if (Date.now() >= deadline) {
+        throw busyError(options.path, '锁状态无法判定');
+      }
+      await delay(retryMs);
+      retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
+      continue;
     }
-    const guard = await acquireRecoveryGuard(options.path, deadline);
-    if (guard === undefined) {
+    // stale：先拿回收 guard（fresh guard 表示他人正在回收），再 rename 原子抢占。
+    const guard = await ensureRecoveryGuard(options.path);
+    if (guard === 'busy') {
+      if (Date.now() >= deadline) {
+        throw busyError(options.path, '锁回收等待超时');
+      }
       await delay(retryMs);
       retryMs = Math.min(RETRY_MAX_MS, retryMs * 2);
       continue;
     }
     try {
-      // 持 guard 后重读，只有仍是陈旧锁才删除；若已被替换为新锁则交给下一轮 busy 判断。
+      // 持 guard 后重读：若已被其他回收者替换为新锁，放弃本次回收。
       const latest = await readLockInfo(options.path);
-      if (!(await isLockStale(options.path, latest, staleAfterMs, now))) {
+      if ((await assessLock(options.path, latest, staleAfterMs, now)) !== 'stale') {
         continue;
       }
-      recovered = true;
-      await unlinkWithRetry(options.path, Math.max(1, deadline - Date.now()));
+      const reclaimed = await reclaimStaleLock(options.path, latest, staleAfterMs, now);
+      if (reclaimed === 'reclaimed') {
+        recovered = true;
+      }
     } finally {
-      await guard.release().catch(() => undefined);
+      await releaseRecoveryGuard(options.path);
     }
   }
 }

@@ -21,6 +21,20 @@
 - 回归：`lock.test.ts`「8 个进程 × 5 轮固定时钟串行临界区」内置 active 互斥探针，40 次事务计数不丢；本地连续 20 次多进程子用例 + 10 次完整 lock.test 全绿；`ai-engine.test.ts`（5 路预算并发）连续 10 次全绿；`pnpm test:coverage` 连续 3 次全绿。
 - 共享锁回归：账号/制片单锁、nonce/旧 handle、guard 占用/超时、损坏锁、预算锁超时均通过。
 
+## 复评二次：Windows 锁并发竞态（原子 rename 回收，本轮）
+
+- 复评现象：8 进程用例偶发 `codes=[4,3,3,3,3,0,0,3]`、counter=37、stderr OVERLAP；诊断 activePid 活但锁被并发取得。
+- 根因：旧实现「判陈旧 → unlink → 再 open('wx')」存在 TOCTOU；PID 复用/ESRCH 与 mtime 精度使“判死”不可靠，两个回收者可先后删掉对方刚建的新锁。
+- 方案 A（原子重命名）：`open('wx')` 仍为唯一互斥点；陈旧回收先 `rename(lock → lock.stale-<pid>-<nonce>)`（同目录原子），rename 成功者独占 tomb；校验 tomb 内容仍是刚才判定对象且仍陈旧才删除，否则 `link(tomb, lock)` 原子放回并保留 tomb，绝不覆盖活锁。另加 `.recover` guard 串行化回收；回收前持 guard 重读复核。
+- 陈旧判定收紧：同主机仅 `ESRCH` 且锁文件 mtime 超过 stale 窗口才可回收；`EPERM`/未知/读失败一律不回收；活锁直接 `MD_LOCK_BUSY`，不重试不抢占。
+- 释放仍只删 nonce 匹配的自身锁；回收失败不删 tomb（唯一名，不参与互斥）。
+- 验证（本地 Windows）：
+  - 8 进程 × 5 轮互斥探针连续 30 轮：0 OVERLAP、0 失败。
+  - `lock.test.ts` 连续 15 次：15/15 通过。
+  - `ai-engine.test.ts`（5 路预算并发）连续 10 次：10/10 通过。
+  - `pnpm test:coverage` 连续 5 次：5/5 通过；全仓 lines 83.99%、branches 77.77%；`core/src/fs/lock.ts` lines 77.27%、branches 67.64%（全局阈值 80/75 通过）。
+  - 共享锁回归：账号/制片单锁、nonce/旧 handle、guard 占用/超时、损坏锁、预算锁超时全部通过。
+
 ## 本轮 PR #56 修复证据
 
 - B1 退款绑定 reserve：refund 先按 `task_id` 查找 reserve；金额只取 reserve.units，账号只取 reserve.platform_account_id；无 reserve → `MD_CREDITS_RESERVE_NOT_FOUND`；显式跨账号 → `MD_CREDITS_INVALID`；已有 refund 重复调用返回 duplicate 且不再加余额。
