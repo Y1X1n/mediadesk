@@ -17,7 +17,8 @@
     "@mediadesk/core": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@mediadesk/radar": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

@@ -12,6 +12,7 @@ import type {
 } from '../shared/ipc.js';
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
+import { RadarData } from './radar.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
@@ -26,7 +27,16 @@ import {
   taskFilterSchema,
   taskIdInputSchema,
   taskIdSchema,
+  radarAddTopicSchema,
+  radarFilterSchema,
+  radarRemoveTopicSchema,
 } from './ipc-schemas.js';
+
+function stripUndefined<T extends Record<string, unknown>>(value: T): T {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as T;
+}
 
 function delayForE2e(): Promise<void> {
   const raw = Number(process.env['MEDESK_E2E_DELAY_MS'] ?? 0);
@@ -76,6 +86,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     onEvent: broadcastTask,
   });
   await queue.init();
+  const radar = await RadarData.create({ root: context.root, appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -194,6 +205,48 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       return readAgentInfo(context.root, await queue.list(), { appDir });
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:config', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return radar.configDto();
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:search', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const filter = parseInput(radarFilterSchema, payload ?? {});
+      return radar.search(stripUndefined(filter));
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:topics:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return { topics: await radar.listTopics(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:topics:add', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(radarAddTopicSchema, payload);
+      return radar.addTopic(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:topics:remove', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(radarRemoveTopicSchema, payload);
+      return radar.removeTopic(input.accountId, input.topicId);
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:export-csv', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const filter = parseInput(radarFilterSchema, payload ?? {});
+      return radar.exportCsv(stripUndefined(filter));
     });
   });
 }

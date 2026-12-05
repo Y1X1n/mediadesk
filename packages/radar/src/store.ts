@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   RADAR_ITEM_ID_PATTERN,
@@ -463,5 +463,36 @@ export class RadarStore {
     return topics.sort((left, right) => right.created_at.localeCompare(left.created_at));
   }
 
-
+  async removeTopic(accountId: string, topicId: string): Promise<{ topicId: string; removed: true }> {
+    const account = assertRadarAccountId(accountId);
+    if (!RADAR_ITEM_ID_PATTERN.test(topicId)) {
+      throw radarError(RADAR_STORE_INVALID, 'topic_id 非法', { details: { topic_id: topicId } });
+    }
+    return this.withWriteLock(async () => {
+      const path = radarTopicPath(this.options.root, account, topicId);
+      const raw = await readFile(path, 'utf8').catch(() => undefined);
+      if (raw === undefined) {
+        throw radarError(RADAR_NOT_FOUND, '选题不存在', {
+          details: { account_id: account, topic_id: topicId },
+        });
+      }
+      const topic = parseRadarTopic(JSON.parse(raw) as unknown);
+      if (topic.account_id !== account) {
+        throw radarError(RADAR_STORE_INVALID, '跨账号选题删除被拒绝', {
+          details: { account_id: account, topic_account_id: topic.account_id },
+        });
+      }
+      await rm(path, { force: true });
+      const itemPath = radarItemPath(this.options.root, topicId);
+      const item = await readStoredItem(itemPath);
+      if (
+        item !== undefined &&
+        item.status === 'shortlisted' &&
+        (item.account_id === undefined || item.account_id === account)
+      ) {
+        await atomicWriteJson(itemPath, parseRadarItem({ ...item, status: 'new' }));
+      }
+      return { topicId, removed: true as const };
+    });
+  }
 }

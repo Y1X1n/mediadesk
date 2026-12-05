@@ -10,6 +10,8 @@ export interface DesktopFixtures {
   populated: string;
   empty: string;
   emptySheets: string;
+  radar: string;
+  radarEmpty: string;
 }
 
 const STATUS_ORDER = [
@@ -219,7 +221,115 @@ export async function createDesktopFixtures(): Promise<DesktopFixtures> {
     'utf8',
   );
 
-  return { populated, empty, emptySheets };
+  const radar = join(SANDBOX, 'radar');
+  const radarEmpty = join(SANDBOX, 'radar-empty');
+  await seedRadar(radar);
+  await mkdir(radarEmpty, { recursive: true });
+
+  return { populated, empty, emptySheets, radar, radarEmpty };
+}
+
+function radarItem(
+  id: string,
+  overrides: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    schema_version: 1,
+    radar_item_id: id,
+    source: 'user_import',
+    source_kind: 'user_import',
+    form: 'post',
+    url: `https://example.com/${id}`,
+    author: '授权导入账号',
+    title: `雷达条目 ${id}`,
+    excerpt: '授权导入的元数据',
+    followers: 1000,
+    likes: 100,
+    saves: 10,
+    plays: 2000,
+    like_fan_ratio: 0.1,
+    published_at: '2026-01-01T08:00:00.000Z',
+    tags: ['导入'],
+    license: 'user_owned',
+    status: 'new',
+    imported_at: new Date().toISOString(),
+    ttl_expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    raw_hash: 'a'.repeat(64),
+    content_hash: 'b'.repeat(64),
+    ...overrides,
+  };
+}
+
+async function seedRadar(root: string): Promise<void> {
+  await initAccount({ root, id: 'acc_radar', mode: 1, name: '雷达账号', role: '主理人', audience: '本地顾客' });
+  await mkdir(join(root, 'config'), { recursive: true });
+  await writeFile(
+    join(root, 'config', 'radar_sources.json'),
+    `${JSON.stringify({
+      schema_version: 1,
+      radar: {
+        enabled: true,
+        low_fan_threshold: 5000,
+        sources: [
+          {
+            id: 'user_import',
+            source_kind: 'user_import',
+            license: 'user_authorized',
+            rate_limit: { per_minute: 60, daily: 1000 },
+          },
+          {
+            id: 'youtube_search',
+            source_kind: 'youtube',
+            license: 'licensed_api',
+            rate_limit: { per_minute: 6, daily: 60 },
+          },
+          {
+            id: 'commercial_api_example',
+            enabled: false,
+            source_kind: 'commercial_api',
+            license: 'licensed_api',
+            rate_limit: { per_minute: 2, daily: 20 },
+            requires_user_key: true,
+          },
+        ],
+      },
+    })}
+`,
+    'utf8',
+  );
+  const itemsDir = join(root, 'public_pool', 'radar', 'items');
+  await mkdir(itemsDir, { recursive: true });
+  const items = [
+    radarItem('r_aaaaaaaa', { title: '低粉案例一', followers: 1000, likes: 100, like_fan_ratio: 0.1 }),
+    radarItem('r_bbbbbbbb', { title: '低粉案例二', followers: 2000, likes: 400, like_fan_ratio: 0.2 }),
+    radarItem('r_cccccccc', {
+      title: '高粉案例',
+      followers: 50000,
+      likes: 500,
+      like_fan_ratio: 0.01,
+      source: 'youtube_search',
+      source_kind: 'youtube',
+      form: 'video',
+      license: 'licensed_api',
+    }),
+    radarItem('r_dddddddd', {
+      title: '无粉丝案例',
+      followers: null,
+      likes: null,
+      like_fan_ratio: null,
+      source: 'ai_rss',
+      source_kind: 'rss',
+      form: 'article',
+      license: 'unknown',
+    }),
+  ];
+  for (const item of items) {
+    await writeFile(
+      join(itemsDir, `${String(item['radar_item_id'])}.json`),
+      JSON.stringify(item),
+      'utf8',
+    );
+  }
 }
 
 export async function readFixtureSheet(
