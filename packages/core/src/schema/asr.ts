@@ -1,10 +1,14 @@
 import { z } from 'zod';
-import {
-  accountIdSchema,
-  parseContract,
-  schemaVersionSchema,
-  sheetIdSchema,
-} from './common.js';
+import { accountIdSchema, parseContract, relativePathSchema, sheetIdSchema } from './common.js';
+
+const asrSchemaVersionSchema = z.union([z.literal(1), z.literal(2)]).default(1);
+
+const asrSegmentationSchema = z
+  .object({
+    rules_version: z.string().min(1).max(100),
+    max_chars_per_line: z.number().int().min(5).max(30),
+  })
+  .strict();
 
 export const asrSegmentSchema = z
   .object({
@@ -21,13 +25,21 @@ export const asrSegmentSchema = z
 
 export const asrSchema = z
   .object({
-    schema_version: schemaVersionSchema,
+    schema_version: asrSchemaVersionSchema,
     sheet_id: sheetIdSchema,
     account_id: accountIdSchema,
     duration_ms: z.number().int().min(1),
     segments: z.array(asrSegmentSchema).min(1),
     source_draft: z.string().min(1).max(200).optional(),
     source_draft_version: z.string().min(1).max(100).optional(),
+    provider: z.string().min(1).max(64).optional(),
+    model: z.string().min(1).max(128).optional(),
+    language: z.string().min(2).max(20).optional(),
+    srt_file: relativePathSchema.optional(),
+    ass_file: relativePathSchema.optional(),
+    cost_estimate_cny: z.number().min(0).max(100000).optional(),
+    checksum: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    segmentation: asrSegmentationSchema.optional(),
   })
   .strict()
   .superRefine((asr, ctx) => {

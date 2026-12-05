@@ -220,11 +220,11 @@ describe('必填与类型错误', () => {
     expect(catchMdesk(() => parseAsr(asr)).code).toBe('MD_SCHEMA_INVALID');
   });
 
-  it('providers v2.1 接受 schema_version=2，其余 Schema 仍拒绝非 1', () => {
+  it('providers v2.1 与 asr v2 接受 schema_version=2，其余 Schema 仍拒绝非 1', () => {
     for (const [label, schema, valid] of strictCases) {
       const value = { ...(valid as Record<string, unknown>), schema_version: 2 };
       const result = schema.safeParse(value);
-      expect(result.success, label).toBe(label === 'providers');
+      expect(result.success, label).toBe(label === 'providers' || label === 'asr');
     }
   });
 });

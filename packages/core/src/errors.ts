@@ -80,6 +80,9 @@ export const ERROR_CODES = {
   MD_TASK_NOT_FOUND: 1,
   MD_TASK_INVALID: 1,
   MD_TASK_INTERRUPTED: 6,
+  // 字幕断句（S3-3）
+  MD_SUBTITLE_INVALID: 1,
+  MD_SUBTITLE_OUTPUT: 6,
 } as const;
 
 export interface MdeskErrorOptions {

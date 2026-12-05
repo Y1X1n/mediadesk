@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_MAX_CHARS_PER_LINE,
+  MAX_CUE_MS,
+  MIN_CUE_MS,
+  buildSubtitles,
+  packLines,
+  renderAss,
+  renderSrt,
+  segmentSubtitles,
+  tokenize,
+  type SubtitleSourceSegment,
+} from '../src/index.js';
+import { parseAsr } from '@mediadesk/core';
+
+const chars = (value: string): number => Array.from(value).length;
+
+function segments(list: Array<[number, number, string]>): SubtitleSourceSegment[] {
+  return list.map(([start, end, text]) => ({ start_ms: start, end_ms: end, text }));
+}
+
+function assertInvariants(result: ReturnType<typeof segmentSubtitles>, max: number): void {
+  for (const cue of result.cues) {
+    expect(cue.lines.length).toBeGreaterThanOrEqual(1);
+    expect(cue.lines.length).toBeLessThanOrEqual(2);
+    for (const line of cue.lines) {
+      expect(chars(line)).toBeLessThanOrEqual(max);
+      expect(line.trim()).toBe(line);
+      expect(line.length).toBeGreaterThan(0);
+    }
+    expect(cue.endMs).toBeGreaterThan(cue.startMs);
+    expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(MAX_CUE_MS);
+    expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(MIN_CUE_MS);
+  }
+  for (let index = 1; index < result.cues.length; index += 1) {
+    expect(result.cues[index]!.startMs).toBeGreaterThanOrEqual(result.cues[index - 1]!.endMs);
+  }
+}
+
+describe('字幕断句：行宽、标点与两行', () => {
+  it('11 字限制下所有行 ≤11，标点不落行首、不吞标点', () => {
+    const result = segmentSubtitles(
+      segments([[0, 6000, '今天早上七点开门，三小时卖出三十份，老客带新客，晚上复盘发现排队的人反而更多。']]),
+    );
+    assertInvariants(result, 11);
+    const joined = result.cues.flatMap((cue) => cue.lines).join('');
+    expect(joined).toContain('，');
+    expect(joined).toContain('。');
+    for (const line of result.cues.flatMap((cue) => cue.lines)) {
+      expect('，。！？；：、,.!?;:'.includes(line[0] as string)).toBe(false);
+    }
+    expect(result.maxCharsPerLine).toBe(11);
+    expect(result.rulesVersion).toBe('v1');
+  });
+
+  it('token 化保留英文/数字专名，不拆词；标点附前一个 token', () => {
+    const tokens = tokenize('用 ChatGPT-4o 生成 3.5 万播放，OK！');
+    expect(tokens).toContain('ChatGPT-4o');
+    expect(tokens).toContain('3.5');
+    expect(tokens).toContain('放，');
+    expect(tokens.at(-1)).toBe('OK！');
+    expect(tokens.filter((token) => token === 'ChatGPT-4o')).toHaveLength(1);
+    expect(tokens.some((token) => token.startsWith('，'))).toBe(false);
+    const packed = packLines(tokenize('用 ChatGPT-4o 生成 3.5 万播放'), 11);
+    for (const line of packed) {
+      expect(chars(line)).toBeLessThanOrEqual(11);
+    }
+    expect(packed.join(' ')).toContain('ChatGPT-4o');
+    expect(packed.some((line) => line.startsWith('放'))).toBe(false);
+  });
+
+  it('长句拆成多个 cue，每 cue 最多 2 行且时间不重叠', () => {
+    const result = segmentSubtitles(
+      segments([[0, 12_000, '第一句先抛结果。第二句补冲突背景。第三句给行动建议。第四句补充细节。']]),
+    );
+    assertInvariants(result, 11);
+    expect(result.cues.length).toBeGreaterThan(1);
+    expect(result.cues.every((cue) => cue.lines.length <= 2)).toBe(true);
+    expect(result.cues.at(-1)!.endMs).toBe(12_000);
+    expect(result.cues[0]!.startMs).toBe(0);
+  });
+
+  it('连续空白/换行归一，空段跳过', () => {
+    const result = segmentSubtitles(
+      segments([
+        [0, 1000, '  多   个\n\n空白  '],
+        [1000, 1200, '   '],
+        [1200, 3000, '第二段'],
+      ]),
+    );
+    assertInvariants(result, 11);
+    expect(result.cues.flatMap((cue) => cue.lines).join('')).toBe('多个空白第二段');
+    expect(result.cues.some((cue) => cue.segmentIndex === 1)).toBe(false);
+  });
+});
+
+describe('字幕断句：时间约束与异常输入', () => {
+  it('短 cue 合并、长 cue 拆分，保持 0.8–6s 与不重叠', () => {
+    const result = segmentSubtitles(
+      segments([
+        [0, 400, '好'],
+        [400, 800, '的'],
+        [800, 9000, '这一段很长需要在六秒内拆分并且继续保证每行不超过十一个字。'],
+      ]),
+    );
+    assertInvariants(result, 11);
+    expect(result.cues[0]!.lines.join('')).toContain('好');
+    expect(result.cues.some((cue) => cue.endMs - cue.startMs > MAX_CUE_MS)).toBe(false);
+  });
+
+  it('异常时间戳：非整数/倒置/重叠均 MD_SUBTITLE_INVALID', () => {
+    for (const input of [
+      [{ start_ms: 0.5, end_ms: 1000, text: 'x' }],
+      [{ start_ms: 1000, end_ms: 1000, text: 'x' }],
+      [{ start_ms: 0, end_ms: 2000, text: 'a' }, { start_ms: 1500, end_ms: 3000, text: 'b' }],
+    ]) {
+      expect(() => segmentSubtitles(input)).toThrow(
+        expect.objectContaining({ code: 'MD_SUBTITLE_INVALID' }),
+      );
+    }
+  });
+
+  it('非法行宽拒绝；默认 11', () => {
+    expect(DEFAULT_MAX_CHARS_PER_LINE).toBe(11);
+    expect(() => segmentSubtitles(segments([[0, 1000, 'x']]), { maxCharsPerLine: 0 })).toThrow(
+      expect.objectContaining({ code: 'MD_SUBTITLE_INVALID' }),
+    );
+  });
+
+  it('跨段在约束内合并；超出 2 行则保持独立且边界不重叠', () => {
+    const merged = segmentSubtitles(
+      segments([
+        [0, 400, '第一段'],
+        [400, 800, '第二段'],
+      ]),
+    );
+    assertInvariants(merged, 11);
+    expect(merged.cues).toHaveLength(1);
+    expect(merged.cues[0]!.lines).toEqual(['第一段', '第二段']);
+    expect(merged.cues[0]!.startMs).toBe(0);
+    expect(merged.cues[0]!.endMs).toBe(800);
+
+    const separate = segmentSubtitles(
+      segments([
+        [0, 1000, '第一段有六字'],
+        [1000, 2000, '第二段有六字'],
+        [2000, 3000, '第三段有六字'],
+      ]),
+    );
+    assertInvariants(separate, 11);
+    expect(separate.cues.length).toBeGreaterThan(1);
+    for (let index = 1; index < separate.cues.length; index += 1) {
+      expect(separate.cues[index]!.startMs).toBeGreaterThanOrEqual(separate.cues[index - 1]!.endMs);
+    }
+  });
+});
+
+describe('SRT/ASS 输出', () => {
+  it('SRT 序号/时间格式/文本正确，可被解析', () => {
+    const asr = parseAsr({
+      schema_version: 2,
+      sheet_id: '20260101_120000_abcd',
+      account_id: 'acc_a',
+      duration_ms: 5000,
+      segments: [
+        { start_ms: 0, end_ms: 2000, text: '第一句，带标点。' },
+        { start_ms: 2500, end_ms: 5000, text: '第二句 English 3.5' },
+      ],
+    });
+    const artifacts = buildSubtitles(asr);
+    const srt = artifacts.srt;
+    expect(srt.startsWith('1\n00:00:00,000 --> ')).toBe(true);
+    expect(srt).toContain('第一句，带标点。');
+    expect(srt).toContain('第二句');
+    expect(srt).toContain('English');
+    expect(srt).toContain('3.5');
+    const blocks = srt.trim().split('\n\n');
+    expect(blocks).toHaveLength(artifacts.cues.length);
+    for (const [index, block] of blocks.entries()) {
+      const lines = block.split('\n');
+      expect(lines[0]).toBe(String(index + 1));
+      expect(lines[1]).toMatch(/^\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3}$/);
+      expect(lines.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(artifacts.segmentation.lineWidths.every((width) => width <= 11)).toBe(true);
+  });
+
+  it('ASS 模板样式固定，文本转义防注入', () => {
+    const ass = renderAss([
+      { startMs: 0, endMs: 2000, lines: ['正常', '{\\pos(0,0)}注入'], segmentIndex: 0 },
+    ]);
+    expect(ass).toContain('[Script Info]');
+    expect(ass).toContain('PlayResX: 1080');
+    expect(ass).toContain('PlayResY: 1920');
+    expect(ass).toContain('Style: Default,Noto Sans SC,56');
+    expect(ass).toContain('Dialogue: 0,0:00:00.00,0:00:02.00,Default');
+    expect(ass).toContain('正常\\N');
+    expect(ass).not.toContain('{\\pos');
+    expect(ass).toContain('｛');
+    const empty = renderSrt([]);
+    expect(empty).toBe('');
+  });
+});
+
+
+describe('V8 验收：11 字全行、时间不重叠、跨段', () => {
+  it('多段混合输入所有行 ≤11，cue ≤2 行，0.8–6s，不重叠，不超 duration', () => {
+    const result = segmentSubtitles(
+      segments([
+        [0, 1500, '早上七点开门，老客带新客。'],
+        [1500, 3000, '三小时卖出三十份，排队到门口。'],
+        [3000, 4200, '用 ChatGPT-4o 生成 3.5 万播放的标题。'],
+        [4200, 9000, '最后给行动建议，评论区聊聊你的看法，关注我继续看下一步。'],
+      ]),
+    );
+    expect(result.cues.length).toBeGreaterThan(4);
+    for (const cue of result.cues) {
+      expect(cue.lines.length).toBeLessThanOrEqual(2);
+      for (const line of cue.lines) {
+        expect(Array.from(line).length).toBeLessThanOrEqual(11);
+        expect(line.startsWith('，')).toBe(false);
+        expect(line.startsWith('。')).toBe(false);
+      }
+      expect(cue.endMs - cue.startMs).toBeGreaterThanOrEqual(800);
+      expect(cue.endMs - cue.startMs).toBeLessThanOrEqual(6000);
+      expect(cue.endMs).toBeLessThanOrEqual(9000);
+    }
+    for (let index = 1; index < result.cues.length; index += 1) {
+      expect(result.cues[index]!.startMs).toBeGreaterThanOrEqual(result.cues[index - 1]!.endMs);
+    }
+  });
+});
