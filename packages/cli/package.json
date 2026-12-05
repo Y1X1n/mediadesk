@@ -17,7 +17,8 @@
     "@mediadesk/asr": "workspace:*",
     "@mediadesk/core": "workspace:*",
     "@mediadesk/materials": "workspace:*",
-    "commander": "15.1.0"
+    "commander": "15.1.0",
+    "@mediadesk/subtitle": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.0",

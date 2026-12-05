@@ -3,6 +3,7 @@
   "files": [],
   "references": [
     { "path": "packages/core" },
+    { "path": "packages/subtitle" },
     { "path": "packages/cli" },
     { "path": "packages/pi-extension" },
     { "path": "packages/desktop" }

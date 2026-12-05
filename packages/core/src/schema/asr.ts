@@ -7,6 +7,8 @@ const asrSegmentationSchema = z
   .object({
     rules_version: z.string().min(1).max(100),
     max_chars_per_line: z.number().int().min(5).max(30),
+    /** 确实无法满足 0.8–6s 的 cue 数（如源段过短/超长单词）。 */
+    unsplittable_count: z.number().int().min(0).optional(),
   })
   .strict();
 

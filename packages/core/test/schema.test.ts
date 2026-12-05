@@ -244,7 +244,7 @@ it('render_manifest 非法规格/时间戳/source 均 MD_RENDER_VALIDATION', () 
     expect(catchMdesk(() => parseAsr(asr)).code).toBe('MD_SCHEMA_INVALID');
   });
 
-  it('providers v2.1 接受 schema_version=2，其余 Schema 仍拒绝非 1', () => {
+  it('providers v2.1 与 asr v2 接受 schema_version=2，其余 Schema 仍拒绝非 1', () => {
     for (const [label, schema, valid] of strictCases) {
       const value = { ...(valid as Record<string, unknown>), schema_version: 2 };
       const result = schema.safeParse(value);
