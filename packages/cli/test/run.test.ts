@@ -9,7 +9,6 @@ import type { CommandContext } from '../src/define.js';
 import { command as doctorCommand } from '../src/commands/doctor.command.js';
 import { command as corpusAddCommand } from '../src/commands/corpus-add.command.js';
 
-
 const DIST_COMMANDS = fileURLToPath(new URL('../dist/commands/', import.meta.url));
 
 beforeEach(() => {

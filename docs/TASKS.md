@@ -139,4 +139,6 @@ gh pr list -R Y1X1n/mediadesk --state all --limit 20
 - **I7 先行**：桌面可用夹具（两个账号、多状态 sheet、无效 sheet）开发与截图；#6 合并后做真实数据联调，最终合并放在 #6 之后。
 - **doctor 绿灯**：按 Team Leader 已确认的 Sprint 1 重定义，为"离线结构绿灯"；真实认证/模型联通性在 Sprint 2，`--online` 仅无凭证端点可达性。
 - **Mode-3**：Sprint 1 只保留 `matrix_group_id` 字段与只读守卫；跨子号查重不实现。
+- **桌面布局**：1440×900 CSS 视口下三栏 220/1fr/320、6 列 `minmax(130px,1fr)`、无横向滚动；断点与证据口径见 `docs/DEV_SPEC.md` §10.2/§10.7 与 `docs/adr/ADR-0006-desktop-compact-6-column.md`。
+- **账号示例**：规范示例为 `acc_a`/`acc_b`；`account_id` 必须 3–32 位，`a1` 不合法（见 `docs/DEV_SPEC.md` §4.3、§11.2 D5）。
 - 若 I1 体量过大，可拆为 I1a/I1b 或新增 I8（pi 冒烟）；当前按用户要求保留在 I1，D9 不另开 Issue。
