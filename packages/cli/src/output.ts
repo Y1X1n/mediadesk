@@ -81,7 +81,7 @@ export function buildSuccessEnvelope(
   );
   return {
     ok: true,
-    command,
+    command: sanitizeString(command, root),
     version,
     data: sanitizeForOutput(result?.data ?? null, root),
     warnings,
@@ -150,7 +150,7 @@ export function emitFailure(options: EmitFailureOptions): void {
   if (options.json) {
     const envelope: FailureEnvelope = {
       ok: false,
-      command: options.command,
+      command: sanitizeString(options.command, options.root),
       version: options.version,
       error: {
         code: options.error.code,

@@ -62,6 +62,50 @@ describe('CLI 输出脱敏', () => {
     }
   });
 
+  it('未知命令名含密钥或家目录时 envelope 与 stderr 均脱敏', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-redact-'));
+    try {
+      const secretName = 'sk-supersecretvalue1234567890';
+      const json = runCli([secretName, '--json'], root);
+      expect(json.status).toBe(2);
+      const lines = json.stdout.trim().split('\n');
+      expect(lines).toHaveLength(1);
+      expectNoSecrets(json.stdout, root);
+      expectNoSecrets(json.stderr, root);
+      expect(json.stderr).not.toContain('error:');
+      const envelope = JSON.parse(lines[0]!) as {
+        ok: boolean;
+        command: string;
+        error: { code: string };
+      };
+      expect(envelope.ok).toBe(false);
+      expect(envelope.command).toBe('sk-***');
+      expect(envelope.error.code).toBe('MD_USAGE');
+
+      const homeCommand = join(HOME, 'private-command');
+      const home = runCli([homeCommand, '--json'], root);
+      expect(home.status).toBe(2);
+      expectNoSecrets(home.stdout, root);
+      expectNoSecrets(home.stderr, root);
+      expect(home.stderr).not.toContain('error:');
+      const homeEnvelope = JSON.parse(home.stdout.trim()) as {
+        command: string;
+        error: { code: string };
+      };
+      expect(homeEnvelope.command).not.toContain(HOME);
+      expect(homeEnvelope.command).toContain('~');
+      expect(homeEnvelope.error.code).toBe('MD_USAGE');
+
+      const human = runCli([secretName], root);
+      expect(human.status).toBe(2);
+      expectNoSecrets(human.stdout, root);
+      expectNoSecrets(human.stderr, root);
+      expect(human.stderr).not.toContain('error:');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('错误 message/details/remediation 在 JSON 与 stderr 均脱敏且可读', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-redact-'));
     try {
