@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { lstatSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { MdeskError } from '../errors.js';
 import { assertAccountId, assertSheetId } from '../ids.js';
@@ -27,7 +27,7 @@ export function validateRelativePath(value: string, label = 'path'): void {
 
 /**
  * 严格包含判断（child 必须在 parent 之内，不含相等）。
- * parent/child 必须是已 resolve/realpath 的同一命名空间路径。
+ * parent/child 必须是已 resolve 的同一命名空间路径。
  */
 export function isPathStrictlyInside(parent: string, child: string): boolean {
   if (child === parent) {
@@ -37,76 +37,111 @@ export function isPathStrictlyInside(parent: string, child: string): boolean {
   return child.startsWith(prefix);
 }
 
-function realpathOrThrow(target: string, label: string): string {
-  try {
-    return realpathSync(target);
-  } catch (error) {
-    throw new MdeskError('MD_PATH_INVALID', `无法解析真实路径（${label}）`, {
-      cause: error,
+/** 包含或相等判断；跨盘/跨命名空间返回 false。 */
+export function isPathInsideOrEqual(parent: string, child: string): boolean {
+  const normalizedParent = resolve(parent);
+  const normalizedChild = resolve(child);
+  if (normalizedChild === normalizedParent) {
+    return true;
+  }
+  const prefix = normalizedParent.endsWith(sep)
+    ? normalizedParent
+    : `${normalizedParent}${sep}`;
+  return normalizedChild.startsWith(prefix);
+}
+
+function escapeError(label: string, message: string, reason: string): MdeskError {
+  return new MdeskError('MD_PATH_ESCAPE', message, {
+    remediation: '不要使用指向根/账号之外的符号链接、junction 或悬空链接',
+    details: { field: label, reason },
+  });
+}
+
+function assertRootDirectoryNotLink(rootAbs: string, label: string): void {
+  const rootStat = lstatSync(rootAbs, { throwIfNoEntry: false });
+  if (rootStat === undefined) {
+    throw new MdeskError('MD_PATH_INVALID', `工作区根不存在（${label}）`, {
       details: { field: label },
     });
   }
-}
-
-interface NearestRealPath {
-  realPath: string;
-  existed: boolean;
-}
-
-function realpathNearestExisting(target: string): NearestRealPath {
-  let current = target;
-  let existed = true;
-  while (!existsSync(current)) {
-    current = dirname(current);
-    existed = false;
+  if (rootStat.isSymbolicLink()) {
+    throw escapeError(label, '工作区根不得是符号链接或 junction', 'root_symlink');
   }
-  return { realPath: realpathOrThrow(current, 'nearest_parent'), existed };
 }
 
-function resolveContained(
-  realRoot: string,
-  accountId: string | undefined,
-  candidateAbs: string,
+/**
+ * 逐段 lstat/readlink 解析候选路径，不信 existsSync。
+ * 悬空链接同样解析目标并做包含性校验；任何逃逸链接（含悬空）即 MD_PATH_ESCAPE。
+ */
+function assertNoEscapingLinks(
+  anchorAbs: string,
+  targetAbs: string,
   label: string,
+  seen: Set<string> = new Set<string>(),
 ): void {
-  let realAnchor = realRoot;
-  if (accountId !== undefined) {
-    const expectedAccount = join(realRoot, 'workspaces', accountId);
-    if (existsSync(expectedAccount)) {
-      const realAccount = realpathOrThrow(expectedAccount, 'account_root');
-      if (realAccount !== expectedAccount) {
-        throw new MdeskError('MD_PATH_ESCAPE', '账号目录不得是符号链接', {
-          remediation: '将账号目录恢复为 workspaces 下的真实目录',
-          details: { field: label },
-        });
-      }
-      realAnchor = realAccount;
+  if (!isPathInsideOrEqual(anchorAbs, targetAbs)) {
+    throw escapeError(label, '路径链表目标逃逸账号/工作区根', 'link_target_outside');
+  }
+  const relativeTarget = targetAbs.slice(anchorAbs.length).replace(/^[\\/]+/, '');
+  if (relativeTarget.length === 0) {
+    return;
+  }
+  const segments = relativeTarget.split(sep).filter((segment) => segment.length > 0);
+  let current = anchorAbs;
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index] as string;
+    const next = join(current, segment);
+    const metadata = lstatSync(next, { throwIfNoEntry: false });
+    if (metadata === undefined) {
+      return;
     }
+    if (!metadata.isSymbolicLink()) {
+      current = next;
+      continue;
+    }
+    const linkTarget = readlinkSync(next);
+    const resolvedTarget = resolve(dirname(next), linkTarget);
+    if (seen.has(next)) {
+      throw escapeError(label, '检测到循环符号链接', 'link_cycle');
+    }
+    seen.add(next);
+    const remaining = segments.slice(index + 1);
+    const substituted =
+      remaining.length === 0 ? resolvedTarget : resolve(resolvedTarget, ...remaining);
+    assertNoEscapingLinks(anchorAbs, substituted, label, seen);
+    return;
   }
-  const nearest = realpathNearestExisting(candidateAbs);
-  const insideForNew = nearest.realPath === realAnchor || isPathStrictlyInside(realAnchor, nearest.realPath);
-  const inside = nearest.existed ? isPathStrictlyInside(realAnchor, nearest.realPath) : insideForNew;
-  if (!inside) {
-    throw new MdeskError('MD_PATH_ESCAPE', '路径真实位置逃逸账号/工作区根', {
-      remediation: '不要使用指向根外的符号链接或 junction',
-      details: { field: label, existed: nearest.existed },
-    });
+}
+
+function accountAnchor(
+  rootAbs: string,
+  accountId: string,
+  label: string,
+): { anchorAbs: string; exists: boolean } {
+  const expectedAccount = join(rootAbs, 'workspaces', accountId);
+  const accountStat = lstatSync(expectedAccount, { throwIfNoEntry: false });
+  if (accountStat === undefined) {
+    return { anchorAbs: rootAbs, exists: false };
   }
+  if (accountStat.isSymbolicLink()) {
+    throw escapeError(label, '账号目录不得是符号链接或 junction', 'account_symlink');
+  }
+  return { anchorAbs: expectedAccount, exists: true };
 }
 
 /** 解析工作区根内路径（不含账号级隔离）。 */
 export function resolveWorkspacePath(root: string, relativePath: string, label = 'path'): string {
   validateRelativePath(relativePath, label);
   const rootAbs = resolve(root);
-  const realRoot = realpathOrThrow(rootAbs, 'root');
+  assertRootDirectoryNotLink(rootAbs, label);
   const candidateAbs = resolve(rootAbs, ...relativePath.split('/'));
-  resolveContained(realRoot, undefined, candidateAbs, label);
+  assertNoEscapingLinks(rootAbs, candidateAbs, label);
   return candidateAbs;
 }
 
 /**
- * 账号内路径唯一入口：先校验 accountId 与相对路径，再做 lexical + realpath 包含性检查。
- * `relativePath` 不得包含 `..`；符号链接/junction 指向账号或根之外一律拒绝。
+ * 账号内路径唯一入口：字符串规则 + 逐段链接解析 + 账号/根包含性。
+ * `relativePath` 不得包含 `..`；符号链接/junction 指向账号或根之外一律拒绝（含悬空）。
  */
 export function resolveAccountPath(
   root: string,
@@ -117,10 +152,14 @@ export function resolveAccountPath(
   assertAccountId(accountId);
   validateRelativePath(relativePath, label);
   const rootAbs = resolve(root);
-  const realRoot = realpathOrThrow(rootAbs, 'root');
-  const accountRootAbs = resolve(rootAbs, 'workspaces', accountId);
+  assertRootDirectoryNotLink(rootAbs, label);
+  const accountRootAbs = join(rootAbs, 'workspaces', accountId);
+  const account = accountAnchor(rootAbs, accountId, label);
   const candidateAbs = resolve(accountRootAbs, ...relativePath.split('/'));
-  resolveContained(realRoot, accountId, candidateAbs, label);
+  assertNoEscapingLinks(rootAbs, candidateAbs, label);
+  if (account.exists) {
+    assertNoEscapingLinks(account.anchorAbs, candidateAbs, label);
+  }
   return candidateAbs;
 }
 

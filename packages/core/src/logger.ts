@@ -41,13 +41,16 @@ const SENSITIVE_KEY = /(?:^|_)(?:api_?key|token|secret|password|authorization)$/
 const SK_TOKEN = /sk-[A-Za-z0-9_-]{16,}/g;
 const BEARER = /Bearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const JSON_SECRET = /("(?:api_?key|token|secret|password)"\s*:\s*)"[^"]*"/gi;
+const PRIVATE_KEY =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 const MAX_DEPTH = 6;
 
 export function redactText(input: string, homeDir: string = homedir()): string {
   let out = input
     .replace(SK_TOKEN, 'sk-***')
     .replace(BEARER, 'Bearer ***')
-    .replace(JSON_SECRET, '$1"***"');
+    .replace(JSON_SECRET, '$1"***"')
+    .replace(PRIVATE_KEY, '[REDACTED_PRIVATE_KEY]');
   if (homeDir.length > 2) {
     out = out.split(homeDir).join('~');
     const windowsHome = homeDir.replaceAll('\\', '\\\\');

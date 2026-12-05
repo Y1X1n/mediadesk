@@ -10,6 +10,9 @@ const CHANNEL_ID_PATTERN = /^[a-z][a-z0-9_]{2,31}$/;
 const MODEL_ROUTE_PATTERN = /^([a-z][a-z0-9_]{2,31}):(.+)$/;
 
 function isValidHttpUrlOrEnv(value: string): boolean {
+  if (/^\$\{[A-Z][A-Z0-9_]*\}$/.test(value)) {
+    return true;
+  }
   if (!/^https?:\/\/[^\s]+$/.test(value)) {
     return false;
   }
