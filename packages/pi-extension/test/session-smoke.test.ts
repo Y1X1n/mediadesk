@@ -36,7 +36,7 @@ describe('pi 会话冒烟（无模型 / 无网络）', () => {
     }
   });
 
-  it('创建会话、仅暴露 mdesk_ping、直接 execute、零网络、可 dispose', async () => {
+  it('创建会话、仅暴露 mdesk_* 工具、直接 execute、零网络、可 dispose', async () => {
     expect(process.env['ANTHROPIC_API_KEY']).toBeUndefined();
     expect(process.env['OPENAI_API_KEY']).toBeUndefined();
 
@@ -60,7 +60,16 @@ describe('pi 会话冒烟（无模型 / 无网络）', () => {
       session = await createMediaDeskSession({ root, agentDir: join(root, 'pi-agent') });
 
       const activeNames = session.getActiveToolNames();
-      expect(activeNames).toContain('mdesk_ping');
+      expect(activeNames.sort()).toEqual(
+        [
+          'mdesk_deai_rewrite',
+          'mdesk_dedup_check',
+          'mdesk_ping',
+          'mdesk_script_generate',
+          'mdesk_script_select',
+          'mdesk_task_status',
+        ].sort(),
+      );
       expect(activeNames.filter((name) => !name.startsWith('mdesk_'))).toEqual([]);
       for (const forbidden of ['bash', 'read', 'write', 'edit']) {
         expect(activeNames).not.toContain(forbidden);

@@ -1,0 +1,43 @@
+{
+  "issue": 17,
+  "exposed_prefix": "mdesk_",
+  "builtin_tools": [],
+  "tools": [
+    {
+      "name": "mdesk_ping",
+      "label": "MediaDesk Ping",
+      "purpose": "扩展健康检查",
+      "status": "implemented"
+    },
+    {
+      "name": "mdesk_script_generate",
+      "label": "MediaDesk 生成脚本",
+      "purpose": "S2 写稿参数校验骨架",
+      "status": "skeleton"
+    },
+    {
+      "name": "mdesk_script_select",
+      "label": "MediaDesk 选择脚本",
+      "purpose": "S2 写稿版本选择校验骨架",
+      "status": "skeleton"
+    },
+    {
+      "name": "mdesk_deai_rewrite",
+      "label": "MediaDesk 去 AI 味",
+      "purpose": "S2 去 AI 味参数校验骨架",
+      "status": "skeleton"
+    },
+    {
+      "name": "mdesk_dedup_check",
+      "label": "MediaDesk 查重",
+      "purpose": "S2 查重参数校验骨架",
+      "status": "skeleton"
+    },
+    {
+      "name": "mdesk_task_status",
+      "label": "MediaDesk 任务状态",
+      "purpose": "S2 任务状态查询骨架",
+      "status": "skeleton"
+    }
+  ]
+}
