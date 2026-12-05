@@ -1,0 +1,27 @@
+{
+  "dedupe": {
+    "same_canonical_url": "duplicate=true",
+    "same_content_hash_different_url": "duplicate=true",
+    "item_files_after_dedupe": 1
+  },
+  "ttl": {
+    "ttl_hours": 24,
+    "expired_unpinned_visible": false,
+    "expired_pinned_visible": true,
+    "cleanup_removes": ["expired_unpinned_items", "assets", "cache"],
+    "pin_preserves": true
+  },
+  "authorization": {
+    "download_allowed_licenses": ["user_owned", "user_authorized"],
+    "denied_licenses": ["public_domain", "licensed_api", "unknown"],
+    "asset_path": "public_pool/materials/assets/{material_id}/",
+    "unauthorized_metadata_only": "only canonical_url remains"
+  },
+  "withdraw": {
+    "list_visible_after_remove": false,
+    "items_removed": true,
+    "assets_and_cache_removed": true,
+    "audit_retained": true
+  },
+  "filters": ["account_id", "tag", "license", "status"]
+}

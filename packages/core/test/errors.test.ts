@@ -17,6 +17,9 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_MATERIAL_RATE_LIMITED', '限速').exitCode).toBe(4);
     expect(new MdeskError('MD_MATERIAL_FETCH_FAILED', '失败').exitCode).toBe(6);
     expect(new MdeskError('MD_MATERIAL_LICENSE_UNKNOWN', '许可证').exitCode).toBe(1);
+    expect(new MdeskError('MD_MATERIAL_NOT_FOUND', '不存在').exitCode).toBe(1);
+    expect(new MdeskError('MD_MATERIAL_DOWNLOAD_DENIED', '拒绝下载').exitCode).toBe(1);
+    expect(new MdeskError('MD_MATERIAL_STORE_INVALID', '存储非法').exitCode).toBe(1);
     expect(new MdeskError('MD_SCRIPT_GENERATION_FAILED', '生成失败').exitCode).toBe(6);
     expect(new MdeskError('MD_SCRIPT_VARIANT_FAILED', '变体失败').exitCode).toBe(6);
     expect(new MdeskError('MD_SCRIPT_VARIANT_NOT_FOUND', '未找到').exitCode).toBe(1);
