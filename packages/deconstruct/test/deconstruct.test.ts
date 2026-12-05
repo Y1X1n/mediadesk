@@ -350,3 +350,104 @@ describe('拆解：缓存、跨账号、失败与来源', () => {
     }
   });
 });
+
+describe('复审：钩子/引用必须来自逐字稿，缓存键含评论', () => {
+  it('编造钩子或引用 → ENGINE_FAILED，不写报告', async () => {
+    const root = await makeRoot();
+    try {
+      const target = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'deconstruct_report.json');
+      await rm(target, { force: true });
+      const cases: DeconstructAnalysis[] = [
+        { ...ANALYSIS, hook: { ...ANALYSIS.hook, text: '一天卖出三万份，月入百万。' } },
+        {
+          ...ANALYSIS,
+          structure: [
+            { ...(ANALYSIS.structure[0] as (typeof ANALYSIS.structure)[number]), quote: '关注领取百万福利' },
+            ...ANALYSIS.structure.slice(1),
+          ],
+        },
+        {
+          ...ANALYSIS,
+          emotion_turns: [{ at_ms: 2500, emotion: 'tension', reason: 'x', quote: '限时抢购' }],
+        },
+      ];
+      for (const analysis of cases) {
+        const error = await catchMdesk(
+          deconstruct({
+            root,
+            accountId: ACCOUNT,
+            sheetId: SHEET,
+            engine: engine({ async analyze() { return analysis; } }),
+            now: NOW,
+          }),
+        );
+        expect(error.code).toBe('MD_DECONSTRUCT_ENGINE_FAILED');
+        await expect(readFile(target, 'utf8')).rejects.toThrow();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('正常引用（含标点差异）通过', async () => {
+    const root = await makeRoot();
+    try {
+      const result = await deconstruct({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: engine(),
+        now: NOW,
+      });
+      expect(result.report.hook.text).toBe('三小时卖出三十份，我却差点关门。');
+      expect(result.report.structure[0]?.quote).toBe('三小时卖出三十份');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('缓存键含评论哈希：换评论不命中，无评论无痛点', async () => {
+    const root = await makeRoot();
+    const store = new Map<string, unknown>();
+    const cache = {
+      async get(key: string) {
+        return store.get(key);
+      },
+      async set(key: string, value: unknown) {
+        store.set(key, value);
+      },
+    };
+    try {
+      let calls = 0;
+      const counting = engine({
+        async analyze() {
+          calls += 1;
+          return ANALYSIS;
+        },
+      });
+      const c1 = [{ id: 'c1', text: '怎么加盟', source: 'user_export' as const, authorized: true }];
+      const c2 = [{ id: 'c2', text: '价格多少', source: 'user_export' as const, authorized: true }];
+      const first = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: counting, cache, comments: c1, now: NOW,
+      });
+      expect(first.report.comments_used).toBe(1);
+      expect(first.report.pain_points[0]?.text).toBe('怎么加盟');
+
+      const second = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: counting, cache, comments: c2, now: NOW,
+      });
+      expect(second.report.cache_hit).toBe(false);
+      expect(second.report.pain_points[0]?.text).toBe('价格多少');
+      expect(calls).toBe(2);
+
+      const none = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: counting, cache, comments: [], now: NOW,
+      });
+      expect(none.report.cache_hit).toBe(false);
+      expect(none.report.comments_used).toBe(0);
+      expect(none.report.pain_points).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

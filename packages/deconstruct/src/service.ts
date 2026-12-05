@@ -229,12 +229,48 @@ export function cacheKey(input: {
   accountId: string;
   sheetId: string;
   sourceHash: string;
+  commentsHash?: string;
 }): string {
   return createHash('sha256')
     .update(
-      `deconstruct\n${input.accountId}\n${input.sheetId}\n${input.sourceHash}\n${DECONSTRUCT_PARAMS_VERSION}`,
+      `deconstruct\n${input.accountId}\n${input.sheetId}\n${input.sourceHash}\n${input.commentsHash ?? ''}\n${DECONSTRUCT_PARAMS_VERSION}`,
     )
     .digest('hex');
+}
+
+/** 授权评论内容哈希：并入缓存键，避免换评论仍命中旧痛点。 */
+export function commentsHashOf(comments: readonly AuthorizedComment[]): string {
+  const normalized = comments
+    .map((comment) => `${comment.id}\u0000${comment.text}`)
+    .sort()
+    .join('\u0001');
+  return createHash('sha256').update(normalized).digest('hex');
+}
+
+/** 事实红线：钩子/引用必须来自逐字稿，禁止编造。归一空白与常见标点后做子串判定。 */
+export function assertQuotesFromTranscript(
+  analysis: {
+    hook: { text: string };
+    structure: Array<{ quote: string }>;
+    emotion_turns: Array<{ quote: string }>;
+  },
+  transcriptText: string,
+): void {
+  const normalize = (value: string): string =>
+    value.replace(/[\s，。！？；：、,.!?;:…—–\-“”‘’（）()【】《》「」『』〈〉·~～"'`]/g, '');
+  const haystack = normalize(transcriptText);
+  const check = (quote: string, field: string): void => {
+    const needle = normalize(quote);
+    if (needle.length === 0 || !haystack.includes(needle)) {
+      throw deconstructError(DECONSTRUCT_ENGINE_FAILED, '钩子/引用与逐字稿不一致（疑似编造）', {
+        remediation: '钩子与引用必须逐字取自原片逐字稿，不得改写或编造',
+        details: { field },
+      });
+    }
+  };
+  check(analysis.hook.text, 'hook');
+  analysis.structure.forEach((node, index) => check(node.quote, `structure[${index}].quote`));
+  analysis.emotion_turns.forEach((turn, index) => check(turn.quote, `emotion_turns[${index}].quote`));
 }
 
 function assertAnalysisTimestamps(
@@ -309,6 +345,7 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
     accountId: source.accountId,
     sheetId: source.sheetId,
     sourceHash: source.sourceHash,
+    commentsHash: commentsHashOf(comments),
   });
   if (options.cache !== undefined) {
     const cached = await options.cache.get(key);
@@ -356,6 +393,7 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       });
     }
     assertAnalysisTimestamps(analysis, source.durationMs);
+    assertQuotesFromTranscript(analysis, transcriptText);
 
     const segments = source.segments.map((segment) => ({
       start_ms: segment.start_ms,
