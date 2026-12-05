@@ -1,5 +1,11 @@
 import { defineTool, type AgentToolResult } from '@earendil-works/pi-coding-agent';
-import { isAccountId, isSheetId } from '@mediadesk/core';
+import {
+  REVIEW_DISCLAIMER,
+  isAccountId,
+  isSheetId,
+  reviewText,
+  scoreRewrite,
+} from '@mediadesk/core';
 import { Type } from 'typebox';
 
 const ACCOUNT_ID = Type.String({ pattern: '^[a-z][a-z0-9_]{2,31}$' });
@@ -192,6 +198,93 @@ export const mdeskDedupCheckTool = defineTool({
   },
 });
 
+export const mdeskRewriteReviewTool = defineTool({
+  name: 'mdesk_rewrite_review',
+  label: 'MediaDesk 过检',
+  description:
+    'V22 本地过检：违规词/极限词/导流/限流/重复；返回风险与修复建议，不承诺过审。',
+  promptSnippet: 'Review rewrite text for local compliance risks',
+  promptGuidelines: [
+    'Use mdesk_rewrite_review to surface local risk items; results never guarantee platform approval.',
+  ],
+  parameters: Type.Object({
+    text: Type.String({ minLength: 1, maxLength: 20_000 }),
+    dedup_max_similarity: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+    dedup_threshold: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  }),
+  async execute(_toolCallId, params, signal) {
+    if (signal?.aborted === true) {
+      throw new Error('mdesk_rewrite_review aborted');
+    }
+    if (params.text.trim().length === 0) {
+      return failure('mdesk_rewrite_review', 'MD_SCHEMA_INVALID', 'text 不能为空', '提供待过检文本');
+    }
+    const result = reviewText({
+      text: params.text,
+      dedupThreshold: params.dedup_threshold ?? 0.35,
+      ...(params.dedup_max_similarity === undefined
+        ? {}
+        : { dedupMaxSimilarity: params.dedup_max_similarity }),
+    });
+    const details = {
+      ok: true,
+      tool: 'mdesk_rewrite_review',
+      status: 'reviewed',
+      passed: result.passed,
+      risks: result.risks,
+      disclaimer: REVIEW_DISCLAIMER,
+    };
+    return {
+      content: [{ type: 'text', text: JSON.stringify(details) }],
+      details,
+    };
+  },
+});
+
+export const mdeskRewriteScoreTool = defineTool({
+  name: 'mdesk_rewrite_score',
+  label: 'MediaDesk 爆款评分',
+  description: 'V22 可解释评分：钩子/共鸣/口播/结构各 0–25；不承诺爆款。',
+  promptSnippet: 'Score a rewrite with an explainable rubric',
+  parameters: Type.Object({
+    hook: Type.String({ minLength: 1, maxLength: 1000 }),
+    pain: Type.String({ minLength: 1, maxLength: 1000 }),
+    solution: Type.String({ minLength: 1, maxLength: 2000 }),
+    evidence: Type.String({ minLength: 1, maxLength: 2000 }),
+    turn: Type.String({ minLength: 1, maxLength: 1000 }),
+    action: Type.String({ minLength: 1, maxLength: 1000 }),
+    body: Type.String({ minLength: 1, maxLength: 20_000 }),
+  }),
+  async execute(_toolCallId, params, signal) {
+    if (signal?.aborted === true) {
+      throw new Error('mdesk_rewrite_score aborted');
+    }
+    const score = scoreRewrite({
+      sixPoint: {
+        hook: params.hook,
+        pain: params.pain,
+        solution: params.solution,
+        evidence: params.evidence,
+        turn: params.turn,
+        action: params.action,
+      },
+      body: params.body,
+    });
+    const details = {
+      ok: true,
+      tool: 'mdesk_rewrite_score',
+      status: 'scored',
+      total: score.total,
+      items: score.items,
+      disclaimer: score.disclaimer,
+    };
+    return {
+      content: [{ type: 'text', text: JSON.stringify(details) }],
+      details,
+    };
+  },
+});
+
 export const mdeskTaskStatusTool = defineTool({
   name: 'mdesk_task_status',
   label: 'MediaDesk 任务状态',
@@ -219,5 +312,7 @@ export const engineTools = [
   mdeskScriptSelectTool,
   mdeskDeaiRewriteTool,
   mdeskDedupCheckTool,
+  mdeskRewriteReviewTool,
+  mdeskRewriteScoreTool,
   mdeskTaskStatusTool,
 ] as const;

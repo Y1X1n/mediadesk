@@ -4,6 +4,8 @@ import {
   engineTools,
   mdeskDedupCheckTool,
   mdeskDeaiRewriteTool,
+  mdeskRewriteReviewTool,
+  mdeskRewriteScoreTool,
   mdeskScriptGenerateTool,
   mdeskScriptSelectTool,
   mdeskTaskStatusTool,
@@ -13,13 +15,15 @@ const CTX = {} as ExtensionToolContext;
 const SHEET = '20260101_120000_abcd';
 
 describe('S2 AI 工具骨架', () => {
-  it('注册五个 mdesk_* 工具，名称唯一', () => {
+  it('注册七个 mdesk_* 工具，名称唯一', () => {
     const names = engineTools.map((tool) => tool.name);
     expect(names).toEqual([
       'mdesk_script_generate',
       'mdesk_script_select',
       'mdesk_deai_rewrite',
       'mdesk_dedup_check',
+      'mdesk_rewrite_review',
+      'mdesk_rewrite_score',
       'mdesk_task_status',
     ]);
     expect(new Set(names).size).toBe(names.length);
@@ -218,5 +222,54 @@ describe('S2 AI 工具骨架', () => {
         CTX,
       ),
     ).rejects.toThrow('aborted');
+  });
+});
+
+describe('V22 改写过检/评分工具', () => {
+  it('过检返回风险与修复建议，不承诺过审', async () => {
+    const result = await mdeskRewriteReviewTool.execute(
+      'review-1',
+      { text: '加微信 abc123 免费领取，绝对第一。' },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(result.isError).not.toBe(true);
+    expect(result.details).toMatchObject({
+      ok: true,
+      tool: 'mdesk_rewrite_review',
+      passed: false,
+    });
+    const risks = (result.details as { risks: Array<{ category: string; suggestion: string }> }).risks;
+    expect(risks.some((risk) => risk.category === 'violation')).toBe(true);
+    expect(risks.every((risk) => risk.suggestion.length > 0)).toBe(true);
+    expect(JSON.stringify(result.details)).toContain('不替代平台审核');
+  });
+
+  it('评分四项之和且不承诺爆款', async () => {
+    const result = await mdeskRewriteScoreTool.execute(
+      'score-1',
+      {
+        hook: '三小时卖出三十份，我却差点关门。',
+        pain: '老客带新客排队，后厨只剩一个人。',
+        solution: '把备料拆成三个时段。',
+        evidence: '当天出餐三十份。',
+        turn: '真正的问题是动线乱。',
+        action: '评论区说说你的做法。',
+        body: '我是店主，当天出餐三十份。',
+      },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(result.isError).not.toBe(true);
+    const details = result.details as {
+      total: number;
+      items: Array<{ score: number }>;
+      disclaimer: string;
+    };
+    expect(details.total).toBe(details.items.reduce((sum, item) => sum + item.score, 0));
+    expect(details.items).toHaveLength(4);
+    expect(details.disclaimer).toContain('不代表平台流量');
   });
 });

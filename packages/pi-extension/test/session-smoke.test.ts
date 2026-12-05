@@ -65,6 +65,8 @@ describe('pi 会话冒烟（无模型 / 无网络）', () => {
           'mdesk_deai_rewrite',
           'mdesk_dedup_check',
           'mdesk_ping',
+          'mdesk_rewrite_review',
+          'mdesk_rewrite_score',
           'mdesk_script_generate',
           'mdesk_script_select',
           'mdesk_task_status',
