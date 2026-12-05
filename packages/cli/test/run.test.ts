@@ -235,7 +235,7 @@ describe('runCli（进程内）', () => {
     }
   });
 
-  it('其余桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
+  it('三个桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
     const dummy = {} as CommandContext;
     for (const command of [doctorCommand, corpusAddCommand, sheetNewCommand]) {
       let thrown: unknown;

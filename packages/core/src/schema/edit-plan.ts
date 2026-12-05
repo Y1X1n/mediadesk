@@ -36,6 +36,8 @@ export const timelineItemSchema = z
     scale: z.number().min(0.8).max(2.0).optional(),
     reason: z.string().min(1).optional(),
     sfx: z.string().min(1).optional(),
+    // 30 是 handbook.subtitle_max_chars_per_line 的契约上限；
+    // 各账号的实际上限（5–30）由 Step 5 确定性校验读取 handbook 处理（S3）。
     subtitle_override: z.string().min(1).max(30).optional(),
     emphasis_words: z.array(z.string().min(1)).max(3).optional(),
     overlay: overlaySchema.optional(),

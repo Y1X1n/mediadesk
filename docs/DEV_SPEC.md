@@ -2,7 +2,7 @@
 
 - 状态：开发基线（可直接拆 Issue）
 - 适用：`E:/mediadesk` 仓库，main 分支
-- 前置：`docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/adr/ADR-0001..0005`
+- 前置：`docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/adr/ADR-0001..0006`
 - 核验日期：2026-12-05（pi / npm / Electron 版本均以当日 registry 与官方文档为准）
 
 ## 0. 结论与硬约束
@@ -336,6 +336,8 @@ export async function createMediaDeskSession(opts: { root: string }) {
 | `editing_rules.subtitle_max_chars_per_line` | 否 | 5–30 | `11` |
 | `editing_rules.sfx_policy` | 否 | `minimal_realistic` \| `energetic` \| `none` | `minimal_realistic` |
 | `learned_patterns` | 否 | `[{id,pattern,evidence,confidence,source_sheet_id,learned_at}]` | `[]` |
+
+> 注：`account_id` 与 `matrix_group_id` 均为 **3–32 位**（`^[a-z][a-z0-9_]{2,31}$`）；仅 2 位的 `a1` 不合法，命令应退出 1。规范示例统一使用 `acc_a` / `acc_b`。
 
 ### 4.4 `workspaces/{account_id}/sheets/{sheet_id}/sheet.json`
 
@@ -741,12 +743,16 @@ Sprint 1 必用错误码：
 
 ### 10.2 布局
 
-- 最小窗口 `1280×800`；推荐 `1440×900`。
+- **视口基准**：`1440×900` **CSS 像素**（渲染进程 `window.innerWidth/innerHeight`，不是 OS 窗口外框、也不是 PNG 像素）；最小窗口 `1280×800`。验收必须记录 `window.innerWidth/innerHeight` 与 `devicePixelRatio`。
 - 顶栏 48px：工作区根路径、刷新、`离线` 徽标、应用版本。
-- 左栏 240px：账号列表（模式徽标 Mode-1/2/3、账号名、制片单数、非法数）；底部"公海（只读）"入口占位。
-- 中栏自适应：6 列看板，列宽 ≥200px，横向滚动；列头 = 步骤号 + 中文名 + 计数。
-- 右栏 360px：制片单标题、6 步 stepper、当前产物摘要、问题列表、Agent 面板占位。
+- **三栏（1440×900 CSS 视口）**：左栏 **220px** / 中栏 `1fr` / 右栏 **320px**；中栏可用宽度 = 900px。应用外壳 `grid-template-columns: 220px minmax(0, 1fr) 320px`。
+- **盒模型**：三栏与看板容器统一 `box-sizing: border-box`；中栏 900px 含看板内边距与边框。
+- **中栏看板**：6 列，`grid-template-columns: repeat(6, minmax(130px, 1fr))`；列间距 **8px**；看板左右内边距 **12px**。在 1440×900 下 **6 列全部可见、不得横向滚动**（`overflow-x: hidden`）；不得通过缩小字号或隐藏列规避。
+- **断点**：`@media (max-width: 1439px)` 时保留 6 列，中栏允许横向滚动；**不降级为 4 列**（避免丢失步骤语义）。`1280×800` 为最小可用窗口，此时横向滚动是预期行为。
+- **列宽与可读性**：列宽下限 **130px**；卡片正文 13/14px、行高 1.5；对比度 ≥4.5:1；**不得以缩小字号换取 6 列可见**。
+- 右栏 320px：制片单标题、6 步 stepper、当前产物摘要、问题列表、Agent 面板占位。
 - 卡片：`sheet_id`、核心事实 2 行截断、更新时间、状态点；非法卡片显示错误图标与原因。
+- **口径变更**：旧三栏宽度/列宽/横向滚动口径已废止，以本节与 `docs/adr/ADR-0006-desktop-compact-6-column.md` 为准。
 
 ### 10.3 可见状态
 
@@ -789,13 +795,15 @@ Sprint 1 必用错误码：
 | Agent 面板是否做本地回显 | 不做假回复，仅占位 | 少一个演示点，但不误导 |
 | 浅色 vs 深色 | 浅色纸感 | 深色延后 |
 
-**当前确认方向**：中文、浅色纸感、三栏工作台、中间 6 列看板 + 右侧 inspector stepper、只读、Agent 占位不造假。上述四项为推荐默认；若 Team Leader 未否决，Sprint 1 按此实现。
+**当前确认方向**：中文、浅色纸感、三栏工作台、中间 6 列看板 + 右侧 inspector stepper、只读、Agent 占位不造假；1440×900 CSS 视口下 6 列全部可见、看板无横向滚动（`ADR-0006`）。上述为已确认基线；若 Team Leader 未另行否决，Sprint 1 按此实现。
 
 ### 10.7 截图证据
 
 - 必须提交：`docs/evidence/sprint1/desktop-empty-1280x800.png`、`desktop-populated-1440x900.png`。
 - 建议附加：`desktop-error-1440x900.png`、`cli-doctor.json`、`cli-transcript.txt`。
 - 由 `pnpm e2e:desktop` 生成；截图使用夹具工作区（`sandbox/demo`），标注"验收夹具，非真实业务数据"。
+- **截图尺寸 ≠ CSS 视口**：PNG 像素 = CSS 尺寸 × `devicePixelRatio`。DPR=1 时 1440×900 PNG 对应 CSS 1440×900；DPR=2 时 PNG 为 2880×1800，但验收仍按 CSS 1440×900。证据必须同时记录 `window.innerWidth/innerHeight`、`devicePixelRatio`、6 列 computed width、看板 `scrollWidth/clientWidth`。
+- 1440×900：看板 `scrollWidth === clientWidth`（无横向滚动）；1280×800：允许 `scrollWidth > clientWidth`，并证明 6 列仍存在、无列被隐藏。
 
 ---
 
@@ -813,7 +821,7 @@ Sprint 1 必用错误码：
 8. 单测/集成测试覆盖失败路径；断言精确；未 mock core；测试离线。
 9. Windows 路径行为有测试或在 windows-latest 通过。
 10. 桌面安全开关齐全；渲染进程无 Node；IPC 白名单 + Zod。
-11. UI 中文、6 步标签、空/错/加载态、键盘可达、对比度达标。
+11. UI 中文、6 步标签、空/错/加载态、键盘可达；1440×900 CSS 视口六列全可见/无横向滚动、列宽 ≥130px、对比度达标。
 12. Sprint 1 无 LLM/网络调用（除 doctor `--online` 的可选可达性）。
 13. 证据齐全：命令输出、JSON、截图路径可复现。
 14. 契约/流程变更已同步文档与 ADR。
@@ -827,16 +835,18 @@ Sprint 1 必用错误码：
 | D2 | 构建/类型/lint/单测全绿 | `pnpm build && pnpm typecheck && pnpm lint && pnpm test` | CI 日志 |
 | D3 | 命令发现可用，`mdesk --help` 含 doctor/account/corpus/sheet | `pnpm --filter @mediadesk/cli exec mdesk --help`；新增夹具命令测试 | stdout |
 | D4 | `doctor` 离线通过；`--strict` 行为正确 | `mdesk doctor --root ./sandbox --json`；空根目录 + 合法配置夹具 | JSON/退出码 |
-| D5 | 两个 Mode 不同的账号物理隔离 | `mdesk account init --id a1 --mode 1 --root ./sandbox`；`a2 --mode 3`；重复创建退出 4 | 目录树/JSON |
+| D5 | 两个 Mode 不同的账号物理隔离 | `mdesk account init --id acc_a --mode 1 --root ./sandbox`；`acc_b --mode 3`；重复创建退出 4 | 目录树/JSON |
 | D6 | `corpus add` 支持文件/文本、原文保留、去重 | 两次同内容 → 同 ID + duplicate warning；不同内容 → 新 ID | 文件哈希/JSON |
 | D7 | `sheet new` 在指定账号生成合法 `1_brief` 制片单 | Zod 校验 + 状态机守卫测试；两账号各一张 | sheet.json |
 | D8 | 非法输入稳定失败 | 绝对路径/`..`/跨账号 corpus/非法 framework，以及 providers/handbook/sheet/edit_plan/review/corpus 全部 Schema 非法夹具 → 对应 `MD_*` + 退出码 | 测试输出 |
 | D9 | pi 会话/工具注册冒烟（无 LLM） | `pnpm --filter @mediadesk/pi-extension test`；断言工具名、无内置工具、无网络 | 测试日志（归属 I1；若拆则 I8） |
-| D10 | 桌面三栏 + 6 列看板可启动、可切换账号、可看详情 | `pnpm e2e:desktop`；断言中文标签/列数/卡片 | 截图 |
+| D10 | 桌面三栏 + 1440×900 六列全可见、无横向滚动，可切换账号、可看详情 | `pnpm e2e:desktop`；断言中文标签/列数/卡片/CSS 视口/滚动宽度 | 截图 + 尺寸 JSON |
 | D11 | 桌面空/错/加载态可用，非法数据不崩溃 | E2E 夹具含无效 sheet | 截图 |
 | D12 | 离线验收：无 API key、无网络、无剪映也能全绿 | 清空相关环境变量 + `MEDIADESK_OFFLINE=1` 重跑 D2–D10 | CI + 本地记录 |
 | D13 | 每个 PR 关联 Issue、独立审查、CI 通过后合并 | GitHub PR 记录 | PR 链接 |
 | D14 | 证据归档 | `docs/evidence/sprint1/` 含截图、JSON、命令记录 | 仓库文件 |
+
+> 注：D5 的 `acc_a`/`acc_b` 为规范示例；`account_id` 必须满足 3–32 位正则（§4.3），2 位 `a1` 不合法、应退出 1。
 
 ---
 

@@ -66,10 +66,10 @@ export async function loadCommands(options: LoadCommandsOptions = {}): Promise<C
       .map((entry) => entry.name)
       .sort((left, right) => left.localeCompare(right, 'en'));
   } catch (error) {
-    throw new MdeskError('MD_COMMAND_INVALID', `命令目录不可读: ${dir}`, {
+    throw new MdeskError('MD_COMMAND_INVALID', '命令目录不可读', {
       cause: error,
       remediation: `检查 ${COMMAND_DIR_ENV} 或重新构建（pnpm build）`,
-      details: { dir },
+      details: { env: COMMAND_DIR_ENV },
     });
   }
 
