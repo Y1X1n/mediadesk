@@ -58,11 +58,29 @@ describe('logger 脱敏与双模式', () => {
     expect(redactText('Authorization: Bearer abcdef')).toBe('Authorization: Bearer ***');
     expect(redactText('{"password":"hunter2"}')).toBe('{"password":"***"}');
     expect(redactText(HOME_PATH, HOME)).toBe(join('~', 'media', 'a.mp4'));
+    expect(
+      redactText('-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----'),
+    ).toBe('[REDACTED_PRIVATE_KEY]');
   });
 
   it('redact 深度处理数组与对象且不抛异常', () => {
-    expect(redact({ list: [{ secret: 'x' }, 'sk-1234567890abcdefXYZ'] }, HOME)).toEqual({
-      list: [{ secret: '[REDACTED]' }, 'sk-***'],
+    expect(
+      redact(
+        {
+          list: [
+            { secret: 'x' },
+            'sk-1234567890abcdefXYZ',
+            '-----BEGIN RSA PRIVATE KEY-----\nkey\n-----END RSA PRIVATE KEY-----',
+          ],
+        },
+        HOME,
+      ),
+    ).toEqual({
+      list: [
+        { secret: '[REDACTED]' },
+        'sk-***',
+        '[REDACTED_PRIVATE_KEY]',
+      ],
     });
   });
 });
