@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "auth_channels": {
+    "openai_main": {
+      "type": "oauth_local",
+      "provider": "openai"
+    }
+  },
+  "task_routing": {
+    "deconstruct_and_writer": { "primary": "missing_channel:gpt-5.2" },
+    "deai_qa_agent": { "primary": "openai_main:gpt-5.2" },
+    "image_generation": { "primary": "openai_main:gpt-image-1" },
+    "edit_director": { "primary": "openai_main:gpt-5.2" }
+  },
+  "budget_guard": { "daily_api_limit_cny": 10, "max_images_per_sheet": 2 }
+}

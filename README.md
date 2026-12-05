@@ -11,7 +11,7 @@ MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron�
 
 ```text
 packages/
-  core/          @mediadesk/core       错误/日志/Result/根解析（I1），契约与文件安全归 I2
+  core/          @mediadesk/core       错误/日志/根解析、Zod 契约、状态机、路径守卫、锁与原子写
   cli/           @mediadesk/cli        mdesk 命令、自动发现与 JSON envelope
   pi-extension/  @mediadesk/pi-extension  pi 会话工厂与扩展入口（I1 仅 mdesk_ping 冒烟）
   desktop/       @mediadesk/desktop    占位；Electron/React 归 I7
@@ -27,9 +27,11 @@ pnpm build
 pnpm typecheck
 pnpm lint
 pnpm test
+pnpm test:coverage
 ```
 
 > `typecheck` 使用 TypeScript project references；首次请先执行 `pnpm build`。
+> `test:coverage` 汇总全仓覆盖率（lines ≥80%、branches ≥75%；path-guard / state 100%）。
 
 ## CLI
 
