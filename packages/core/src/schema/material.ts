@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MdeskError } from '../errors.js';
 import {
+  accountIdSchema,
   isoUtcSchema,
   parseContract,
   relativePathSchema,
@@ -26,6 +27,7 @@ export const materialItemSchema = z
     material_id: z.string().regex(MATERIAL_ID_PATTERN, {
       message: 'material_id 必须匹配 ^m_[a-f0-9]{8}$',
     }),
+    account_id: accountIdSchema.optional(),
     source_id: z.string().regex(SOURCE_ID_PATTERN, {
       message: 'source_id 必须匹配 ^[a-z][a-z0-9_]{2,31}$',
     }),
@@ -44,6 +46,8 @@ export const materialItemSchema = z
     ]),
     authorization: authorizationSchema.optional(),
     content_hash: z.string().regex(/^[a-f0-9]{64}$/),
+    tags: z.array(z.string().min(1).max(40)).max(20).default([]),
+    pinned: z.boolean().default(false),
     local_asset_path: relativePathSchema.optional(),
     status: z.enum(['metadata_only', 'authorized_asset']),
   })

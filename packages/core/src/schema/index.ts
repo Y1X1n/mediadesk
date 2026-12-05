@@ -101,3 +101,15 @@ export {
   type MaterialLicense,
   type MaterialSourceKind,
 } from './material.js';
+export {
+  SCRIPT_ANGLES,
+  parseScriptVariant,
+  scriptAngleSchema,
+  scriptVariantIdSchema,
+  scriptVariantSchema,
+  type DedupReport,
+  type DeaiReport,
+  type ScriptAngle,
+  type ScriptVariant,
+  type ScriptVariantId,
+} from './script-variant.js';
