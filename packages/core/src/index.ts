@@ -54,3 +54,11 @@ export {
   type AccountPaths,
   type AccountSummary,
 } from './services/account.js';
+export {
+  addCorpus,
+  MAX_CORPUS_BYTES,
+  type CorpusAddHooks,
+  type CorpusAddOptions,
+  type CorpusAddResult,
+  type CorpusSource,
+} from './services/corpus.js';
