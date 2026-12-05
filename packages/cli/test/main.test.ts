@@ -45,16 +45,6 @@ describe('cli / 命令发现与退出码', () => {
     expect(envelope.error.code).toBe('MD_USAGE');
   });
 
-  it('桩命令 doctor 输出 MD_NOT_IMPLEMENTED 且退出 6', () => {
-    const result = runCli(['doctor', '--json']);
-    expect(result.status).toBe(6);
-    const lines = result.stdout.trim().split('\n');
-    expect(lines).toHaveLength(1);
-    const envelope = JSON.parse(lines[0]!) as { ok: boolean; error: { code: string } };
-    expect(envelope.ok).toBe(false);
-    expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
-  });
-
   it('嵌套桩命令保留完整命令名并退出 6', () => {
     const result = runCli(['account', 'init', '--json']);
     expect(result.status).toBe(6);

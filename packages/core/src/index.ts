@@ -7,6 +7,19 @@ export {
   type ExitCode,
   type MdeskErrorOptions,
 } from './errors.js';
+export {
+  runDoctor,
+  defaultJianyingDir,
+  httpsReachability,
+  isNodeVersionSupported,
+  type DoctorCheck,
+  type DoctorChannel,
+  type DoctorResult,
+  type DoctorStatus,
+  type DoctorSummary,
+  type ReachabilityFn,
+  type RunDoctorOptions,
+} from './services/doctor.js';
 export { createLogger, redact, redactText, type LogLevel, type Logger, type LoggerOptions } from './logger.js';
 export { err, isErr, isOk, ok, unwrap, type Result } from './result.js';
 export {
