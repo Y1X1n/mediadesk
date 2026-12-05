@@ -93,7 +93,7 @@ export function toMdeskError(
   if (error instanceof Error) {
     return new MdeskError('MD_INTERNAL', defaultMessage, {
       cause: error,
-      details: { name: error.name, message: error.message },
+      details: { name: error.name },
     });
   }
   return new MdeskError('MD_INTERNAL', defaultMessage, { details: error });

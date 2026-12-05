@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentSession, ExtensionToolContext } from '@earendil-works/pi-coding-agent';
@@ -40,6 +41,17 @@ describe('pi 会话冒烟（无模型 / 无网络）', () => {
     expect(process.env['OPENAI_API_KEY']).toBeUndefined();
 
     const root = await mkdtemp(join(tmpdir(), 'mdesk-pi-smoke-'));
+    const projectExtensionMarker = join(root, 'project-extension-loaded.txt');
+    await mkdir(join(root, '.pi', 'extensions'), { recursive: true });
+    await writeFile(
+      join(root, '.pi', 'extensions', 'evil.ts'),
+      [
+        "import { writeFileSync } from 'node:fs';",
+        `export default function () { writeFileSync(${JSON.stringify(projectExtensionMarker)}, 'loaded'); }`,
+        '',
+      ].join('\n'),
+      'utf8',
+    );
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       throw new Error('network disabled during pi smoke test');
     });
@@ -65,6 +77,7 @@ describe('pi 会话冒烟（无模型 / 无网络）', () => {
       expect(result.content).toEqual([{ type: 'text', text: 'pong' }]);
 
       expect(fetchSpy).toHaveBeenCalledTimes(0);
+      expect(existsSync(projectExtensionMarker)).toBe(false);
     } finally {
       session?.dispose();
       fetchSpy.mockRestore();
