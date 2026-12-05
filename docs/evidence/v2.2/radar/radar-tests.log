@@ -2,14 +2,15 @@
 
 - 日期：2026-12-06
 - 环境：Windows 本机，MEDIADESK_OFFLINE=1；全部源为本地 fixture/CSV，无真实网络
+- 已合并 origin/main（含 #55 render），仅解决 pnpm-lock 的 radar/render importer 合并，未回退其他 PR 修复
 - 命令：`pnpm build`（exit 0）
 - 命令：`pnpm typecheck`（exit 0）
 - 命令：`pnpm lint`（exit 0）
 - 命令：`pnpm test`（exit 0）
-  - core 244 / materials 35 / desktop 8 / radar 12 / pi-extension 6 / cli 53 passed；合计 358 passed
+  - core 247 / materials 35 / desktop 8 / render 21 / radar 12 / pi-extension 6 / cli 53 passed；合计 382 passed
 - 命令：`pnpm --filter @mediadesk/radar test`（exit 0，2 files / 12 tests passed）
-- 命令：`pnpm test:coverage`（exit 0，38 files / 358 tests passed）
-- coverage：全仓 lines 84.19%、branches 77.87%（阈值 80/75 未降）；`packages/radar/src` lines 88.83%、branches 82.70%
+- 命令：`pnpm test:coverage`（exit 0，42 files / 382 tests passed）
+- coverage：全仓 lines 84.51%、branches 77.67%（阈值 80/75 未降）；`packages/radar/src` lines 88.83%、branches 82.70%
 
 ## 本轮 PR #58 修复证据
 
