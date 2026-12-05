@@ -23,6 +23,25 @@ const AUTH = {
   confirmed_at: NOW.toISOString(),
 };
 
+function downloadConfig(allowsDownload: boolean, enabled = true): MaterialsConfig {
+  return {
+    enabled: true,
+    downloadAuthorizedOnly: true,
+    sources: [
+      {
+        id: 'user_export',
+        enabled,
+        capabilities: ['metadata'],
+        license: 'user_authorized',
+        rateLimit: { perMinute: 10, daily: 100 },
+        requiresUserKey: false,
+        requiresAuthorization: true,
+        allowsDownload,
+      },
+    ],
+  };
+}
+
 async function roots(): Promise<{ root: string; appDir: string }> {
   const root = await mkdtemp(join(tmpdir(), 'mdesk-store-root-'));
   const appDir = await mkdtemp(join(tmpdir(), 'mdesk-store-app-'));
@@ -182,6 +201,7 @@ describe('用户导入、授权下载与撤下', () => {
         root,
         materialId: authorized.item.material_id,
         authorization: AUTH,
+        config: downloadConfig(true),
         fetchImpl: async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }),
         appDir,
         now: NOW_FN,
@@ -266,6 +286,7 @@ describe('用户导入、授权下载与撤下', () => {
           root,
           materialId: authorized.item.material_id,
           authorization: undefined,
+          config: downloadConfig(true),
           fetchImpl: async () => {
             fetched += 1;
             return new Response(new Uint8Array([1]), { status: 200 });
@@ -346,6 +367,7 @@ describe('用户导入、授权下载与撤下', () => {
           root,
           materialId: authorized.item.material_id,
           authorization: AUTH,
+          config: downloadConfig(true),
           fetchImpl: async () =>
             new Response(new Uint8Array([1]), {
               status: 200,

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import {
   MdeskError,
   atomicWriteFile,
@@ -11,12 +11,15 @@ import {
   type MaterialLicense,
 } from '@mediadesk/core';
 import { appendMaterialsAudit, type MaterialsAuditOptions } from './audit.js';
+import { loadMaterialsSourcesFile } from './whitelist.js';
 import {
   MATERIAL_DOWNLOAD_DENIED,
   MATERIAL_FETCH_FAILED,
+  MATERIAL_SOURCE_DENIED,
   MATERIAL_NOT_FOUND,
   MATERIAL_STORE_INVALID,
   materialError,
+  type MaterialErrorCode,
 } from './errors.js';
 import {
   MATERIALS_ROOT,
@@ -438,17 +441,21 @@ export class MaterialsStore {
       license: licenseForAudit(item.license),
       authorization: 'required' as const,
     };
-    const denied = async (message: string, code: string, details: Record<string, unknown>) => {
+    const denied = async (
+      message: string,
+      code: MaterialErrorCode,
+      details: Record<string, unknown>,
+    ): Promise<never> => {
       await appendMaterialsAudit(
         { ...auditBase, result: 'denied', error_code: code },
         options,
       );
       throw materialError(
-        MATERIAL_DOWNLOAD_DENIED,
+        code,
         message,
         { materialId: item.material_id, license: item.license, ...details },
         1,
-        '仅 user_owned/user_authorized 素材可下载，并必须记录 authorization 证据',
+        '仅登记且 allowsDownload=true 的源允许下载，并必须记录 authorization 证据',
       );
     };
 
@@ -456,13 +463,32 @@ export class MaterialsStore {
     if (item.license !== 'user_owned' && item.license !== 'user_authorized') {
       await denied('该许可证不允许下载', MATERIAL_DOWNLOAD_DENIED, { reason: 'license' });
     }
-    if (options.config !== undefined) {
-      const source = options.config.sources.find((entry) => entry.id === item.source_id);
-      if (source === undefined || source.allowsDownload !== true) {
-        await denied('源配置不允许下载', MATERIAL_DOWNLOAD_DENIED, {
-          reason: 'source_download_not_allowed',
+    // 强制要求源配置：显式 config 优先，否则按 source_id 从工作区白名单解析。
+    let config = options.config;
+    if (config === undefined) {
+      try {
+        config = await loadMaterialsSourcesFile(
+          process.env['MEDIADESK_MATERIALS_SOURCES'] ??
+            join(this.options.root, 'config', 'materials_sources.json'),
+        );
+      } catch {
+        await denied('缺少素材源白名单配置', MATERIAL_SOURCE_DENIED, {
+          reason: 'source_config_missing',
         });
+        throw new Error('unreachable');
       }
+    }
+    const source = config.sources.find((entry) => entry.id === item.source_id);
+    if (source === undefined || !source.enabled) {
+      await denied('素材源未登记或已关闭', MATERIAL_SOURCE_DENIED, {
+        reason: 'source_unregistered',
+      });
+      throw new Error('unreachable');
+    }
+    if (source.allowsDownload !== true) {
+      await denied('源配置不允许下载', MATERIAL_DOWNLOAD_DENIED, {
+        reason: 'source_download_not_allowed',
+      });
     }
     const authorization = options.authorization;
     if (
@@ -486,7 +512,7 @@ export class MaterialsStore {
     const maxBytes = options.maxBytes ?? 50 * 1024 * 1024;
     const failed = async (
       message: string,
-      code: string,
+      code: MaterialErrorCode,
       details: Record<string, unknown>,
     ): Promise<never> => {
       await appendMaterialsAudit(
@@ -494,16 +520,13 @@ export class MaterialsStore {
         { ...options, now: () => now },
       );
       throw new MdeskError(code, message, {
-        exitCode: 6,
         details: { materialId: item.material_id, ...details },
       });
     };
 
-    const response: Response = await fetchImpl(url as string).catch(async (error: unknown) => {
-      void error;
-      await failed('素材下载失败', MATERIAL_FETCH_FAILED, { reason: 'fetch' });
-      throw new MdeskError(MATERIAL_FETCH_FAILED, '素材下载失败', { exitCode: 6 });
-    });
+    const response: Response = await fetchImpl(url as string).catch(() =>
+      failed('素材下载失败', MATERIAL_FETCH_FAILED, { reason: 'fetch' }),
+    );
     if (!response.ok) {
       await failed('素材下载响应失败', MATERIAL_FETCH_FAILED, {
         reason: 'status',
@@ -544,21 +567,25 @@ export class MaterialsStore {
         { ...auditBase, result: 'failure', error_code: MATERIAL_STORE_INVALID },
         { ...options, now: () => now },
       );
-      throw error;
+      throw new MdeskError(MATERIAL_STORE_INVALID, '素材契约校验失败', {
+        cause: error,
+        remediation: '修复 authorization/asset 契约后重试',
+        details: { materialId: item.material_id },
+      });
     }
     try {
       await mkdir(dirname(assetPath), { recursive: true });
       await atomicWriteFile(assetPath, bytes);
       await atomicWriteJson(this.itemPath(item.material_id), updated);
     } catch (error) {
-      await rm(assetPath, { force: true }).catch(() => undefined);
+      await rm(assetPath, { recursive: true, force: true }).catch(() => undefined);
       await appendMaterialsAudit(
-        { ...auditBase, result: 'failure', error_code: MATERIAL_STORE_INVALID },
+        { ...auditBase, result: 'failure', error_code: 'MD_IO_ATOMIC' },
         { ...options, now: () => now },
       );
-      throw new MdeskError(MATERIAL_STORE_INVALID, '素材写入失败', {
+      throw new MdeskError('MD_IO_ATOMIC', '素材写入失败', {
         cause: error,
-        exitCode: 6,
+        remediation: '检查素材目录权限与占用后重试',
         details: { materialId: item.material_id },
       });
     }
