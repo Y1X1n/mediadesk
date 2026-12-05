@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '../src/errors.js';
@@ -29,6 +37,12 @@ async function makeFramework(root: string, name = 'conflict.md'): Promise<string
   await mkdir(join(root, 'public_pool', 'frameworks'), { recursive: true });
   await writeFile(join(root, 'public_pool', 'frameworks', name), '# framework', 'utf8');
   return `${FRAMEWORK_PREFIX}${name}`;
+}
+
+/** Windows 用 junction（无需管理员权限），POSIX 用目录 symlink。 */
+async function createDirectoryLink(link: string, target: string): Promise<void> {
+  await rm(link, { recursive: true, force: true });
+  await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 async function writeCorpusMeta(
@@ -236,6 +250,7 @@ describe('sheet new：idea 与账号边界', () => {
         createSheet({ root, accountId: 'acc_missing', idea: 'x' }),
       );
       expect(error.code).toBe('MD_ACC_NOT_FOUND');
+      expect(error.details).toEqual({ errors: ['MD_ACC_INVALID'] });
       error = await catchMdeskAsync(
         createSheet({ root, accountId: '../acc_b', idea: 'x' }),
       );
@@ -245,6 +260,8 @@ describe('sheet new：idea 与账号边界', () => {
       await writeFile(join(root, 'workspaces', ACCOUNT, 'handbook.json'), '{bad', 'utf8');
       error = await catchMdeskAsync(createSheet({ root, accountId: ACCOUNT, idea: 'x' }));
       expect(error.code).toBe('MD_ACC_NOT_FOUND');
+      expect(error.details).toEqual({ errors: ['MD_SCHEMA_INVALID'] });
+      expect(JSON.stringify(error.details)).not.toContain(root);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -285,6 +302,7 @@ describe('sheet new：framework 与 corpus 校验', () => {
         '../escape.md',
         '/abs/framework.md',
         'public_pool/frameworks/',
+        'public_pool/frameworks/../benchmarks/x.md',
       ]) {
         const error = await catchMdeskAsync(
           createSheet({ root, accountId: ACCOUNT, idea: 'x', framework }),
@@ -297,20 +315,55 @@ describe('sheet new：framework 与 corpus 校验', () => {
     }
   });
 
-  it('framework 存在时通过；目录形式也接受', async () => {
+  it('framework 仅接受 frameworks 真实子树内的真实文件', async () => {
     const root = await tempRoot();
+    const outside = await tempRoot();
     try {
       await setupAccount(root);
-      await mkdir(join(root, 'public_pool', 'frameworks', 'skeleton_dir'), { recursive: true });
+      await setupAccount(root, 'acc_b');
+      const valid = await makeFramework(root);
       const result = await createSheet({
         root,
         accountId: ACCOUNT,
         idea: 'x',
-        framework: 'public_pool/frameworks/skeleton_dir',
+        framework: valid,
       });
       expect(result.sheetId).toMatch(/^\d{8}_\d{6}_[a-f0-9]{4}$/);
+
+      await mkdir(join(root, 'public_pool', 'frameworks', 'skeleton_dir'), {
+        recursive: true,
+      });
+      await writeFile(join(root, 'workspaces', 'acc_b', 'secret.md'), 'secret', 'utf8');
+      await createDirectoryLink(
+        join(root, 'public_pool', 'frameworks', 'leak'),
+        join(root, 'workspaces', 'acc_b'),
+      );
+      await writeFile(join(outside, 'outside.md'), 'outside', 'utf8');
+      await createDirectoryLink(
+        join(root, 'public_pool', 'frameworks', 'leak_outside'),
+        outside,
+      );
+      const sheetsBeforeRejected = await readdir(join(root, 'workspaces', ACCOUNT, 'sheets'));
+
+      for (const framework of [
+        'public_pool/frameworks/skeleton_dir',
+        'public_pool/frameworks/leak',
+        'public_pool/frameworks/leak/secret.md',
+        'public_pool/frameworks/leak_outside/outside.md',
+      ]) {
+        const error = await catchMdeskAsync(
+          createSheet({ root, accountId: ACCOUNT, idea: 'x', framework }),
+        );
+        expect(error.code).toBe('MD_SHEET_FRAMEWORK_NOT_FOUND');
+        expect(error.exitCode).toBe(1);
+      }
+
+      expect(await readdir(join(root, 'workspaces', ACCOUNT, 'sheets'))).toEqual(
+        sheetsBeforeRejected,
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
     }
   });
 

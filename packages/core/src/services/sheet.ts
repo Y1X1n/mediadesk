@@ -1,11 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rmdir, rm, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readFile, realpath, rmdir, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { MdeskError, isMdeskError } from '../errors.js';
 import { atomicWriteJson } from '../fs/atomic-write.js';
 import { acquireAccountLock, type LockHandle } from '../fs/lock.js';
-import { resolveAccountPath, resolveWorkspacePath } from '../fs/path-guard.js';
+import {
+  isPathStrictlyInside,
+  resolveAccountPath,
+  resolveWorkspacePath,
+} from '../fs/path-guard.js';
 import { CORPUS_ID_PATTERN, isSheetId } from '../ids.js';
 import { parseCorpusMeta } from '../schema/corpus.js';
 import { parseSheet, type GoalType, type Sheet } from '../schema/sheet.js';
@@ -81,6 +85,14 @@ function corpusNotFound(corpusId: string, cause?: unknown): MdeskError {
   });
 }
 
+function stableAccountErrorCodes(errors: string[]): string[] {
+  return [
+    ...new Set(
+      errors.map((entry) => /^MD_[A-Z0-9_]+/.exec(entry)?.[0] ?? 'MD_ACC_INVALID'),
+    ),
+  ];
+}
+
 function normalizeIdea(idea: string): string {
   const trimmed = idea.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_IDEA_LENGTH) {
@@ -117,9 +129,36 @@ async function validateFramework(root: string, framework: string | undefined): P
   } catch (error) {
     throw frameworkNotFound(framework, error);
   }
-  const metadata = await stat(absolute).catch(() => undefined);
-  if (metadata === undefined) {
-    throw frameworkNotFound(framework);
+
+  try {
+    const rootAbs = resolve(root);
+    const segments = framework.split('/');
+    let current = rootAbs;
+    for (let index = 0; index < segments.length; index += 1) {
+      const segment = segments[index] as string;
+      const next = join(current, segment);
+      const metadata = await lstat(next);
+      if (metadata.isSymbolicLink()) {
+        throw new Error('framework 路径包含符号链接或 junction');
+      }
+      const isLast = index === segments.length - 1;
+      if (isLast ? !metadata.isFile() : !metadata.isDirectory()) {
+        throw new Error('framework 必须是 frameworks 下的真实文件');
+      }
+      current = next;
+    }
+
+    const realRoot = await realpath(rootAbs);
+    const realFrameworkRoot = await realpath(join(rootAbs, 'public_pool', 'frameworks'));
+    if (!isPathStrictlyInside(realRoot, realFrameworkRoot)) {
+      throw new Error('frameworks 真实路径不在工作区根内');
+    }
+    const realCandidate = await realpath(absolute);
+    if (!isPathStrictlyInside(realFrameworkRoot, realCandidate)) {
+      throw new Error('framework 真实路径不在 frameworks 目录内');
+    }
+  } catch (error) {
+    throw frameworkNotFound(framework, error);
   }
   return framework;
 }
@@ -273,7 +312,7 @@ export async function createSheet(options: CreateSheetOptions): Promise<CreateSh
       `账号 ${options.accountId} 不存在或 handbook 非法`,
       {
         remediation: '先运行 mdesk account init',
-        details: { errors: account.errors },
+        details: { errors: stableAccountErrorCodes(account.errors) },
       },
     );
   }
