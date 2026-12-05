@@ -15,8 +15,9 @@ import {
 } from '../ai/budget.js';
 import { buildTaskContext } from '../ai/context.js';
 import { loadPromptTemplate } from '../ai/prompts.js';
-import { loadDeaiBlacklist, runDeaiForFields } from './deai.js';
+import { loadDeaiBlacklist, runDeaiForFields, sameNumbers } from './deai.js';
 import { evaluateDedup, findRecentMatrixGroupScripts } from './dedup.js';
+import { SCRIPT_DEAI_FAILED } from './select.js';
 import type {
   GenerateScriptVariantsOptions,
   GenerateScriptVariantsResult,
@@ -206,6 +207,12 @@ export async function generateScriptVariants(
               ...(options.signal === undefined ? {} : { signal: options.signal }),
             });
             validateGeneratedScript(generated);
+            const baseline = {
+              title: generated.title,
+              hook: generated.hook,
+              body_markdown: generated.body_markdown,
+              cta: generated.cta,
+            };
             const deai = await runDeaiForFields({
               accountId: options.accountId,
               sheetId: options.sheetId,
@@ -262,16 +269,35 @@ export async function generateScriptVariants(
             } else {
               body = dedup.text;
             }
+            const finalFields = {
+              title: deai.texts['title'] ?? generated.title,
+              hook: deai.texts['hook'] ?? generated.hook,
+              body_markdown: body,
+              cta: deai.texts['cta'] ?? generated.cta,
+            };
+            const numberMismatch = (
+              Object.keys(baseline) as Array<keyof typeof baseline>
+            ).filter((field) => !sameNumbers(baseline[field], finalFields[field]));
+            if (numberMismatch.length > 0) {
+              throw new MdeskError(
+                SCRIPT_DEAI_FAILED,
+                'dedup/去 AI 味后数字与初始基线不一致',
+                {
+                  remediation: '重新生成该变体或人工校对数字',
+                  details: { variantId, angle, fields: numberMismatch },
+                },
+              );
+            }
             const variant = parseScriptVariant({
               schema_version: 1,
               sheet_id: options.sheetId,
               account_id: options.accountId,
               variant_id: variantId,
               angle,
-              title: deai.texts['title'] ?? generated.title,
-              hook: deai.texts['hook'] ?? generated.hook,
-              body_markdown: body,
-              cta: deai.texts['cta'] ?? generated.cta,
+              title: finalFields.title,
+              hook: finalFields.hook,
+              body_markdown: finalFields.body_markdown,
+              cta: finalFields.cta,
               estimated_duration_sec: generated.estimated_duration_sec,
               deai: finalDeai,
               ...(context.handbook.mode === 3 ? { dedup: dedup.report } : {}),

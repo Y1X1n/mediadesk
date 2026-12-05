@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { tmpdir } from 'node:os';
@@ -231,8 +231,10 @@ describe('两阶段去 AI 味', () => {
             estimated_duration_sec: 30,
           };
         },
-        async deaiQa() {
-          return '这个方案能赋能门店。';
+        async deaiQa(input) {
+          return input.blacklistHits.includes('赋能')
+            ? '这个方案能赋能门店。'
+            : input.text;
         },
       });
       const result = await generateScriptVariants({
@@ -264,8 +266,8 @@ describe('两阶段去 AI 味', () => {
       catchphrases: [],
       blacklist,
       engine: makeEngine({
-        async deaiQa() {
-          return '赋能门店，3 天卖出 30 份。';
+        async deaiQa(input) {
+          return `${input.text} 赋能`;
         },
       }),
       systemPrompt: 'test',
@@ -543,6 +545,64 @@ describe('三版生成与 select 状态推进', () => {
     }
   });
 
+  it('dedupRewrite 新增/交换数字：基线守卫使变体失败且无定稿', async () => {
+    const root = await tempRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-script-dedup-num-'));
+    try {
+      const base = Array.from({ length: 100 }, (_, index) =>
+        String.fromCodePoint(0x4e00 + index),
+      ).join('');
+      const tail = Array.from({ length: 100 }, (_, index) =>
+        String.fromCodePoint(0x6000 + index),
+      ).join('');
+      const highSimilarity = Array.from(base).slice(0, 73).join('') + tail;
+      await setupAccount(root, 'acc_a', 3);
+      await setupSheet(root, 'acc_a', SHEET);
+      await setupCandidate(root, 'acc_b', CANDIDATE_SHEET, base, NOW);
+      const injected = Array.from({ length: 200 }, (_, index) =>
+        String.fromCodePoint(0x7000 + index),
+      ).join('') + ' 99 份';
+      const rewrite = vi.fn(async () => injected);
+      const error = await catchMdesk(
+        generateScriptVariants({
+          root,
+          accountId: 'acc_a',
+          sheetId: SHEET,
+          maxRetries: 0,
+          engine: makeEngine({
+            async generate(input) {
+              return {
+                title: input.angle,
+                hook: 'hook',
+                body_markdown: highSimilarity,
+                cta: 'cta',
+                estimated_duration_sec: 30,
+              };
+            },
+            dedupRewrite: rewrite,
+          }),
+          appDir,
+          now: () => NOW,
+        }),
+      );
+      expect(error.code).toBe('MD_SCRIPT_GENERATION_FAILED');
+      const failures = (error.details as { failures: Array<{ code: string }> }).failures;
+      expect(failures.map((failure) => failure.code)).toEqual([
+        'MD_SCRIPT_DEAI_FAILED',
+        'MD_SCRIPT_DEAI_FAILED',
+        'MD_SCRIPT_DEAI_FAILED',
+      ]);
+      const variantsDir = join(root, 'workspaces', 'acc_a', 'sheets', SHEET, 'variants');
+      expect(await readdir(variantsDir).catch(() => [])).toEqual([]);
+      await expect(
+        readFile(join(root, 'workspaces', 'acc_a', 'sheets', SHEET, 'script_final.md')),
+      ).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('3 版全部失败返回明确错误码且不写半成品', async () => {
     const root = await tempRoot();
     try {
@@ -713,8 +773,8 @@ describe('三版生成与 select 状态推进', () => {
             estimated_duration_sec: 30,
           };
         },
-        async deaiQa() {
-          return '赋能门店，3 天卖出 30 份。';
+        async deaiQa(input) {
+          return `${input.text} 赋能`;
         },
       });
       await generateScriptVariants({

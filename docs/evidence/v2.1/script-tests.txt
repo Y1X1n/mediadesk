@@ -1,51 +1,52 @@
 # Issue #18 三方案写稿 / 去 AI 味 / 查重测试证据（PR #35 复评修复）
 
 - 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
-  - core 238 / cli 50 / desktop 8 / pi-extension 6 passed
+  - core 239 / cli 50 / desktop 8 / pi-extension 6 passed
 - 命令：`pnpm --filter @mediadesk/core exec vitest run test/script.test.ts test/script-variant.test.ts`
 - 命令：`pnpm --filter @mediadesk/cli exec vitest run test/sheet-script.test.ts`
 - 命令：`pnpm test:coverage`（exit 0）
-- Coverage：All files lines 82.49%、branches 78.87%；path-guard/transitions 100%
+- Coverage：All files lines 82.5%、branches 78.96%；path-guard/transitions 100%
 - 环境：Windows 本机，MEDIADESK_OFFLINE=1，无真实 LLM/网络
 ## core script services
 
  RUN  v5.1.2 <repo>/packages/core
 
- ✓ test/script-variant.test.ts > script_variant（§7.1） > 合法夹具通过 6ms
- ✓ test/script-variant.test.ts > script_variant（§7.1） > 非法夹具返回 MD_SCHEMA_INVALID；未知字段 strict 拒绝 2ms
- ✓ test/script.test.ts > 两阶段去 AI 味 > 本地黑名单 + QA 通过才 deai_passed；数字不变 4ms
+ ✓ test/script-variant.test.ts > script_variant（§7.1） > 合法夹具通过 4ms
+ ✓ test/script-variant.test.ts > script_variant（§7.1） > 非法夹具返回 MD_SCHEMA_INVALID；未知字段 strict 拒绝 1ms
+ ✓ test/script.test.ts > 两阶段去 AI 味 > 本地黑名单 + QA 通过才 deai_passed；数字不变 3ms
  ✓ test/script.test.ts > 两阶段去 AI 味 > 数字保序+上下文：交换/挪位必须失败 1ms
- ✓ test/script.test.ts > 两阶段去 AI 味 > hook/cta 命中黑名单时整体 deai_passed=false 117ms
+ ✓ test/script.test.ts > 两阶段去 AI 味 > hook/cta 命中黑名单时整体 deai_passed=false 115ms
  ✓ test/script.test.ts > 两阶段去 AI 味 > QA 仍命中黑名单或改动数字时 deai_passed=false 1ms
- ✓ test/script.test.ts > Mode-3 查重 > 字符 3-gram Jaccard：34% 通过、36% 触发重写 5ms
- ✓ test/script.test.ts > Mode-3 查重 > 查重审计不含正文/家目录，记录候选与动作 4ms
- ✓ test/script.test.ts > Mode-3 查重 > 重写后仍 >35%：重试 ≤2 后返回 MD_SCRIPT_DEDUP_FAILED 3ms
- ✓ test/script.test.ts > Mode-3 查重 > matrixGroup 与当前账号不一致时拒绝扫描 22ms
- ✓ test/script.test.ts > Mode-3 查重 > 只扫描同 matrix_group_id 其他子号近 14 天 script_final 112ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > 并发生成 3 版、每版 Zod、文件落盘；未 select 仍为 1_brief 74ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > Mode-3 生成会把 >35% 变体交给查重重写并记录 dedup 107ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > 3 版全部失败返回明确错误码且不写半成品 51ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > angles 必须为 3 个不同合法值 30ms
+ ✓ test/script.test.ts > Mode-3 查重 > 字符 3-gram Jaccard：34% 通过、36% 触发重写 3ms
+ ✓ test/script.test.ts > Mode-3 查重 > 查重审计不含正文/家目录，记录候选与动作 3ms
+ ✓ test/script.test.ts > Mode-3 查重 > 重写后仍 >35%：重试 ≤2 后返回 MD_SCRIPT_DEDUP_FAILED 2ms
+ ✓ test/script.test.ts > Mode-3 查重 > matrixGroup 与当前账号不一致时拒绝扫描 19ms
+ ✓ test/script.test.ts > Mode-3 查重 > 只扫描同 matrix_group_id 其他子号近 14 天 script_final 146ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 并发生成 3 版、每版 Zod、文件落盘；未 select 仍为 1_brief 88ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > Mode-3 生成会把 >35% 变体交给查重重写并记录 dedup 86ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > dedupRewrite 新增/交换数字：基线守卫使变体失败且无定稿 79ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 3 版全部失败返回明确错误码且不写半成品 59ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > angles 必须为 3 个不同合法值 24ms
  ✓ test/script.test.ts > 三版生成与 select 状态推进 > 单版失败隔离；重试 ≤2 71ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 后写 script_final、推进 2_scripted 与 history 80ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 后写 script_final、推进 2_scripted 与 history 60ms
  ✓ test/script.test.ts > 三版生成与 select 状态推进 > deai 未通过不得 select；失败不覆盖旧 script_final 61ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 前置闸门失败时恢复旧 script_final 且不推进 74ms
- ✓ test/script.test.ts > 三版生成与 select 状态推进 > 预算超限拒绝且不生成文件 29ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > select 前置闸门失败时恢复旧 script_final 且不推进 65ms
+ ✓ test/script.test.ts > 三版生成与 select 状态推进 > 预算超限拒绝且不生成文件 26ms
 
  Test Files  2 passed (2)
-      Tests  20 passed (20)
-   Start at  00:04:11
-   Duration  1.21s (tests 73%, import 20%, transform 5%, worker 1%)
+      Tests  21 passed (21)
+   Start at  00:35:57
+   Duration  1.17s (tests 81%, import 15%, transform 4%, worker 1%)
 
 
 ## cli sheet script/select
 
  RUN  v5.1.2 <repo>/packages/cli
 
- ✓ test/sheet-script.test.ts > mdesk sheet script / select（S2-2 fixture） > 并行生成 3 版、JSON 单行、select 推进 2_scripted 2270ms
+ ✓ test/sheet-script.test.ts > mdesk sheet script / select（S2-2 fixture） > 并行生成 3 版、JSON 单行、select 推进 2_scripted 784ms
 
  Test Files  1 passed (1)
       Tests  1 passed (1)
-   Start at  00:04:13
-   Duration  2.61s (tests 98%, import 1%, worker 1%)
+   Start at  00:35:58
+   Duration  930ms (tests 97%, import 2%, worker 1%, transform 1%)
 

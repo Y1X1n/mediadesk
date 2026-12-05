@@ -153,7 +153,7 @@ export function extractNumberTokens(text: string): string[] {
  * 事实/数字守卫：数字必须按原顺序出现，且紧跟单位/上下文一致。
  * 交换、挪位或改动单位都会失败。
  */
-function sameNumbers(before: string, after: string): boolean {
+export function sameNumbers(before: string, after: string): boolean {
   const left = extractNumberOccurrences(before);
   const right = extractNumberOccurrences(after);
   return (
