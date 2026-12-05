@@ -59,6 +59,7 @@ export {
 } from './audit.js';
 export {
   MaterialsCollector,
+  type CollectAuthorization,
   type CollectOptions,
   type MaterialsCollectorOptions,
 } from './collector.js';

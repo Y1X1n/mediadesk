@@ -48,12 +48,34 @@ const querySchema = z
     message: 'keyword 或 url 至少提供一个',
   });
 
+export interface CollectAuthorization {
+  confirmed: boolean;
+}
+
 export interface CollectOptions {
   sourceId: string;
   query: MaterialQuery;
   actor: string;
   purpose: string;
+  /** 显式授权；requiresAuthorization 源必须提供。 */
+  authorization?: CollectAuthorization | string;
+  /** 用户 API key；requiresUserKey 源必须提供；不会写入审计。 */
+  apiKey?: string;
+  /** true 表示请求下载；allowsDownload=false 的源必须拒绝。 */
+  download?: boolean;
   signal?: AbortSignal;
+}
+
+function hasExplicitAuthorization(
+  authorization: CollectAuthorization | string | undefined,
+): boolean {
+  if (authorization === undefined) {
+    return false;
+  }
+  if (typeof authorization === 'string') {
+    return authorization.trim().length > 0;
+  }
+  return authorization.confirmed === true;
 }
 
 export interface MaterialsCollectorOptions extends MaterialsAuditOptions {
@@ -151,7 +173,12 @@ export class MaterialsCollector {
     const source = findSourceConfig(this.options.config, options.sourceId);
     const adapter = this.adapters.get(options.sourceId);
     const license = source?.license ?? adapter?.license ?? 'unknown';
-    const authorization = source?.requiresAuthorization === true ? 'required' : 'not_required';
+    const authorization =
+      source?.requiresAuthorization !== true
+        ? 'not_required'
+        : hasExplicitAuthorization(options.authorization)
+          ? 'required'
+          : 'denied';
     const auditBase = this.auditBase(
       options.sourceId,
       options.query,
@@ -185,6 +212,48 @@ export class MaterialsCollector {
         { sourceId: options.sourceId },
         1,
         '仅在 config/materials_sources.json 登记已评审源',
+      );
+    }
+    if (source.requiresAuthorization && !hasExplicitAuthorization(options.authorization)) {
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'denied', error_code: MATERIAL_SOURCE_DENIED },
+        this.options,
+      );
+      throw materialError(
+        MATERIAL_SOURCE_DENIED,
+        '数据源需要显式授权',
+        { sourceId: source.id, reason: 'authorization_required' },
+        1,
+        '在调用前提供显式 authorization 确认',
+      );
+    }
+    if (
+      source.requiresUserKey &&
+      (options.apiKey === undefined || options.apiKey.trim().length === 0)
+    ) {
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'denied', error_code: MATERIAL_SOURCE_DENIED },
+        this.options,
+      );
+      throw materialError(
+        MATERIAL_SOURCE_DENIED,
+        '数据源需要用户 API key',
+        { sourceId: source.id, reason: 'api_key_required' },
+        1,
+        '通过安全的密钥配置或环境变量提供用户 key',
+      );
+    }
+    if (options.download === true && source.allowsDownload !== true) {
+      await appendMaterialsAudit(
+        { ...auditBase, result: 'denied', error_code: MATERIAL_SOURCE_DENIED },
+        this.options,
+      );
+      throw materialError(
+        MATERIAL_SOURCE_DENIED,
+        '该数据源不允许下载，仅可采集元数据',
+        { sourceId: source.id, reason: 'download_not_allowed' },
+        1,
+        '仅保存 canonical URL 与元数据，不下载素材文件',
       );
     }
     if (adapter === undefined || adapter.id !== source.id) {
