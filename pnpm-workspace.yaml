@@ -6,3 +6,4 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   protobufjs: true
+  ffmpeg-static: true

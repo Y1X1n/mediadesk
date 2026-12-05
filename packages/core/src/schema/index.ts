@@ -68,6 +68,20 @@ export {
   type TimelineItem,
 } from './edit-plan.js';
 export {
+  parseRenderManifest,
+  renderAudioSchema,
+  renderManifestSchema,
+  renderOutputSchema,
+  renderTimelineItemSchema,
+  renderTransitionSchema,
+  renderValidationSchema,
+  type RenderAudio,
+  type RenderManifest,
+  type RenderOutput,
+  type RenderTimelineItem,
+  type RenderTransition,
+} from './render.js';
+export {
   metricsSchema,
   parseReview,
   reviewSchema,
