@@ -39,6 +39,19 @@ async function renameWithRetry(source: string, target: string, options: AtomicWr
   }
 }
 
+async function fsyncDirectory(directory: string): Promise<void> {
+  try {
+    const handle = await open(directory, 'r');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    // Windows 等平台可能不支持目录 fsync；尽力而为。
+  }
+}
+
 /**
  * 同目录临时文件 → fsync → rename；失败清理临时文件并抛 MD_IO_ATOMIC。
  * 目标父目录必须已存在（账号/制片单目录由命令层创建）。
@@ -64,6 +77,7 @@ export async function atomicWriteFile(
       await handle.close();
     }
     await renameWithRetry(tempPath, targetPath, options);
+    await fsyncDirectory(directory);
   } catch (error) {
     if (created) {
       try {
