@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { redactText, resolveAppStateDir } from '@mediadesk/core';
 import type { MaterialsAuditRecord } from './types.js';
 
-const SENSITIVE_QUERY_KEY = /^(?:api_?key|token|secret|password|authorization)$/i;
+const SENSITIVE_QUERY_KEY = /(?:token|key|secret|password|auth)/i;
 
 export interface MaterialsAuditOptions {
   appDir?: string;
@@ -23,7 +23,10 @@ function sanitizeUrl(value: string): string {
   const redacted = redactText(value);
   try {
     const parsed = new URL(redacted);
-    for (const key of parsed.searchParams.keys()) {
+    parsed.username = '';
+    parsed.password = '';
+    parsed.hash = '';
+    for (const key of [...parsed.searchParams.keys()]) {
       if (SENSITIVE_QUERY_KEY.test(key)) {
         parsed.searchParams.set(key, '***');
       }

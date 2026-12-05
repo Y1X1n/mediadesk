@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
@@ -97,6 +97,9 @@ describe('白名单与关闭开关', () => {
       'public_meta_fixture',
       'licensed_api_example',
     ]);
+    expect(config.sources.find((source) => source.id === 'licensed_api_example')?.enabled).toBe(
+      false,
+    );
 
     const invalid = structuredClone(example) as {
       materials: { sources: { id: string }[] };
@@ -190,6 +193,91 @@ describe('白名单与关闭开关', () => {
       );
       expect(error.code).toBe(MATERIAL_SOURCE_DENIED);
       expect(adapterFetch).toHaveBeenCalledTimes(0);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('授权 / 用户 key / 下载 gating', () => {
+  it('requiresAuthorization / requiresUserKey 缺失时拒绝且不 fetch；具备后放行', async () => {
+    const appDir = await tempAppDir();
+    const adapterFetch = vi.fn(async () => RAW);
+    try {
+      const base = makeConfig().sources[0]!;
+      const config = makeConfig({
+        sources: [
+          {
+            ...base,
+            license: 'commercial_api',
+            requiresAuthorization: true,
+            requiresUserKey: true,
+            allowsDownload: false,
+          },
+        ],
+      });
+      const collector = new MaterialsCollector({
+        config,
+        adapters: [
+          makeAdapter(
+            {
+              license: 'commercial_api',
+              requiresAuthorization: true,
+              requiresUserKey: true,
+              allowsDownload: false,
+            },
+            adapterFetch,
+          ),
+        ],
+        appDir,
+        now: () => NOW,
+      });
+      let error = await catchMdesk(
+        collector.collect({
+          sourceId: SOURCE,
+          query: { keyword: 'x', limit: 1 },
+          actor: 'tester',
+          purpose: 'test',
+        }),
+      );
+      expect(error.code).toBe(MATERIAL_SOURCE_DENIED);
+      error = await catchMdesk(
+        collector.collect({
+          sourceId: SOURCE,
+          query: { keyword: 'x', limit: 1 },
+          actor: 'tester',
+          purpose: 'test',
+          authorization: { confirmed: true },
+        }),
+      );
+      expect(error.code).toBe(MATERIAL_SOURCE_DENIED);
+      expect(adapterFetch).toHaveBeenCalledTimes(0);
+
+      await collector.collect({
+        sourceId: SOURCE,
+        query: { keyword: 'x', limit: 1 },
+        actor: 'tester',
+        purpose: 'test',
+        authorization: { confirmed: true },
+        apiKey: 'sk-supersecretvalue1234567890',
+      });
+      expect(adapterFetch).toHaveBeenCalledTimes(1);
+
+      error = await catchMdesk(
+        collector.collect({
+          sourceId: SOURCE,
+          query: { keyword: 'x', limit: 1 },
+          actor: 'tester',
+          purpose: 'test',
+          authorization: { confirmed: true },
+          apiKey: 'sk-supersecretvalue1234567890',
+          download: true,
+        }),
+      );
+      expect(error.code).toBe(MATERIAL_SOURCE_DENIED);
+      expect(adapterFetch).toHaveBeenCalledTimes(1);
+      const audit = await readFile(join(appDir, 'logs', 'materials-audit.jsonl'), 'utf8');
+      expect(audit).not.toContain('sk-supersecretvalue1234567890');
     } finally {
       await rm(appDir, { recursive: true, force: true });
     }
@@ -315,6 +403,41 @@ describe('审计与合规拒绝', () => {
     }
   });
 
+  it('审计 URL 去除 userinfo/fragment，token/key 查询变体全脱敏', async () => {
+    const appDir = await tempAppDir();
+    try {
+      const collector = new MaterialsCollector({
+        config: makeConfig(),
+        adapters: [makeAdapter()],
+        appDir,
+        now: () => NOW,
+      });
+      const secretUrl =
+        'https://user:pass@example.com/a?access_token=AAA111&api-key=BBB222&token=CCC333&safe=ok#frag-secret';
+      await collector.collect({
+        sourceId: SOURCE,
+        query: { url: secretUrl, limit: 1 },
+        actor: 'tester',
+        purpose: 'test',
+      });
+      const line = (
+        await readFile(join(appDir, 'logs', 'materials-audit.jsonl'), 'utf8')
+      ).trim();
+      const record = JSON.parse(line) as { url: string };
+      expect(record.url).not.toContain('user');
+      expect(record.url).not.toContain('pass');
+      expect(record.url).not.toContain('AAA111');
+      expect(record.url).not.toContain('BBB222');
+      expect(record.url).not.toContain('CCC333');
+      expect(record.url).not.toContain('frag-secret');
+      expect(record.url).toContain('safe=ok');
+      expect(record.url).toContain('access_token=***');
+      expect(record.url).toContain('api-key=***');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('适配器失败也记录审计', async () => {
     const appDir = await tempAppDir();
     try {
@@ -397,6 +520,46 @@ describe('素材库骨架与 ID', () => {
         join(root, 'public_pool', 'materials', 'items', `${id}.json`),
       );
       expect(() => materialItemPath(root, '../escape')).toThrow(MdeskError);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('public_pool/materials 根或 items 为 junction 时拒绝', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-materials-link-'));
+    try {
+      await mkdir(join(root, 'public_pool'), { recursive: true });
+      await mkdir(join(root, 'workspaces', 'acc_b'), { recursive: true });
+      await symlink(
+        join(root, 'workspaces', 'acc_b'),
+        join(root, 'public_pool', 'materials'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+      let linkError: unknown;
+      try {
+        materialItemPath(root, 'm_12345678');
+      } catch (error) {
+        linkError = error;
+      }
+      expect(linkError).toMatchObject({ code: 'MD_PATH_ESCAPE' });
+      await expect(ensureMaterialsSkeleton(root)).rejects.toMatchObject({
+        code: 'MD_PATH_ESCAPE',
+      });
+      expect(existsSync(join(root, 'workspaces', 'acc_b', 'items'))).toBe(false);
+      await rm(join(root, 'public_pool', 'materials'), { recursive: true, force: true });
+      await mkdir(join(root, 'public_pool', 'materials'), { recursive: true });
+      await symlink(
+        join(root, 'workspaces', 'acc_b'),
+        join(root, 'public_pool', 'materials', 'items'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+      let itemsLinkError: unknown;
+      try {
+        materialItemPath(root, 'm_12345678');
+      } catch (error) {
+        itemsLinkError = error;
+      }
+      expect(itemsLinkError).toMatchObject({ code: 'MD_PATH_ESCAPE' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

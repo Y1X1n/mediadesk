@@ -10,6 +10,11 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_PATH_ESCAPE', '路径逃逸').exitCode).toBe(1);
     expect(new MdeskError('MD_INTERNAL', '内部错误').exitCode).toBe(6);
     expect(new MdeskError('MD_NOT_IMPLEMENTED', '未实现').exitCode).toBe(6);
+    expect(new MdeskError('MD_MATERIAL_SOURCE_DENIED', '源拒绝').exitCode).toBe(1);
+    expect(new MdeskError('MD_MATERIALS_DISABLED', '已关闭').exitCode).toBe(1);
+    expect(new MdeskError('MD_MATERIAL_RATE_LIMITED', '限速').exitCode).toBe(4);
+    expect(new MdeskError('MD_MATERIAL_FETCH_FAILED', '失败').exitCode).toBe(6);
+    expect(new MdeskError('MD_MATERIAL_LICENSE_UNKNOWN', '许可证').exitCode).toBe(1);
   });
 
   it('保留结构化 details 与 remediation', () => {
