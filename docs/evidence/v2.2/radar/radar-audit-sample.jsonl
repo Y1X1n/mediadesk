@@ -1,0 +1,5 @@
+{"ts":"2026-01-02T03:04:05.000Z","actor":"evidence","source_id":"youtube_search","url":null,"purpose":"选题雷达证据","license":"licensed_api","result":"success","error_code":null}
+{"ts":"2026-01-02T03:04:05.000Z","actor":"evidence","source_id":"github_search","url":null,"purpose":"选题雷达证据","license":"licensed_api","result":"success","error_code":null}
+{"ts":"2026-01-02T03:04:05.000Z","actor":"evidence","source_id":"ai_rss","url":null,"purpose":"选题雷达证据","license":"unknown","result":"success","error_code":null}
+{"ts":"2026-01-02T03:04:05.000Z","actor":"evidence","source_id":"user_import","url":null,"purpose":"选题雷达证据","license":"user_authorized","result":"success","error_code":null}
+{"ts":"2026-01-02T03:04:05.000Z","actor":"evidence","source_id":"user_import","url":"not-a-url","purpose":"非法 URL 审计","license":"user_authorized","result":"failure","error_code":"MD_RADAR_STORE_INVALID"}
