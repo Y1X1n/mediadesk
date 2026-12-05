@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '../src/errors.js';
 import { resolveAccountPath } from '../src/fs/path-guard.js';
@@ -42,6 +50,12 @@ async function readHandbook(root: string, id: string): Promise<Record<string, un
   return JSON.parse(
     await readFile(join(root, 'workspaces', id, 'handbook.json'), 'utf8'),
   ) as Record<string, unknown>;
+}
+
+/** Windows 用 junction（无需管理员权限），POSIX 用目录 symlink。 */
+async function createDirectoryLink(link: string, target: string): Promise<void> {
+  await rm(link, { recursive: true, force: true });
+  await symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
 describe('account init', () => {
@@ -329,8 +343,76 @@ describe('listAccounts / getAccount', () => {
       const got = await getAccount(root, 'acc_b');
       expect(got.mode).toBe(3);
       expect(got.valid).toBe(true);
+
+      await rm(join(root, 'workspaces', 'acc_b', 'sheets'), { recursive: true, force: true });
+      const gotWithoutSheets = await getAccount(root, 'acc_b');
+      expect(gotWithoutSheets).toMatchObject({ valid: true, sheetCount: 0 });
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('sheets 为跨账号 junction 时拒绝计数并标记 MD_PATH_ESCAPE', async () => {
+    const root = await tempRoot();
+    try {
+      await initAccount({ root, id: 'acc_a', mode: 1 });
+      await initAccount({ root, id: 'acc_b', mode: 1 });
+      await mkdir(join(root, 'workspaces', 'acc_b', 'sheets', '20260101_120000_abcd'), {
+        recursive: true,
+      });
+      await createDirectoryLink(
+        join(root, 'workspaces', 'acc_a', 'sheets'),
+        join(root, 'workspaces', 'acc_b', 'sheets'),
+      );
+
+      const got = await getAccount(root, 'acc_a');
+      expect(got).toMatchObject({ valid: false, sheetCount: 0 });
+      expect(got.errors.join(' ')).toContain('MD_PATH_ESCAPE');
+
+      const listed = await listAccounts(root);
+      const alpha = listed.accounts.find((account) => account.id === 'acc_a');
+      const beta = listed.accounts.find((account) => account.id === 'acc_b');
+      expect(alpha).toMatchObject({ valid: false, sheetCount: 0 });
+      expect(alpha?.errors.join(' ')).toContain('MD_PATH_ESCAPE');
+      expect(beta).toMatchObject({ valid: true, sheetCount: 1 });
+      expect(listed.invalid).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('workspaces 为根外 junction 时 listAccounts 拒绝读取', async () => {
+    const root = await tempRoot();
+    const outside = await tempRoot();
+    try {
+      await initAccount({ root: outside, id: 'acc_out', mode: 1 });
+      await createDirectoryLink(join(root, 'workspaces'), join(outside, 'workspaces'));
+
+      const listed = await listAccounts(root);
+      expect(listed).toMatchObject({ accounts: [], invalid: 0 });
+      expect(listed.errors.join(' ')).toContain('MD_PATH_ESCAPE');
+      expect(listed.errors.join(' ')).not.toContain(outside);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('错误信息不泄露绝对家目录', async () => {
+    const homeRoot = await mkdtemp(join(homedir(), 'mdesk-account-redact-'));
+    try {
+      await mkdir(join(homeRoot, 'workspaces', 'acc_a'), { recursive: true });
+      const got = await getAccount(homeRoot, 'acc_a');
+      expect(got.valid).toBe(false);
+      expect(got.errors.join(' ')).not.toContain(homedir());
+      expect(got.errors.join(' ')).toContain('~');
+
+      const listed = await listAccounts(homeRoot);
+      const summary = listed.accounts.find((account) => account.id === 'acc_a');
+      expect(summary?.errors.join(' ')).not.toContain(homedir());
+      expect(summary?.errors.join(' ')).toContain('~');
+    } finally {
+      await rm(homeRoot, { recursive: true, force: true });
     }
   });
 
