@@ -1,0 +1,25 @@
+export {
+  ERROR_CODES,
+  MdeskError,
+  isMdeskError,
+  toMdeskError,
+  type ErrorCode,
+  type ExitCode,
+  type MdeskErrorOptions,
+} from './errors.js';
+export { createLogger, redact, redactText, type LogLevel, type Logger, type LoggerOptions } from './logger.js';
+export { err, isErr, isOk, ok, unwrap, type Result } from './result.js';
+export {
+  APP_DIR_NAME,
+  ROOT_ENV,
+  WORKSPACE_DIR_NAME,
+  defaultWorkspaceRoot,
+  expandHomePath,
+  resolveAppStateDir,
+  resolvePiAgentDir,
+  resolveWorkspaceRoot,
+  type ResolveAppStateOptions,
+  type ResolveRootOptions,
+  type ResolvedRoot,
+  type RootSource,
+} from './paths.js';

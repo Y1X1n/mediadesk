@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+
+# pnpm 12 生命周期脚本审批：pi 依赖 protobufjs 需要构建脚本
+allowBuilds:
+  protobufjs: true

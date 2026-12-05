@@ -1,0 +1,100 @@
+/**
+ * 稳定错误码与退出码映射。
+ * 错误码一经发布不得静默改名；新增码必须在此登记。
+ */
+
+export type ExitCode = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type ErrorCode = keyof typeof ERROR_CODES;
+
+export const ERROR_CODES = {
+  // 环境 / 配置
+  MD_ENV_NODE: 3,
+  MD_ROOT_MISSING: 3,
+  MD_ROOT_NOT_WRITABLE: 3,
+  MD_CFG_MISSING: 3,
+  MD_CFG_INVALID: 3,
+  MD_CFG_SECRET_LITERAL: 3,
+  // 账号
+  MD_ACC_INVALID_ID: 1,
+  MD_ACC_NOT_FOUND: 1,
+  MD_ACC_EXISTS: 4,
+  // 语料
+  MD_CORPUS_INPUT: 1,
+  MD_CORPUS_ENCODING: 1,
+  MD_CORPUS_TOO_LARGE: 1,
+  // 制片单
+  MD_SHEET_INVALID_IDEA: 1,
+  MD_SHEET_FRAMEWORK_NOT_FOUND: 1,
+  MD_SHEET_CORPUS_NOT_FOUND: 1,
+  // 契约 / 路径 / 锁 / IO
+  MD_SCHEMA_INVALID: 1,
+  MD_PATH_ABSOLUTE: 1,
+  MD_PATH_ESCAPE: 1,
+  MD_PATH_INVALID: 1,
+  MD_LOCK_BUSY: 4,
+  MD_IO_ATOMIC: 6,
+  MD_INTERNAL: 6,
+  // 模型（S2）
+  MD_MODEL_NOT_FOUND: 5,
+  // 命令装载（I1）
+  MD_COMMAND_DUPLICATE: 6,
+  MD_COMMAND_INVALID: 6,
+  MD_NOT_IMPLEMENTED: 6,
+  // 用法（I1）
+  MD_USAGE: 2,
+} as const;
+
+export interface MdeskErrorOptions {
+  remediation?: string;
+  details?: unknown;
+  cause?: unknown;
+  exitCode?: ExitCode;
+}
+
+export class MdeskError extends Error {
+  readonly code: string;
+  readonly remediation: string | undefined;
+  readonly details: unknown;
+  readonly exitCode: ExitCode;
+
+  constructor(code: string, message: string, options: MdeskErrorOptions = {}) {
+    super(message);
+    this.name = 'MdeskError';
+    this.code = code;
+    this.remediation = options.remediation;
+    this.details = options.details;
+    this.exitCode = options.exitCode ?? resolveExitCode(code);
+    if (options.cause !== undefined) {
+      this.cause = options.cause;
+    }
+  }
+}
+
+function resolveExitCode(code: string): ExitCode {
+  const mapped = (ERROR_CODES as Record<string, number | undefined>)[code];
+  return (mapped === undefined ? 6 : mapped) as ExitCode;
+}
+
+export function isMdeskError(error: unknown): error is MdeskError {
+  return error instanceof MdeskError;
+}
+
+/**
+ * 将任意异常收敛为 MdeskError，避免把堆栈直接暴露给用户。
+ */
+export function toMdeskError(
+  error: unknown,
+  defaultMessage = '未预期的内部错误',
+): MdeskError {
+  if (isMdeskError(error)) {
+    return error;
+  }
+  if (error instanceof Error) {
+    return new MdeskError('MD_INTERNAL', defaultMessage, {
+      cause: error,
+      details: { name: error.name, message: error.message },
+    });
+  }
+  return new MdeskError('MD_INTERNAL', defaultMessage, { details: error });
+}
