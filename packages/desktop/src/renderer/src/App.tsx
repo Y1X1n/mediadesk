@@ -23,6 +23,7 @@ import { NewSheetModal } from './components/NewSheetModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
+import { RadarPanel } from './components/RadarPanel';
 
 const COLUMNS = [
   { status: '1_brief', number: 1, label: '立项', tone: 'grey' },
@@ -170,6 +171,7 @@ export default function App() {
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
+  const [view, setView] = useState<'board' | 'radar'>('board');
 
   const sheetRequest = useRef(0);
   const selectedAccountRef = useRef<string | null>(null);
@@ -479,6 +481,26 @@ export default function App() {
         <span className="offline-badge" data-testid="offline-badge">
           离线
         </span>
+        <nav className="topbar-nav" aria-label="工作台视图">
+          <button
+            type="button"
+            className={`nav-tab${view === 'board' ? ' active' : ''}`}
+            data-testid="nav-board"
+            aria-pressed={view === 'board'}
+            onClick={() => setView('board')}
+          >
+            制片看板
+          </button>
+          <button
+            type="button"
+            className={`nav-tab${view === 'radar' ? ' active' : ''}`}
+            data-testid="nav-radar"
+            aria-pressed={view === 'radar'}
+            onClick={() => setView('radar')}
+          >
+            选题雷达
+          </button>
+        </nav>
         <div className="topbar-actions">
           <button
             type="button"
@@ -506,6 +528,10 @@ export default function App() {
         <div className="fatal-area">
           <ErrorPanel error={fatalError} onRetry={() => void loadAll()} testId="error-panel" />
         </div>
+      ) : view === 'radar' ? (
+        <main className="radar-area">
+          <RadarPanel accountId={selectedAccountId} accounts={accounts} />
+        </main>
       ) : (
         <main className="three-columns">
           <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">

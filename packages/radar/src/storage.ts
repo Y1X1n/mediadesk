@@ -1,4 +1,3 @@
-import { mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import {
   MdeskError,
@@ -6,6 +5,7 @@ import {
   isAccountId,
   resolveWorkspacePath,
 } from '@mediadesk/core';
+import { ensureRadarDir } from './guard.js';
 
 export const RADAR_ROOT = 'public_pool/radar/';
 
@@ -60,8 +60,6 @@ export function radarTopicPath(root: string, accountId: string, topicId?: string
 }
 
 export async function ensureRadarSkeleton(root: string): Promise<void> {
-  for (const child of ['items', 'topics']) {
-    const absolute = resolveWorkspacePath(root, `${RADAR_ROOT}${child}`, 'radar_root');
-    await mkdir(absolute, { recursive: true });
-  }
+  await ensureRadarDir(root, `${RADAR_ROOT}items`, 'radar_items');
+  await ensureRadarDir(root, `${RADAR_ROOT}topics`, 'radar_topics');
 }

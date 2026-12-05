@@ -5,6 +5,10 @@ import type {
   AppInfoDto,
   ArtifactPreviewDto,
   MediaDeskApi,
+  RadarConfigDto,
+  RadarCsvDto,
+  RadarSearchDto,
+  RadarTopicDto,
   SheetReadDto,
   SheetsDto,
   TaskDto,
@@ -63,6 +67,17 @@ const api: MediaDeskApi = {
   },
   agent: {
     info: () => ipcRenderer.invoke('mdesk:agent:info', {}) as Promise<UiResult<AgentInfoDto>>,
+  },
+  radar: {
+    config: () => ipcRenderer.invoke('mdesk:radar:config', {}) as Promise<UiResult<RadarConfigDto>>,
+    search: (input) => ipcRenderer.invoke('mdesk:radar:search', input) as Promise<UiResult<RadarSearchDto>>,
+    listTopics: (input) =>
+      ipcRenderer.invoke('mdesk:radar:topics:list', input) as Promise<UiResult<{ topics: RadarTopicDto[] }>>,
+    addTopic: (input) =>
+      ipcRenderer.invoke('mdesk:radar:topics:add', input) as Promise<UiResult<RadarTopicDto>>,
+    removeTopic: (input) =>
+      ipcRenderer.invoke('mdesk:radar:topics:remove', input) as Promise<UiResult<{ topicId: string }>>,
+    exportCsv: (input) => ipcRenderer.invoke('mdesk:radar:export-csv', input) as Promise<UiResult<RadarCsvDto>>,
   },
 };
 
