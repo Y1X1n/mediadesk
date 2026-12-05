@@ -17,7 +17,7 @@ import {
   type RewriteVariant,
 } from '../../schema/rewrite.js';
 import { parseSheet } from '../../schema/sheet.js';
-import { extractNumberOccurrences, loadDeaiBlacklist, runDeaiStages, type DeaiBlacklist } from '../script/deai.js';
+import { loadDeaiBlacklist, runDeaiStages, type DeaiBlacklist } from '../script/deai.js';
 import {
   DEDUP_THRESHOLD,
   evaluateDedup,
