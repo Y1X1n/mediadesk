@@ -183,11 +183,38 @@ describe('ffprobe 参数、解析与规格阈值', () => {
     120_000,
   );
 
-  it('ffprobe 路径不存在 → MD_RENDER_FFPROBE_MISSING', async () => {
+  it('ffprobe 路径不存在/不可启动 → MD_RENDER_FFPROBE_MISSING', async () => {
     const error = await catchMdesk(
       runFfprobe('missing-input', { ffprobePath: join(tmpdir(), 'mdesk-no-ffprobe-xyz') }),
     );
     expect(error.code).toBe('MD_RENDER_FFPROBE_MISSING');
     expect(error.exitCode).toBe(3);
+
+    const dir = await mkdtemp(join(tmpdir(), 'mdesk-render-not-ffprobe-'));
+    try {
+      const notExecutable = await catchMdesk(
+        runFfprobe('missing-input', { ffprobePath: dir }),
+      );
+      expect(notExecutable.code).toBe('MD_RENDER_FFPROBE_MISSING');
+      expect(notExecutable.details).toMatchObject({ binary: 'ffprobe' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Node 冒充 ffprobe / 非 JSON 输出 → MD_RENDER_VALIDATION 且详情脱敏', async () => {
+    const error = await catchMdesk(
+      runFfprobe('missing-input', { ffprobePath: process.execPath }),
+    );
+    expect(error.code).toBe('MD_RENDER_VALIDATION');
+    expect(error.exitCode).toBe(1);
+    expect(error.details).toMatchObject({
+      binary: 'ffprobe',
+      exit_code: 0,
+      stderr_present: false,
+    });
+    expect(error.details).not.toHaveProperty('stdout');
+    expect(error.details).not.toHaveProperty('stderr');
+    expect(error.message).toBe('ffprobe 输出不是合法 JSON');
   });
 });

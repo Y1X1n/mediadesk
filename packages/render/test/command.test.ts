@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
-import { buildRenderCommand, parseRenderManifest, runRenderCommand, RENDER_TIMEOUT_MS, type RenderCommand } from '../src/index.js';
+import { buildRenderCommand, parseRenderManifest, resolveFfmpegPath, runRenderCommand, RENDER_TIMEOUT_MS, type RenderCommand } from '../src/index.js';
 
 const ACCOUNT = 'acc_main';
 const SHEET = '20260101_120000_abcd';
@@ -89,7 +89,11 @@ describe('render 命令构建：参数数组、路径与校验', () => {
         runId: 'run-2',
       });
       expect(command.filterComplex).toContain('concat=n=2:v=1:a=1');
-      expect(command.args).toContain(join(workspace.sheetDir, 'render', 'run-2', 'final.mp4'));
+      const outputPath = join(workspace.sheetDir, 'render', 'run-2', 'final.mp4');
+      expect(command.args).toContain(outputPath);
+      expect(await resolveFfmpegPath({ allowPathFallback: false })).toBe(command.command);
+      expect(command.command).not.toBe('ffmpeg');
+      expect((await stat(dirname(outputPath))).isDirectory()).toBe(true);
     } finally {
       await rm(workspace.root, { recursive: true, force: true });
     }

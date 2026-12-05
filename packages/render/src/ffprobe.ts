@@ -182,6 +182,7 @@ export async function runFfprobe(
         renderError(RENDER_FFPROBE_MISSING, '无法启动 ffprobe', {
           cause: error,
           remediation: '安装 ffprobe-static 或配置 MEDIADESK_FFPROBE_PATH',
+          details: { binary: 'ffprobe', stderr_present: false },
         }),
       );
       return;
@@ -197,8 +198,26 @@ export async function runFfprobe(
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', abortHandler);
       if (error === undefined) {
+        let raw: unknown;
         try {
-          resolve(parseFfprobeJson(JSON.parse(stdout) as unknown));
+          raw = JSON.parse(stdout) as unknown;
+        } catch (parseError) {
+          reject(
+            renderError(RENDER_VALIDATION, 'ffprobe 输出不是合法 JSON', {
+              cause: parseError,
+              remediation: '检查 ffprobe 路径是否指向真正的 ffprobe，并确认输入文件有效',
+              details: {
+                binary: 'ffprobe',
+                exit_code: 0,
+                stdout_bytes: Buffer.byteLength(stdout, 'utf8'),
+                stderr_present: stderr.length > 0,
+              },
+            }),
+          );
+          return;
+        }
+        try {
+          resolve(parseFfprobeJson(raw));
         } catch (parseError) {
           reject(parseError);
         }
@@ -235,18 +254,15 @@ export async function runFfprobe(
     child.on('error', (error) => {
       const code = (error as NodeJS.ErrnoException).code;
       finish(
-        renderError(
-          code === 'ENOENT' ? RENDER_FFPROBE_MISSING : RENDER_FAILED,
-          'ffprobe 进程启动失败',
-          {
-            cause: error,
-            remediation:
-              code === 'ENOENT'
-                ? '安装 ffprobe-static 或配置 MEDIADESK_FFPROBE_PATH'
-                : '检查 ffprobe 权限与文件类型',
-            details: { stderr_present: stderr.length > 0 },
+        renderError(RENDER_FFPROBE_MISSING, 'ffprobe 进程启动失败', {
+          cause: error,
+          remediation: '安装 ffprobe-static 或配置 MEDIADESK_FFPROBE_PATH',
+          details: {
+            binary: 'ffprobe',
+            ...(code === undefined ? {} : { error_code: code }),
+            stderr_present: stderr.length > 0,
           },
-        ),
+        }),
       );
     });
     child.on('close', (code) => {

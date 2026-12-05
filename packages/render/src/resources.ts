@@ -125,9 +125,11 @@ export async function resolveRenderBinary(
   if (fallback !== null && (await exists(fallback))) {
     return { path: fallback, source: kind === 'ffmpeg' ? 'ffmpeg-static' : 'ffprobe-static' };
   }
-  const fromPath = await findOnPath(kind, env);
-  if (fromPath !== null) {
-    return { path: fromPath, source: 'path' };
+  if (options.allowPathFallback !== false) {
+    const fromPath = await findOnPath(kind, env);
+    if (fromPath !== null) {
+      return { path: fromPath, source: 'path' };
+    }
   }
   throw renderError(
     kind === 'ffmpeg' ? RENDER_FFMPEG_MISSING : RENDER_FFPROBE_MISSING,
@@ -245,6 +247,12 @@ async function inspectBinary(
 ): Promise<RenderBinaryInfo> {
   const metadata = await stat(resolved.path);
   const version = await runVersion(resolved.path, kind);
+  const packageName =
+    resolved.source === 'resources' || resolved.source === 'ffmpeg-static' || resolved.source === 'ffprobe-static'
+      ? kind === 'ffmpeg'
+        ? 'ffmpeg-static@5.3.0'
+        : 'ffprobe-static@3.1.0'
+      : undefined;
   return {
     kind,
     path: resolved.path,
@@ -254,6 +262,7 @@ async function inspectBinary(
     bytes: metadata.size,
     source: resolved.source,
     license: kind === 'ffmpeg' ? 'GPL-3.0-or-later' : 'MIT (ffprobe-static metadata; embedded FFmpeg build review required)',
+    ...(packageName === undefined ? {} : { package: packageName }),
   };
 }
 
@@ -299,6 +308,7 @@ export async function writeRenderDiagnostics(
       sha256: resources.ffmpeg.sha256,
       bytes: resources.ffmpeg.bytes,
       source: resources.ffmpeg.source,
+      package: resources.ffmpeg.package ?? null,
       license: resources.ffmpeg.license,
     },
     ffprobe: {
@@ -307,6 +317,7 @@ export async function writeRenderDiagnostics(
       sha256: resources.ffprobe.sha256,
       bytes: resources.ffprobe.bytes,
       source: resources.ffprobe.source,
+      package: resources.ffprobe.package ?? null,
       license: resources.ffprobe.license,
     },
   });

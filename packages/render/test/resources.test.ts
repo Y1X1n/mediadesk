@@ -62,6 +62,12 @@ describe('FFmpeg/ffprobe 资源定位与自检', () => {
       expect(await findOnPath('ffprobe', { PATH: dir, PATHEXT: '.EXE;.CMD;.BAT;.COM' })).toBeNull();
       expect(await resolveFfmpegPath()).toMatch(/ffmpeg/);
       expect(await resolveFfprobePath()).toMatch(/ffprobe/);
+      const noPathFallback = await resolveRenderBinary('ffmpeg', {
+        env: { PATH: dir, PATHEXT: '.EXE;.CMD;.BAT;.COM' },
+        allowPathFallback: false,
+      });
+      expect(noPathFallback.source).not.toBe('path');
+      expect(noPathFallback.path.toLowerCase()).not.toBe(join(dir, name).toLowerCase());
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -98,6 +104,9 @@ describe('FFmpeg/ffprobe 资源定位与自检', () => {
       expect(raw).not.toContain(resources.ffmpeg.path);
       expect(raw).not.toContain(resources.ffprobe.path);
       expect(raw).toContain('GPL-3.0-or-later');
+      const ffprobe = parsed['ffprobe'] as { version: string; package: string };
+      expect(ffprobe.package).toBe('ffprobe-static@3.1.0');
+      expect(ffprobe.version).not.toBe('3.1.0');
     } finally {
       await rm(appDir, { recursive: true, force: true });
     }

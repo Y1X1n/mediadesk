@@ -13,6 +13,8 @@ export interface RenderBinaryInfo {
   bytes: number;
   source: RenderBinarySource;
   license: string;
+  /** 资源来源包；只有打包/静态依赖来源才可确定。 */
+  package?: string;
 }
 
 export interface RenderResources {
@@ -29,6 +31,8 @@ export interface RenderResourceOptions {
   ffprobePath?: string;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
+  /** 默认 true；渲染命令等不得依赖系统 PATH 的路径应设为 false。 */
+  allowPathFallback?: boolean;
 }
 
 export interface FfprobeRunOptions {

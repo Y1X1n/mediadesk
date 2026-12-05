@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { resolveSheetPath } from '@mediadesk/core';
 import { renderError, RENDER_FAILED, RENDER_TIMEOUT } from './errors.js';
 import { validateRenderManifest } from './manifest.js';
+import { resolveFfmpegPath } from './resources.js';
 import type { RenderManifest } from '@mediadesk/core';
 import type { RenderCommand } from './types.js';
 
@@ -13,6 +16,9 @@ export interface BuildRenderCommandOptions {
   outputPath?: string;
   runId?: string;
   ffmpegPath?: string;
+  /** 缺省 ffmpegPath 时的资源目录/环境；默认使用打包或开发资源，不回退系统 PATH。 */
+  resourcesDir?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 function seconds(ms: number): string {
@@ -43,6 +49,14 @@ export async function buildRenderCommand(
     options.outputPath ?? `render/${options.runId ?? 'run'}/final.mp4`,
     'render_output',
   );
+  const ffmpegPath =
+    options.ffmpegPath ??
+    (await resolveFfmpegPath({
+      allowPathFallback: false,
+      ...(options.resourcesDir === undefined ? {} : { resourcesDir: options.resourcesDir }),
+      ...(options.env === undefined ? {} : { env: options.env }),
+    }));
+  await mkdir(dirname(outputPath), { recursive: true });
   const uniqueSources = [...new Set(validated.manifest.timeline.map((item) => item.source))];
   const inputIndexes = new Map(uniqueSources.map((key, index) => [key, index]));
   const args: string[] = ['-y'];
@@ -107,7 +121,7 @@ export async function buildRenderCommand(
     outputPath,
   );
   return {
-    command: options.ffmpegPath ?? 'ffmpeg',
+    command: ffmpegPath,
     args,
     timeoutMs: RENDER_TIMEOUT_MS,
     filterComplex: filters.join(';'),
