@@ -15,7 +15,9 @@ export {
 export {
   providersSchema,
   parseProviders,
+  type AsrSettings,
   type AuthChannel,
+  type MaterialsSettings,
   type Providers,
   type TaskRouting,
 } from './providers.js';

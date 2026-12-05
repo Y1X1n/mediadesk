@@ -90,7 +90,8 @@ export {
   type CommercialApiSkeletonOptions,
   type PublicApiFixture,
   type PublicApiFixtureAdapterOptions,
-} from './sources/public-api-fixture.js';export {
+} from './sources/public-api-fixture.js';
+export {
   createMaterialsRuntime,
   defaultMaterialsConfigPath,
   defaultPublicFixturePath,
