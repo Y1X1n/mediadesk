@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "materials": {
+    "enabled": true,
+    "download_authorized_only": true,
+    "sources": [
+      {
+        "id": "public_meta_fixture",
+        "enabled": true,
+        "capabilities": ["hotspot", "metadata"],
+        "license": "public",
+        "rate_limit": {
+          "per_minute": 6,
+          "daily": 60
+        },
+        "requires_user_key": false,
+        "requires_authorization": false,
+        "allows_download": false
+      },
+      {
+        "id": "licensed_api_example",
+        "enabled": false,
+        "capabilities": ["benchmark", "metadata"],
+        "license": "commercial_api",
+        "rate_limit": {
+          "per_minute": 2,
+          "daily": 20
+        },
+        "requires_user_key": true,
+        "requires_authorization": true,
+        "allows_download": false
+      }
+    ]
+  }
+}

@@ -79,6 +79,15 @@ export {
 export { corpusMetaSchema, parseCorpusMeta, type CorpusMeta } from './corpus.js';
 export { asrSchema, asrSegmentSchema, parseAsr, type Asr, type AsrSegment } from './asr.js';
 export {
+  MATERIAL_ID_PATTERN,
+  assertMaterialUsable,
+  materialItemSchema,
+  parseMaterialItem,
+  type MaterialItem,
+  type MaterialLicense,
+  type MaterialSourceKind,
+} from './material.js';
+export {
   SCRIPT_ANGLES,
   parseScriptVariant,
   scriptAngleSchema,

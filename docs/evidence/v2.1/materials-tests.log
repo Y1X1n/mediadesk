@@ -1,0 +1,56 @@
+# Issue #19 素材采集框架测试证据（PR #34 复评修复）
+
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 207 / cli 49 / desktop 8 / pi-extension 1 / materials 15 passed
+- 命令：`pnpm --filter @mediadesk/materials test`
+- 命令：`pnpm --filter @mediadesk/core exec vitest run test/errors.test.ts`
+- 命令：`pnpm test:coverage`（exit 0）
+- Coverage：All files lines 83.97%、branches 82.02%
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1，无真实平台请求
+## materials tests
+$ vitest run -- --reporter=verbose
+
+ RUN  v5.1.2 <repo>/packages/materials
+
+ ✓ test/materials.test.ts (15 tests) 103ms
+
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+   Start at  23:52:06
+   Duration  371ms (tests 42%, import 38%, transform 19%, worker 2%)
+
+
+## errors mapping tests
+
+ RUN  v5.1.2 <repo>/packages/core
+
+ ✓ test/errors.test.ts > MdeskError > 按错误码映射稳定退出码 1ms
+ ✓ test/errors.test.ts > MdeskError > 保留结构化 details 与 remediation 1ms
+ ✓ test/errors.test.ts > MdeskError > 未登记错误码回退 MD_INTERNAL 退出 6 0ms
+ ✓ test/errors.test.ts > MdeskError > 已知异常原样返回，未知异常收敛为 MD_INTERNAL 0ms
+ ✓ test/errors.test.ts > Result > ok/err 与类型收窄 0ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  23:52:07
+   Duration  148ms (import 48%, transform 24%, worker 15%, tests 13%, environment 1%)
+
+
+## coverage summary
+  ipc.ts           |       0 |        0 |       0 |       0 |                   
+ materials/src     |   88.41 |    82.63 |   95.23 |   88.26 |                   
+  audit.ts         |    90.9 |       75 |     100 |    90.9 | 16,36             
+  collector.ts     |   86.11 |    84.84 |      80 |   85.91 | ...64,273-277,322 
+  errors.ts        |     100 |      100 |     100 |     100 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  rate-limit.ts    |   96.07 |    89.47 |     100 |      96 | 84,97             
+  storage.ts       |   87.03 |    78.94 |     100 |   87.03 | ...54,68,78,82,87 
+  types.ts         |     100 |      100 |     100 |     100 |                   
+  whitelist.ts     |   78.57 |    77.77 |     100 |   77.77 | 42,66,123-131     
+ pi-extension/src  |     100 |       50 |     100 |     100 |                   
+  extension.ts     |     100 |      100 |     100 |     100 |                   
+  index.ts         |       0 |        0 |       0 |       0 |                   
+  sdk.ts           |     100 |       50 |     100 |     100 | 31                
+ ...sion/src/tools |      75 |       50 |     100 |      75 |                   
+  ping.ts          |      75 |       50 |     100 |      75 | 17                
+-------------------|---------|----------|---------|---------|-------------------

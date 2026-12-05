@@ -1,6 +1,6 @@
 # mediadesk
 
-MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron）。Sprint 1 已完成：CLI `doctor` / `account init` / `corpus add` / `sheet new`，以及 Electron 只读 6 步看板。v2.1 规范（Sprint 2–4）见 `docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、`docs/TASKS_v2.1.md`。
+MediaDesk v2.0 - 短视频编导全案智能体工作台（pi 内核 + Electron）。Sprint 1 已完成：CLI `doctor` / `account init` / `corpus add` / `sheet new`，以及 Electron 只读 6 步看板。v2.1 规范（Sprint 2–4）见 `docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、`docs/TASKS_v2.1.md`；v2.2 工作台功能对齐见 `docs/PRD_v2.2.md`、`docs/DEV_SPEC_v2.2.md`、`docs/TASKS_v2.2.md`。
 
 ## 环境要求
 
@@ -97,7 +97,7 @@ pnpm e2e:desktop
 
 ## 文档
 
-- `docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/PRD_v2.1.md`
-- `docs/DEV_SPEC.md`（Sprint 1 规范）、`docs/DEV_SPEC_v2.1.md`（Sprint 2–4）
-- `docs/TASKS.md`（Sprint 1）、`docs/TASKS_v2.1.md`（v2.1 任务树）
-- `docs/adr/`（ADR-0001..0010）
+- `docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/PRD_v2.1.md`、`docs/PRD_v2.2.md`
+- `docs/DEV_SPEC.md`（Sprint 1 规范）、`docs/DEV_SPEC_v2.1.md`（Sprint 2–4）、`docs/DEV_SPEC_v2.2.md`（v2.2 对齐）
+- `docs/TASKS.md`（Sprint 1）、`docs/TASKS_v2.1.md`（v2.1 任务树）、`docs/TASKS_v2.2.md`（v2.2 任务树）
+- `docs/adr/`（ADR-0001..0014）
