@@ -71,3 +71,44 @@ export {
   type CorpusAddResult,
   type CorpusSource,
 } from './services/corpus.js';
+export {
+  MODEL_ROUTE_INVALID,
+  parseModelRoute,
+  resolveTaskRoute,
+  type ParsedModelRoute,
+  type ResolvedTaskRoute,
+  type TaskRouteField,
+} from './services/ai/model-route.js';
+export {
+  BUDGET_EXCEEDED,
+  assertBudgetAvailable,
+  budgetLedgerPath,
+  classifyBudget,
+  readBudgetLedger,
+  recordBudgetUsage,
+  type BudgetCheck,
+  type BudgetCheckResult,
+  type BudgetLedger,
+  type BudgetOptions,
+  type BudgetStatus,
+  type BudgetUsageEntry,
+  type BudgetUsageInput,
+  type RecordBudgetUsageOptions,
+  type RecordBudgetUsageResult,
+} from './services/ai/budget.js';
+export {
+  UNTRUSTED_CONTEXT_NOTICE,
+  buildTaskContext,
+  renderTaskContext,
+  type BuildTaskContextOptions,
+  type PublicContextSnippet,
+  type TaskContext,
+} from './services/ai/context.js';
+export {
+  SYSTEM_GUARDRAILS,
+  buildEnginePrompt,
+  loadPromptTemplate,
+  promptPath,
+  type EnginePrompt,
+  type PromptOptions,
+} from './services/ai/prompts.js';

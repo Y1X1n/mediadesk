@@ -8,6 +8,8 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_ACC_EXISTS', '账号已存在').exitCode).toBe(4);
     expect(new MdeskError('MD_LOCK_BUSY', '锁被占用').exitCode).toBe(4);
     expect(new MdeskError('MD_PATH_ESCAPE', '路径逃逸').exitCode).toBe(1);
+    expect(new MdeskError('MD_MODEL_ROUTE_INVALID', '路由非法').exitCode).toBe(5);
+    expect(new MdeskError('MD_BUDGET_EXCEEDED', '预算超限').exitCode).toBe(3);
     expect(new MdeskError('MD_INTERNAL', '内部错误').exitCode).toBe(6);
     expect(new MdeskError('MD_NOT_IMPLEMENTED', '未实现').exitCode).toBe(6);
   });
