@@ -92,6 +92,13 @@ function ensureGroup(root: Command, segments: string[]): Command {
   return current;
 }
 
+function suppressCommanderDiagnostics(command: Command): void {
+  command.configureOutput({ writeErr: () => undefined });
+  for (const child of command.commands) {
+    suppressCommanderDiagnostics(child);
+  }
+}
+
 function registerCommands(
   program: Command,
   definitions: CommandDefinition[],
@@ -146,6 +153,7 @@ export async function runCli(options: RunCliOptions = {}): Promise<number> {
     registerCommands(program, definitions, argv, env, (invoked) => {
       command = invoked;
     });
+    suppressCommanderDiagnostics(program);
     if (
       guessCommand(argv) === '' &&
       !hasFlag(argv, '--help') &&
@@ -171,7 +179,8 @@ export async function runCli(options: RunCliOptions = {}): Promise<number> {
       ) {
         return 0;
       }
-      const usage = new MdeskError('MD_USAGE', `命令用法错误: ${error.message}`, {
+      const detail = error.message.replace(/^error:\s*/i, '').trim();
+      const usage = new MdeskError('MD_USAGE', `命令用法错误: ${detail}`, {
         exitCode: 2,
         remediation: '运行 mdesk --help 查看可用命令与参数',
         details: { commanderCode: error.code },

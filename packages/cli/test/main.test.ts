@@ -66,6 +66,7 @@ describe('cli / 命令发现与退出码', () => {
       expect(envelope.error.code).toBe('MD_USAGE');
       expect(envelope.command.length).toBeGreaterThan(0);
       expect(result.stderr).toContain('MD_USAGE');
+      expect(result.stderr).not.toContain('error:');
     });
   }
 
