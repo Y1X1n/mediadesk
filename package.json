@@ -1,0 +1,28 @@
+{
+  "name": "mediadesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH-MediaDesk monorepo: core / CLI / pi-extension / desktop",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@mediadesk/cli": "workspace:*",
+    "@types/node": "24.19.0",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

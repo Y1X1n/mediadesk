@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { MdeskError, isMdeskError, toMdeskError } from '../src/errors.js';
+import { err, isErr, isOk, ok, unwrap } from '../src/result.js';
+
+describe('MdeskError', () => {
+  it('按错误码映射稳定退出码', () => {
+    expect(new MdeskError('MD_ENV_NODE', 'Node 版本过低').exitCode).toBe(3);
+    expect(new MdeskError('MD_ACC_EXISTS', '账号已存在').exitCode).toBe(4);
+    expect(new MdeskError('MD_LOCK_BUSY', '锁被占用').exitCode).toBe(4);
+    expect(new MdeskError('MD_PATH_ESCAPE', '路径逃逸').exitCode).toBe(1);
+    expect(new MdeskError('MD_INTERNAL', '内部错误').exitCode).toBe(6);
+    expect(new MdeskError('MD_NOT_IMPLEMENTED', '未实现').exitCode).toBe(6);
+  });
+
+  it('保留结构化 details 与 remediation', () => {
+    const error = new MdeskError('MD_SCHEMA_INVALID', '数据非法', {
+      remediation: '修复字段',
+      details: { field: 'mode' },
+    });
+    expect(error).toMatchObject({
+      code: 'MD_SCHEMA_INVALID',
+      message: '数据非法',
+      remediation: '修复字段',
+      details: { field: 'mode' },
+      exitCode: 1,
+    });
+  });
+
+  it('未登记错误码回退 MD_INTERNAL 退出 6', () => {
+    expect(new MdeskError('MD_UNKNOWN_CODE', 'x').exitCode).toBe(6);
+  });
+
+  it('已知异常原样返回，未知异常收敛为 MD_INTERNAL', () => {
+    const known = new MdeskError('MD_ACC_NOT_FOUND', '账号不存在');
+    expect(toMdeskError(known)).toBe(known);
+    const wrapped = toMdeskError(new TypeError('boom'));
+    expect(isMdeskError(wrapped)).toBe(true);
+    expect(wrapped.code).toBe('MD_INTERNAL');
+    expect(wrapped.exitCode).toBe(6);
+    expect((wrapped.cause as Error).message).toBe('boom');
+    expect(wrapped.details).toEqual({ name: 'TypeError' });
+    expect(JSON.stringify(wrapped.details)).not.toContain('boom');
+  });
+});
+
+describe('Result', () => {
+  it('ok/err 与类型收窄', () => {
+    const success = ok(42);
+    expect(isOk(success)).toBe(true);
+    if (isOk(success)) {
+      expect(success.value).toBe(42);
+    }
+    const failure = err(new MdeskError('MD_SCHEMA_INVALID', 'bad'));
+    expect(isErr(failure)).toBe(true);
+    expect(() => unwrap(failure)).toThrowError(MdeskError);
+  });
+});
