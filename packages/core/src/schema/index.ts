@@ -138,3 +138,13 @@ export {
   type ScriptVariant,
   type ScriptVariantId,
 } from './script-variant.js';
+export {
+  DECONSTRUCT_PARAMS_VERSION,
+  DECONSTRUCT_SOURCE_KINDS,
+  deconstructReportSchema,
+  parseDeconstructReport,
+  type AuthorizedComment,
+  type DeconstructReport,
+  type DeconstructSourceKind,
+  type DeconstructTranscriptSegment,
+} from './deconstruct.js';

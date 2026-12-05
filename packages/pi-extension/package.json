@@ -17,7 +17,9 @@
     }
   },
   "pi": {
-    "extensions": ["./dist/index.js"]
+    "extensions": [
+      "./dist/index.js"
+    ]
   },
   "scripts": {
     "build": "tsc -b",
@@ -25,7 +27,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mediadesk/core": "workspace:*"
+    "@mediadesk/core": "workspace:*",
+    "@mediadesk/deconstruct": "workspace:*"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

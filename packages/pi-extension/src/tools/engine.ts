@@ -214,10 +214,64 @@ export const mdeskTaskStatusTool = defineTool({
   },
 });
 
+export const mdeskDeconstructSubmitTool = defineTool({
+  name: 'mdesk_deconstruct_submit',
+  label: 'MediaDesk 视频拆解',
+  description:
+    'V22 拆解骨架：校验账号/制片单/授权评论；不抓取网页、不下载受保护视频。实际分析由主进程服务完成。',
+  promptSnippet: 'Validate an mdesk deconstruct request',
+  promptGuidelines: [
+    'Use mdesk_deconstruct_submit only with user-owned/authorized input; never fetch protected pages.',
+  ],
+  parameters: Type.Object({
+    account_id: ACCOUNT_ID,
+    sheet_id: SHEET_ID,
+    comments: Type.Optional(
+      Type.Array(
+        Type.Object({
+          id: Type.String({ minLength: 1, maxLength: 100 }),
+          text: Type.String({ minLength: 1, maxLength: 2000 }),
+          source: Type.Union([Type.Literal('official_api'), Type.Literal('user_export')]),
+          authorized: Type.Literal(true),
+        }),
+        { maxItems: 50 },
+      ),
+    ),
+  }),
+  async execute(_toolCallId, params, signal) {
+    if (signal?.aborted === true) {
+      throw new Error('mdesk_deconstruct_submit aborted');
+    }
+    const invalid = invalidIds('mdesk_deconstruct_submit', params.account_id, params.sheet_id);
+    if (invalid !== null) {
+      return invalid;
+    }
+    const comments = params.comments ?? [];
+    const seen = new Set<string>();
+    for (const [index, comment] of comments.entries()) {
+      if (seen.has(comment.id)) {
+        return failure('mdesk_deconstruct_submit', 'MD_DECONSTRUCT_INVALID', '评论 id 重复', '去重后重试');
+      }
+      seen.add(comment.id);
+      if (comment.text.trim().length === 0) {
+        return failure('mdesk_deconstruct_submit', 'MD_DECONSTRUCT_INVALID', '评论文本为空', '提供授权评论正文');
+      }
+      void index;
+    }
+    return success('mdesk_deconstruct_submit', {
+      accountId: params.account_id,
+      sheetId: params.sheet_id,
+      comments: comments.length,
+      source: 'authorized_only',
+    });
+  },
+});
+
 export const engineTools = [
   mdeskScriptGenerateTool,
   mdeskScriptSelectTool,
   mdeskDeaiRewriteTool,
   mdeskDedupCheckTool,
+  mdeskDeconstructSubmitTool,
   mdeskTaskStatusTool,
 ] as const;
