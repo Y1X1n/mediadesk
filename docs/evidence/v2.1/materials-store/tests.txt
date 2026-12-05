@@ -1,0 +1,54 @@
+# Issue #20 素材源/素材库测试证据（PR #36 复评修复）
+
+- 命令：`pnpm build && pnpm typecheck && pnpm lint && pnpm test`（exit 0）
+  - core 207 / cli 52 / desktop 8 / pi-extension 1 / materials 30 passed
+- 命令：`pnpm --filter @mediadesk/materials test`
+- 命令：`pnpm --filter @mediadesk/core exec vitest run test/errors.test.ts`
+- 命令：`pnpm --filter @mediadesk/cli exec vitest run test/materials-cli.test.ts test/materials-commands.test.ts`
+- 命令：`pnpm test:coverage`（exit 0）
+- Coverage：All files lines 84.47%、branches 79.45%
+- 环境：Windows 本机，MEDIADESK_OFFLINE=1，无真实平台请求
+## materials package
+$ vitest run -- --reporter=verbose
+
+ RUN  v5.1.2 <repo>/packages/materials
+
+ ✓ test/sources-runtime.test.ts (6 tests) 45ms
+ ✓ test/materials.test.ts (15 tests) 110ms
+ ✓ test/store.test.ts (9 tests) 241ms
+
+ Test Files  3 passed (3)
+      Tests  30 passed (30)
+   Start at  00:12:27
+   Duration  552ms (tests 44%, import 37%, transform 17%, worker 1%)
+
+
+## errors mapping
+
+ RUN  v5.1.2 <repo>/packages/core
+
+ ✓ test/errors.test.ts > MdeskError > 按错误码映射稳定退出码 1ms
+ ✓ test/errors.test.ts > MdeskError > 保留结构化 details 与 remediation 1ms
+ ✓ test/errors.test.ts > MdeskError > 未登记错误码回退 MD_INTERNAL 退出 6 0ms
+ ✓ test/errors.test.ts > MdeskError > 已知异常原样返回，未知异常收敛为 MD_INTERNAL 0ms
+ ✓ test/errors.test.ts > Result > ok/err 与类型收窄 0ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  00:12:28
+   Duration  141ms (import 47%, transform 24%, worker 14%, tests 14%, environment 1%)
+
+
+## materials CLI
+
+ RUN  v5.1.2 <repo>/packages/cli
+
+ ✓ test/materials-commands.test.ts > materials command handlers（进程内覆盖） > fetch/import/list 主路径与参数拒绝 88ms
+ ✓ test/materials-cli.test.ts > materials CLI（fetch/import/list） > 离线 fetch 去重、import、list 过滤；审计落盘 781ms
+ ✓ test/materials-cli.test.ts > materials CLI（fetch/import/list） > 未登记源拒绝；关闭开关零请求 346ms
+
+ Test Files  2 passed (2)
+      Tests  3 passed (3)
+   Start at  00:12:28
+   Duration  1.27s (tests 87%, import 8%, transform 4%, worker 1%)
+

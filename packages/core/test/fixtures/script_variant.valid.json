@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "sheet_id": "20260101_120000_aaaa",
+  "account_id": "acc_main",
+  "variant_id": "v1",
+  "angle": "conflict",
+  "title": "三小时卖完 30 份",
+  "hook": "早上七点开门，队伍已经排到街角。",
+  "body_markdown": "早上七点开门，三个小时卖完了 30 份招牌菜。",
+  "cta": "评论区说说你遇到过吗？",
+  "estimated_duration_sec": 42,
+  "deai": {
+    "passed": true,
+    "blacklist_hits": ["赋能"],
+    "rewrites": ["local_blacklist", "qa_rewrite"],
+    "checked_at": "2026-01-02T03:04:05.000Z"
+  },
+  "dedup": {
+    "max_similarity": 0.34,
+    "matched_sheet_ids": [],
+    "rewritten": false
+  },
+  "created_at": "2026-01-02T03:04:05.000Z"
+}

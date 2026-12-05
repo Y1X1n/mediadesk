@@ -97,3 +97,15 @@ export {
   type CreditTransaction,
   type CreditTransactionType,
 } from './credits.js';
+export {
+  SCRIPT_ANGLES,
+  parseScriptVariant,
+  scriptAngleSchema,
+  scriptVariantIdSchema,
+  scriptVariantSchema,
+  type DedupReport,
+  type DeaiReport,
+  type ScriptAngle,
+  type ScriptVariant,
+  type ScriptVariantId,
+} from './script-variant.js';
