@@ -7,7 +7,6 @@ import { MdeskError } from '@mediadesk/core';
 import { runCli } from '../src/run.js';
 import type { CommandContext } from '../src/define.js';
 import { command as doctorCommand } from '../src/commands/doctor.command.js';
-import { command as corpusAddCommand } from '../src/commands/corpus-add.command.js';
 import { command as sheetNewCommand } from '../src/commands/sheet-new.command.js';
 
 const DIST_COMMANDS = fileURLToPath(new URL('../dist/commands/', import.meta.url));
@@ -237,7 +236,7 @@ describe('runCli（进程内）', () => {
 
   it('其余桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
     const dummy = {} as CommandContext;
-    for (const command of [doctorCommand, corpusAddCommand, sheetNewCommand]) {
+    for (const command of [doctorCommand, sheetNewCommand]) {
       let thrown: unknown;
       try {
         command.run([], dummy);
