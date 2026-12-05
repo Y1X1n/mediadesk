@@ -1,0 +1,17 @@
+# mdesk corpus add 证据（离线夹具，无真实凭据；<text> 为同一中文/emoji 单行文本）
+
+$ node <repo>/packages/cli/dist/main.js corpus add --account acc_evidence --text <text> --title 证据文本语料 --source voice_transcript --tags 开场,反转 --root <repo>/sandbox/i5-corpus --json
+# 文本入库
+{"ok":true,"command":"corpus add","version":"0.1.0","data":{"corpusId":"c_7b10abf1","duplicate":false,"title":"证据文本语料","charCount":16,"textFile":"c_7b10abf1.txt"},"warnings":[]}
+exit=0
+
+$ node <repo>/packages/cli/dist/main.js corpus add --account acc_evidence --text <text> --title 重复标题 --root <repo>/sandbox/i5-corpus --json
+# 同文本重复入库
+{"ok":true,"command":"corpus add","version":"0.1.0","data":{"corpusId":"c_7b10abf1","duplicate":true,"title":"证据文本语料","charCount":16,"textFile":"c_7b10abf1.txt"},"warnings":["duplicate"]}
+警告: duplicate
+exit=0
+
+$ node <repo>/packages/cli/dist/main.js corpus add --account acc_evidence --file <repo>/sandbox/i5-corpus/input/sample.txt --tags 文件 --root <repo>/sandbox/i5-corpus --json
+# 文件入库
+{"ok":true,"command":"corpus add","version":"0.1.0","data":{"corpusId":"c_d8912204","duplicate":false,"title":"文件首行标题","charCount":13,"textFile":"c_d8912204.txt"},"warnings":[]}
+exit=0

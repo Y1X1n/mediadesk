@@ -1,0 +1,3 @@
+# corpus sha256 / char_count / title（相对 <repo>/sandbox/i5-corpus）
+c_7b10abf1	sha256=7b10abf127dc9ffe16b2df1282747e3b49e79ba3eec67bbe57007b0640e77138	stored_sha256=7b10abf127dc9ffe16b2df1282747e3b49e79ba3eec67bbe57007b0640e77138	char_count=16	title=证据文本语料	text_file=c_7b10abf1.txt
+c_d8912204	sha256=d89122046e79a795791666e8cb07d5de3e48bb286a58dded7429b967a3782369	stored_sha256=d89122046e79a795791666e8cb07d5de3e48bb286a58dded7429b967a3782369	char_count=13	title=文件首行标题	text_file=c_d8912204.txt

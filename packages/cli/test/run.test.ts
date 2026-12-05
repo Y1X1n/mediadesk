@@ -3,13 +3,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MdeskError } from '@mediadesk/core';
 import { runCli } from '../src/run.js';
-import type { CommandContext } from '../src/define.js';
-import { command as doctorCommand } from '../src/commands/doctor.command.js';
-import { command as corpusAddCommand } from '../src/commands/corpus-add.command.js';
 
 const DIST_COMMANDS = fileURLToPath(new URL('../dist/commands/', import.meta.url));
+const COMMAND_FIXTURES = fileURLToPath(new URL('./fixtures/commands', import.meta.url));
 
 beforeEach(() => {
   process.env['MEDIADESK_COMMAND_DIR'] = DIST_COMMANDS;
@@ -98,21 +95,6 @@ describe('runCli（进程内）', () => {
     try {
       expect(await runCli({ argv: ['--version'], env: {} })).toBe(0);
       expect(capture.stdout.join('').trim()).toBe('0.1.0');
-    } finally {
-      capture.restore();
-    }
-  });
-
-  it('桩命令 doctor 在 JSON 模式输出 envelope 并退出 6', async () => {
-    const capture = captureOutput();
-    try {
-      expect(await runCli({ argv: ['doctor', '--json'], env: {} })).toBe(6);
-      const lines = capture.stdout.join('').trim().split('\n');
-      expect(lines).toHaveLength(1);
-      const envelope = JSON.parse(lines[0]!) as { ok: boolean; error: { code: string } };
-      expect(envelope.ok).toBe(false);
-      expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
-      expect(capture.stderr.join('')).toContain('MD_NOT_IMPLEMENTED');
     } finally {
       capture.restore();
     }
@@ -234,17 +216,26 @@ describe('runCli（进程内）', () => {
     }
   });
 
-  it('其余桩命令直接调用均返回 MD_NOT_IMPLEMENTED', () => {
-    const dummy = {} as CommandContext;
-    for (const command of [doctorCommand, corpusAddCommand]) {
-      let thrown: unknown;
-      try {
-        command.run([], dummy);
-      } catch (error) {
-        thrown = error;
+  it('未实现夹具命令在 JSON 模式输出 envelope 并退出 6', async () => {
+    const capture = captureOutput();
+    const previous = process.env['MEDIADESK_COMMAND_DIR'];
+    process.env['MEDIADESK_COMMAND_DIR'] = COMMAND_FIXTURES;
+    try {
+      expect(await runCli({ argv: ['fixture', 'stub', '--json'], env: {} })).toBe(6);
+      const lines = capture.stdout.join('').trim().split('\n');
+      expect(lines).toHaveLength(1);
+      const envelope = JSON.parse(lines[0]!) as { ok: boolean; command: string; error: { code: string } };
+      expect(envelope.ok).toBe(false);
+      expect(envelope.command).toBe('fixture stub');
+      expect(envelope.error.code).toBe('MD_NOT_IMPLEMENTED');
+      expect(capture.stderr.join('')).toContain('MD_NOT_IMPLEMENTED');
+    } finally {
+      if (previous === undefined) {
+        delete process.env['MEDIADESK_COMMAND_DIR'];
+      } else {
+        process.env['MEDIADESK_COMMAND_DIR'] = previous;
       }
-      expect(thrown).toBeInstanceOf(MdeskError);
-      expect(thrown).toMatchObject({ code: 'MD_NOT_IMPLEMENTED', exitCode: 6 });
+      capture.restore();
     }
   });
 });
