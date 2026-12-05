@@ -20,7 +20,12 @@ export {
   acquireAccountLock,
   acquireLock,
   acquireSheetLock,
+  evaluateLock,
   type AcquireLockOptions,
+  type EvaluateLockOptions,
+  type LockAssessment,
+  type LockAssessmentReason,
+  type LockEvaluation,
   type LockHandle,
   type LockInfo,
 } from './lock.js';
