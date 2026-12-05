@@ -17,6 +17,11 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_MATERIAL_RATE_LIMITED', '限速').exitCode).toBe(4);
     expect(new MdeskError('MD_MATERIAL_FETCH_FAILED', '失败').exitCode).toBe(6);
     expect(new MdeskError('MD_MATERIAL_LICENSE_UNKNOWN', '许可证').exitCode).toBe(1);
+
+    expect(new MdeskError('MD_CREDITS_INSUFFICIENT', '积分不足').exitCode).toBe(3);
+    expect(new MdeskError('MD_CREDITS_INVALID', '账本非法').exitCode).toBe(1);
+    expect(new MdeskError('MD_CREDITS_LOCK_BUSY', '账本锁').exitCode).toBe(4);
+
     expect(new MdeskError('MD_ASR_CONSENT_REQUIRED', '未同意').exitCode).toBe(1);
     expect(new MdeskError('MD_ASR_BUDGET', '预算').exitCode).toBe(3);
     expect(new MdeskError('MD_ASR_RATE_LIMITED', '限流').exitCode).toBe(4);
@@ -40,10 +45,9 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_RADAR_STORE_INVALID', '存储').exitCode).toBe(1);
     expect(new MdeskError('MD_RADAR_NOT_FOUND', '不存在').exitCode).toBe(1);
     expect(new MdeskError('MD_RADAR_CONFIG', '配置').exitCode).toBe(3);
-expect(new MdeskError('MD_TASK_NOT_FOUND', '任务不存在').exitCode).toBe(1);
+    expect(new MdeskError('MD_TASK_NOT_FOUND', '任务不存在').exitCode).toBe(1);
     expect(new MdeskError('MD_TASK_INVALID', '任务非法').exitCode).toBe(1);
     expect(new MdeskError('MD_TASK_INTERRUPTED', '任务中断').exitCode).toBe(6);
-
   });
 
   it('保留结构化 details 与 remediation', () => {
