@@ -17,6 +17,7 @@ import type {
   AccountsDto,
   SheetArtifactDto,
   SheetDetailDto,
+  SheetGeneratedImageDto,
   SheetIssueDto,
   SheetReadDto,
   SheetStepDto,
@@ -290,6 +291,30 @@ export async function readSheetDetail(
   if (sheet.sheet_id !== sheetId || sheet.account_id !== accountId) {
     throw new MdeskError('MD_SCHEMA_INVALID', 'sheet_id/account_id 与目录不一致');
   }
+  const generated = await Promise.all(
+    (sheet.step3_prep?.generated_images ?? []).map(async (image): Promise<{
+      dto: SheetGeneratedImageDto;
+      artifact: SheetArtifactDto | null;
+    }> => {
+      const artifact = await checkArtifact(
+        root,
+        accountId,
+        sheetId,
+        `配图 ${image.id}`,
+        image.path,
+      );
+      return {
+        dto: {
+          id: image.id,
+          role: image.role,
+          cue: image.cue ?? null,
+          path: image.path,
+          exists: artifact?.exists ?? false,
+        },
+        artifact,
+      };
+    }),
+  );
   const artpool = await Promise.all([
     checkArtifact(root, accountId, sheetId, '终稿', sheet.step2_script?.selected_final),
     checkArtifact(
@@ -310,9 +335,12 @@ export async function readSheetDetail(
     checkArtifact(root, accountId, sheetId, '剪辑计划', sheet.step5_edit?.edit_plan_path),
     checkArtifact(root, accountId, sheetId, '复盘', sheet.step6_review?.review_file),
   ]);
-  const artifacts = artpool.filter(
-    (item): item is SheetArtifactDto => item !== null,
-  );
+  const artifacts = [
+    ...artpool.filter((item): item is SheetArtifactDto => item !== null),
+    ...generated
+      .map((item) => item.artifact)
+      .filter((item): item is SheetArtifactDto => item !== null),
+  ];
   const awaitingConfirmation =
     sheet.status === '1_brief' && sheet.step1_brief.confirmed_at == null;
   const issues: SheetIssueDto[] = [];
@@ -338,5 +366,11 @@ export async function readSheetDetail(
     awaitingConfirmation,
     steps: buildSteps(sheet),
   };
-  return { sheet: detail, artifacts, issues, variants: await readVariants(root, accountId, sheetId) };
+  return {
+    sheet: detail,
+    artifacts,
+    generatedImages: generated.map((item) => item.dto),
+    issues,
+    variants: await readVariants(root, accountId, sheetId),
+  };
 }

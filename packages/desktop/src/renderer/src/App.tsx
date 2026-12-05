@@ -164,7 +164,9 @@ export default function App() {
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [tasksError, setTasksError] = useState<UiError | null>(null);
   const [agentInfo, setAgentInfo] = useState<AgentInfoDto | null>(null);
+  const [agentError, setAgentError] = useState<UiError | null>(null);
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
@@ -269,10 +271,16 @@ export default function App() {
       const taskResult = await window.mdesk.tasks.list();
       if (taskResult.ok) {
         setTasks(taskResult.data.tasks);
+        setTasksError(null);
+      } else {
+        setTasksError(taskResult.error);
       }
       const agentResult = await window.mdesk.agent.info();
       if (agentResult.ok) {
         setAgentInfo(agentResult.data);
+        setAgentError(null);
+      } else {
+        setAgentError(agentResult.error);
       }
       setReloadToken((value) => value + 1);
     } catch (error) {
@@ -323,6 +331,9 @@ export default function App() {
       void window.mdesk.agent.info().then((result) => {
         if (result.ok) {
           setAgentInfo(result.data);
+          setAgentError(null);
+        } else {
+          setAgentError(result.error);
         }
       });
     });
@@ -789,7 +800,13 @@ export default function App() {
               </div>
             )}
 
+            {agentError !== null && (
+              <ErrorPanel error={agentError} onRetry={() => void loadAll()} testId="agent-error-panel" />
+            )}
             <AgentPanel info={agentInfo} />
+            {tasksError !== null && (
+              <ErrorPanel error={tasksError} onRetry={() => void loadAll()} testId="tasks-error-panel" />
+            )}
             <TaskPanel
               tasks={tasks}
               selectedTaskId={selectedTaskId}

@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   MdeskError,
+  atomicWriteFile,
   atomicWriteJson,
   redactText,
   resolveAppStateDir,
@@ -67,6 +68,14 @@ export interface TaskQueueOptions {
 
 export function tasksDir(appDir?: string): string {
   return join(appDir ?? resolveAppStateDir(), 'tasks');
+}
+
+export function taskLogPath(appDir: string, taskId: string): string {
+  return join(appDir, 'logs', 'tasks', `${taskId}.jsonl`);
+}
+
+function isTaskId(value: unknown): value is string {
+  return typeof value === 'string' && /^t_[a-f0-9]{8}$/.test(value);
 }
 
 function logLine(level: TaskLogDto['level'], event: string, message: string, now: Date): TaskLogDto {
@@ -166,6 +175,8 @@ export class TaskQueue {
   private readonly autoStart: boolean;
   private readonly tasks = new Map<string, TaskRecord>();
   private readonly controllers = new Map<string, AbortController>();
+  private readonly runs = new Map<string, { attempt: number; token: string }>();
+  private readonly writeChains = new Map<string, Promise<void>>();
   private initialized = false;
 
   constructor(options: TaskQueueOptions) {
@@ -192,11 +203,13 @@ export class TaskQueue {
     }
     for (const file of files.filter((name) => /^t_[a-f0-9]{8}\.json$/.test(name))) {
       try {
+        const fileTaskId = file.slice(0, -'.json'.length);
         const raw = JSON.parse(
           await readFile(join(tasksDir(this.appDir), file), 'utf8'),
         ) as Partial<TaskRecord>;
         if (
-          typeof raw.task_id !== 'string' ||
+          !isTaskId(raw.task_id) ||
+          raw.task_id !== fileTaskId ||
           !isTaskType(raw.type) ||
           !isTaskStatus(raw.status) ||
           typeof raw.progress !== 'number' ||
@@ -228,15 +241,31 @@ export class TaskQueue {
         };
         if (task.status === 'running') {
           // 崩溃/重启后不自动重烧：标记失败，保留输入供人工重试。
+          const lastBeat = Date.parse(
+            task.heartbeat_at ?? task.started_at ?? task.created_at,
+          );
+          const stale =
+            task.heartbeat_at === null ||
+            !Number.isFinite(lastBeat) ||
+            this.now().getTime() - lastBeat >= this.staleMs;
           task.status = 'failed';
           task.finished_at = this.now().toISOString();
           task.last_error = {
             code: 'MD_TASK_INTERRUPTED',
-            message: '任务在重启时仍在运行，未自动重试',
+            message: stale
+              ? '任务心跳超时，未自动重试'
+              : '任务在重启时仍在运行，未自动重试',
             remediation: '检查任务输入后点击重试',
           };
           task.logs.push(
-            logLine('warn', 'recovered', '检测到无心跳 running 任务，已标记失败', this.now()),
+            logLine(
+              'warn',
+              'recovered',
+              stale
+                ? '检测到心跳超时 running 任务，已标记失败'
+                : '检测到重启时 running 任务，已标记失败',
+              this.now(),
+            ),
           );
           await this.write(task);
         }
@@ -252,20 +281,73 @@ export class TaskQueue {
   }
 
   private async write(task: TaskRecord): Promise<void> {
+    if (!isTaskId(task.task_id)) {
+      throw new MdeskError('MD_SCHEMA_INVALID', '任务 ID 非法，拒绝写入', {
+        details: { taskId: task.task_id },
+      });
+    }
     const path = join(tasksDir(this.appDir), `${task.task_id}.json`);
     await mkdir(dirname(path), { recursive: true });
     await atomicWriteJson(path, task);
+    const logPath = taskLogPath(this.appDir, task.task_id);
+    await mkdir(dirname(logPath), { recursive: true });
+    await atomicWriteFile(
+      logPath,
+      task.logs.length === 0
+        ? ''
+        : `${task.logs.map((log) => JSON.stringify(log)).join('\n')}\n`,
+    );
+  }
+
+  private isCurrentRun(
+    task: TaskRecord,
+    run: { attempt: number; token: string },
+  ): boolean {
+    const active = this.runs.get(task.task_id);
+    return (
+      task.attempts === run.attempt &&
+      active !== undefined &&
+      active.attempt === run.attempt &&
+      active.token === run.token
+    );
+  }
+
+  private async enqueueWrite<T>(taskId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.writeChains.get(taskId) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(work);
+    const settled = current.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.writeChains.set(taskId, settled);
+    try {
+      return await current;
+    } finally {
+      if (this.writeChains.get(taskId) === settled) {
+        this.writeChains.delete(taskId);
+      }
+    }
   }
 
   private emit(task: TaskRecord): void {
     this.onEvent?.(toDto(task));
   }
 
-  private async persist(task: TaskRecord, emit = true): Promise<void> {
-    await this.write(task);
-    if (emit) {
-      this.emit(task);
-    }
+  private async persist(
+    task: TaskRecord,
+    run?: { attempt: number; token: string },
+    emit = true,
+  ): Promise<void> {
+    await this.enqueueWrite(task.task_id, async () => {
+      if (run !== undefined && !this.isCurrentRun(task, run)) {
+        return;
+      }
+      const snapshot = structuredClone(task) as TaskRecord;
+      await this.write(snapshot);
+      if (emit) {
+        this.emit(snapshot);
+      }
+    });
   }
 
   private async updateLog(
@@ -295,6 +377,7 @@ export class TaskQueue {
 
   async list(filter: TaskFilterInput = {}): Promise<TaskDto[]> {
     await this.init();
+    await Promise.allSettled([...this.writeChains.values()]);
     return [...this.tasks.values()]
       .filter(
         (task) =>
@@ -307,6 +390,7 @@ export class TaskQueue {
 
   async get(id: string): Promise<TaskDto> {
     await this.init();
+    await this.writeChains.get(id)?.catch(() => undefined);
     const task = this.tasks.get(id);
     if (task === undefined) {
       throw new MdeskError('MD_TASK_NOT_FOUND', `任务不存在: ${id}`, {
@@ -330,6 +414,7 @@ export class TaskQueue {
       return toDto(task);
     }
     if (task.status === 'running') {
+      this.runs.delete(id);
       task.status = 'cancelled';
       task.finished_at = this.now().toISOString();
       task.logs.push(logLine('warn', 'cancelled', '运行任务已请求取消', this.now()));
@@ -358,6 +443,7 @@ export class TaskQueue {
         details: { taskId: id, attempts: task.attempts, maxRetries: task.max_retries },
       });
     }
+    this.runs.delete(task.task_id);
     task.attempts += 1;
     task.status = 'queued';
     task.progress = 0;
@@ -440,42 +526,48 @@ export class TaskQueue {
       await this.persist(task);
       return;
     }
+    const run = { attempt: task.attempts, token: randomBytes(8).toString('hex') };
+    this.runs.set(task.task_id, run);
     const controller = new AbortController();
     this.controllers.set(task.task_id, controller);
     task.status = 'running';
     task.started_at = this.now().toISOString();
     task.heartbeat_at = this.now().toISOString();
     task.logs.push(logLine('info', 'started', '任务开始', this.now()));
-    await this.persist(task);
+    await this.persist(task, run);
     const heartbeat = setInterval(() => {
-      if (task.status === 'running') {
+      if (task.status === 'running' && this.isCurrentRun(task, run)) {
         task.heartbeat_at = this.now().toISOString();
-        void this.write(task).catch(() => undefined);
+        void this.persist(task, run, false).catch(() => undefined);
       }
     }, this.heartbeatMs);
     try {
       const result = await executor(task, {
         signal: controller.signal,
         report: async (progress, event, message) => {
-          if (task.status !== 'running') {
+          if (task.status !== 'running' || !this.isCurrentRun(task, run)) {
             return;
           }
           task.progress = Math.max(task.progress, Math.min(100, Math.round(progress)));
           if (message !== undefined) {
             task.logs.push(logLine('info', event, message, this.now()));
           }
-          await this.persist(task);
+          await this.persist(task, run);
         },
       });
-      if ((task.status as TaskStatus) !== 'cancelled') {
+      if (this.isCurrentRun(task, run) && task.status === 'running') {
         task.status = 'succeeded';
         task.progress = 100;
         task.finished_at = this.now().toISOString();
         task.result = (result as Record<string, unknown> | undefined) ?? {};
         task.logs.push(logLine('info', 'succeeded', '任务完成', this.now()));
-        await this.persist(task);
+        await this.persist(task, run);
       }
     } catch (error) {
+      if (!this.isCurrentRun(task, run)) {
+        // 已被取消/重试的新 run 接管，旧 run 不得覆盖终态。
+        return;
+      }
       if ((task.status as TaskStatus) === 'cancelled' || controller.signal.aborted) {
         task.status = 'cancelled';
         task.finished_at = this.now().toISOString();
@@ -488,10 +580,15 @@ export class TaskQueue {
           logLine('error', 'failed', `${task.last_error.code}: ${task.last_error.message}`, this.now()),
         );
       }
-      await this.persist(task);
+      await this.persist(task, run);
     } finally {
       clearInterval(heartbeat);
-      this.controllers.delete(task.task_id);
+      if (this.controllers.get(task.task_id) === controller) {
+        this.controllers.delete(task.task_id);
+      }
+      if (this.isCurrentRun(task, run)) {
+        this.runs.delete(task.task_id);
+      }
       this.pump();
     }
   }

@@ -1,0 +1,36 @@
+# Issue #21 Desktop Step 1–3 修复证据
+
+- 日期：2026-12-06
+- 环境：Windows 本机，Electron 45 + Playwright 真实窗口；离线 fixture，不调用真实 LLM/图片 API
+- 命令：`pnpm build`（exit 0）
+- 命令：`pnpm typecheck`（exit 0）
+- 命令：`pnpm lint`（exit 0）
+- 命令：`pnpm test`（exit 0）
+  - core 244 / materials 35 / desktop 24 / pi-extension 6 / cli 53 passed；合计 362 passed
+- 命令：`pnpm test:coverage`（exit 0，39 files / 362 tests passed）
+  - 全仓 lines 81.26%、branches 75.93%、functions 73.83%；阈值 80/75 未降
+  - `desktop/src/main/ipc-schemas.ts` 100%；`tasks.ts` lines 83.62%；`workflows.ts` lines 89.79%
+- 命令：`pnpm e2e:desktop`（exit 0，6 passed / 17.7s）
+
+## 6 个 blocking 修复对照
+
+- B1 任务取消/重试竞态：每次 run 记录 `attempt + random token`；取消/重试删除当前 run；旧 run 的 report/成功/失败/心跳 persist 均校验 run 身份；任务写入按 task_id 串行链；心跳与终态共享串行写，终态快照后落盘。测试：cancel→retry 旧 run 迟到 report 不覆盖新 run；100 次 report + 心跳后内存/任务 JSON/JSONL 一致。
+- B2 task_id 穿越：加载时校验 `t_[a-f0-9]{8}` 且必须等于文件名；写入前再次校验；`../../outside-task` 与文件名不一致夹具均拒绝加载，未写出 appDir。测试：`tasks.test.ts` 路径穿越/不一致用例。
+- B3 goal 可空：Step 1 IPC schema/共享 DTO/executor/表单均必填 traffic/persona/conversion；表单 required + 提交校验。测试：`ipc.test.ts` goal 缺失/非法；E2E 空 goal 提交被阻止，补选后可创建并生成/选定/推进。
+- B4 配图不可预览：`readSheetDetail` 暴露 `generatedImages`（id/role/cue/path/exists）并把 `prep/images/cover.svg` 加入 artifacts；WorkflowPanel 读取 artifactPreview 显示 `<img>`，Step 3 截图含配图。测试：`data.test.ts` 3_prepped generatedImages/artifact；E2E 断言 data:image/svg+xml 预览。
+- B5 写锁缺失：Step 1 确认与 Step 3 prep 的 read-modify-write 使用 core `acquireAccountLock`。测试：`workflows.test.ts` 两把账号锁占用时均 `MD_LOCK_BUSY` 且无确认/产物写入，释放后成功。
+- B6 E2E 视口：Step 测试 `setContentSize(1440,900)`，断言 innerWidth=1440、innerHeight=900、DPR=1.5；截图 scale=css，PNG 实测 1440×900；重拍三张 Step 截图并更新 `desktop-e2e.txt`。
+
+## 低成本 nit
+
+- `TASK_STALE_MS` 用于重启 running 任务心跳判断（null 心跳视为 stale），消息区分心跳超时/进程重启。
+- 任务日志按 DEV_SPEC §7.5 写 `{appDir}/logs/tasks/{task_id}.jsonl`，并与任务 JSON 同步串行更新。
+- 新增 `ipc-schemas.ts` 与 `test/ipc.test.ts`：goal 必填、task_id 正则/额外字段、select/artifact 入参严格校验。
+- App 在 tasks/agent IPC 失败时显示 `tasks-error-panel` / `agent-error-panel`，可重试。
+
+## 截图
+
+- `step1-form-1440x900.png`：1440×900，goal 必选表单。
+- `step2-variants-1440x900.png`：1440×900，3 版脚本可选定。
+- `step3-preview-1440x900.png`：1440×900，提词器/拍摄清单/配图 preview + 产物预览 + 任务日志。
+- 全部 PNG 由 Playwright `scale=css` 生成并校验 IHDR 宽高。

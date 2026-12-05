@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SheetReadDto, TaskDto } from '../../../shared/ipc';
 
 interface Props {
@@ -10,12 +10,50 @@ interface Props {
 export function WorkflowPanel({ detail, onTask, onRefresh }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
   const status = detail.sheet.status;
   const isBrief = status === '1_brief';
   const isScripted = status === '2_scripted';
   const isPrepped = status === '3_prepped';
   const canGenerate = isBrief && !detail.sheet.awaitingConfirmation;
   const variants = detail.variants;
+  const generatedImages = detail.generatedImages;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (generatedImages.length === 0) {
+      setImagePreviews({});
+      return () => {
+        cancelled = true;
+      };
+    }
+    void Promise.all(
+      generatedImages.map(async (image) => {
+        if (!image.exists) {
+          return null;
+        }
+        const result = await window.mdesk.sheet.artifactPreview({
+          accountId: detail.sheet.accountId,
+          sheetId: detail.sheet.sheetId,
+          path: image.path,
+        });
+        if (!result.ok || result.data.kind !== 'image') {
+          return null;
+        }
+        return [image.id, result.data.content] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled) {
+        return;
+      }
+      setImagePreviews(
+        Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null)),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [detail.sheet.accountId, detail.sheet.sheetId, generatedImages]);
 
   const submit = async (
     action: () => Promise<{ ok: true; data: TaskDto } | { ok: false; error: { code: string; message: string } }>,
@@ -123,6 +161,26 @@ export function WorkflowPanel({ detail, onTask, onRefresh }: Props) {
           {isPrepped ? '重新生成筹备产物' : '生成筹备产物（fixture 配图）'}
         </button>
         {isScripted && <p className="form-hint">Step 2 已选定，可生成提词器、拍摄清单与 mock 配图。</p>}
+        {generatedImages.length > 0 && (
+          <div className="generated-images" data-testid="generated-images">
+            {generatedImages.map((image) => (
+              <figure className="generated-image" data-testid="generated-image" data-image-id={image.id} key={image.id}>
+                {imagePreviews[image.id] === undefined ? (
+                  <div className="generated-image-placeholder" data-testid="generated-image-placeholder">
+                    {image.exists ? '配图加载中' : '配图缺失'}
+                  </div>
+                ) : (
+                  <img
+                    src={imagePreviews[image.id]}
+                    alt={`${image.role} 配图 ${image.id}`}
+                    data-testid={`generated-image-preview-${image.id}`}
+                  />
+                )}
+                <figcaption>{image.cue ?? `${image.role} 配图`} · {image.path}</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );

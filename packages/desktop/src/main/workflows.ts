@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
+  acquireAccountLock,
   atomicWriteFile,
   atomicWriteJson,
   createSheet,
@@ -79,7 +80,12 @@ async function executeSheetNew(
 ): Promise<Record<string, unknown>> {
   const accountId = textField(task, 'accountId');
   const idea = textField(task, 'idea');
-  const goal = optionalTextField(task, 'goal');
+  const goal = textField(task, 'goal');
+  if (goal !== 'traffic' && goal !== 'persona' && goal !== 'conversion') {
+    throw new MdeskError('MD_SCHEMA_INVALID', 'Step 1 goal 必须为 traffic/persona/conversion', {
+      details: { field: 'goal' },
+    });
+  }
   const framework = optionalTextField(task, 'framework');
   const corpusIds = Array.isArray(task.input['corpusIds'])
     ? task.input['corpusIds'].filter((value): value is string => typeof value === 'string')
@@ -89,30 +95,50 @@ async function executeSheetNew(
     root,
     accountId,
     idea,
-    ...(goal === undefined ? {} : { goal: goal as 'traffic' | 'persona' | 'conversion' }),
+    goal,
     ...(framework === undefined ? {} : { framework }),
     ...(corpusIds === undefined ? {} : { corpusIds }),
     now,
   });
   // Step 1 的人工确认：创建成功后写入 confirmed_at，供 Step 2 状态机使用。
-  const sheetPath = resolveAccountPath(
-    root,
-    accountId,
-    `sheets/${created.sheetId}/sheet.json`,
-    'sheet',
-  );
-  const sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
-  const confirmed = parseSheet({
-    ...sheet,
-    updated_at: now().toISOString(),
-    step1_brief: {
-      ...sheet.step1_brief,
-      confirmed_at: now().toISOString(),
-    },
-  });
-  await atomicWriteJson(sheetPath, confirmed);
+  await confirmSheetStep1(root, accountId, created.sheetId, now);
   await context.report(100, 'succeeded', '制片单已创建并确认');
   return { sheetId: created.sheetId, accountId, status: '1_brief' };
+}
+
+/** Step 1 确认的 read-modify-write；必须持有账号锁，避免与其他桌面/CLI 写交错。 */
+export async function confirmSheetStep1(
+  root: string,
+  accountId: string,
+  sheetId: string,
+  now: () => Date,
+): Promise<void> {
+  const lock = await acquireAccountLock({
+    root,
+    accountId,
+    command: 'desktop step1 confirm',
+    now,
+  });
+  try {
+    const sheetPath = resolveAccountPath(
+      root,
+      accountId,
+      `sheets/${sheetId}/sheet.json`,
+      'sheet',
+    );
+    const sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+    const confirmed = parseSheet({
+      ...sheet,
+      updated_at: now().toISOString(),
+      step1_brief: {
+        ...sheet.step1_brief,
+        confirmed_at: now().toISOString(),
+      },
+    });
+    await atomicWriteJson(sheetPath, confirmed);
+  } finally {
+    await lock.release().catch(() => undefined);
+  }
 }
 
 async function executeScriptGenerate(
@@ -191,6 +217,27 @@ async function executePrepGenerate(
 ): Promise<Record<string, unknown>> {
   const accountId = textField(task, 'accountId');
   const sheetId = textField(task, 'sheetId');
+  const lock = await acquireAccountLock({
+    root,
+    accountId,
+    command: 'desktop step3 prep',
+    now,
+  });
+  try {
+    return await executePrepGenerateLocked(root, task, context, now, accountId, sheetId);
+  } finally {
+    await lock.release().catch(() => undefined);
+  }
+}
+
+async function executePrepGenerateLocked(
+  root: string,
+  task: TaskRecord,
+  context: TaskExecutorContext,
+  now: () => Date,
+  accountId: string,
+  sheetId: string,
+): Promise<Record<string, unknown>> {
   const sheetPath = resolveAccountPath(root, accountId, `sheets/${sheetId}/sheet.json`, 'sheet');
   const sheet = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
   if (sheet.status !== '2_scripted' && sheet.status !== '3_prepped') {

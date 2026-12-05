@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TaskQueue, tasksDir, type TaskExecutorMap } from '../src/main/tasks.js';
+import { TaskQueue, taskLogPath, tasksDir, type TaskExecutorMap } from '../src/main/tasks.js';
 
 const NOW = () => new Date('2026-01-02T00:00:00.000Z');
 
@@ -170,6 +170,144 @@ describe('桌面任务队列：并发/持久化/重试取消', () => {
       expect(csv).toContain(task.taskId);
       const stored = await readFile(join(tasksDir(appDir), `${task.taskId}.json`), 'utf8');
       expect(stored).toContain('private story');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+
+describe('任务队列：runToken、路径与写序列化', () => {
+  it('cancel→retry 后旧 run 不得覆盖新 run 终态', async () => {
+    let runs = 0;
+    let releaseFirst: (() => void) | undefined;
+    const executors: TaskExecutorMap = {
+      prep_generate: async (task, context) => {
+        runs += 1;
+        const current = runs;
+        if (current === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+          await context.report(90, 'old-report', '旧 run 的迟到进度');
+        }
+        return { run: current, attempt: task.attempts };
+      },
+    };
+    const { root, appDir, queue } = await makeQueue(executors, { autoStart: true });
+    try {
+      const task = await queue.create('prep_generate', { accountId: 'acc_a', sheetId: null });
+      await waitFor(() => runs === 1);
+      const cancelled = await queue.cancel(task.taskId);
+      expect(cancelled.status).toBe('cancelled');
+      const retried = await queue.retry(task.taskId);
+      expect(retried.attempts).toBe(1);
+      await waitFor(() => runs === 2);
+      releaseFirst?.();
+      for (;;) {
+        const current = await queue.get(task.taskId);
+        if (current.status === 'succeeded') {
+          expect(current.attempts).toBe(1);
+          expect(current.result).toMatchObject({ run: 2, attempt: 1 });
+          break;
+        }
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
+      }
+      const persisted = JSON.parse(
+        await readFile(join(tasksDir(appDir), `${task.taskId}.json`), 'utf8'),
+      ) as { status: string; attempts: number; result: { run: number } | null };
+      expect(persisted.status).toBe('succeeded');
+      expect(persisted.attempts).toBe(1);
+      expect(persisted.result?.run).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('task_id 与文件名不一致或含穿越时拒绝加载，不写出 appDir', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-task-root-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-task-app-'));
+    const dir = tasksDir(appDir);
+    try {
+      await mkdir(dir, { recursive: true });
+      const base = {
+        schema_version: 1,
+        type: 'sheet_new',
+        status: 'running',
+        progress: 0,
+        attempts: 0,
+        max_retries: 1,
+        account_id: 'acc_a',
+        sheet_id: null,
+        input: { accountId: 'acc_a', idea: 'x' },
+        result: null,
+        last_error: null,
+        logs: [],
+        created_at: '2026-01-02T00:00:00.000Z',
+        started_at: '2026-01-02T00:00:00.000Z',
+        finished_at: null,
+        heartbeat_at: null,
+      };
+      await writeFile(
+        join(dir, 't_12345678.json'),
+        `${JSON.stringify({ ...base, task_id: `../../outside-task-${appDir.split('\\').pop()?.split('/').pop()}` })}\n`,
+        'utf8',
+      );
+      await writeFile(
+        join(dir, 't_87654321.json'),
+        `${JSON.stringify({ ...base, task_id: 't_deadbeef' })}\n`,
+        'utf8',
+      );
+      const queue = new TaskQueue({ root, appDir, executors: {}, autoStart: false, now: NOW });
+      await queue.init();
+      expect(await queue.list()).toEqual([]);
+      const escaped = await readFile(join(appDir, '..', `outside-task-${appDir.split('\\').pop()?.split('/').pop()}.json`), 'utf8').catch(
+        () => undefined,
+      );
+      expect(escaped).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('100 次 report + 心跳后，内存、任务 JSON 与 JSONL 日志一致', async () => {
+    const executors: TaskExecutorMap = {
+      script_generate: async (_task, context) => {
+        for (let index = 1; index <= 100; index += 1) {
+          await context.report(index, 'progress', `步骤 ${index}`);
+        }
+        return { finished: true };
+      },
+    };
+    const { root, appDir, queue } = await makeQueue(executors, { autoStart: true });
+    try {
+      const task = await queue.create('script_generate', {
+        accountId: 'acc_a',
+        sheetId: '20260101_120000_abcd',
+      });
+      for (;;) {
+        const current = await queue.get(task.taskId);
+        if (current.status === 'succeeded') {
+          const disk = JSON.parse(
+            await readFile(join(tasksDir(appDir), `${task.taskId}.json`), 'utf8'),
+          ) as { status: string; progress: number; attempts: number; logs: unknown[] };
+          expect(disk.status).toBe(current.status);
+          expect(disk.progress).toBe(current.progress);
+          expect(disk.attempts).toBe(current.attempts);
+          expect(disk.logs).toHaveLength(current.logs.length);
+          const logLines = (await readFile(taskLogPath(appDir, task.taskId), 'utf8'))
+            .trim()
+            .split('\n')
+            .filter((line) => line.length > 0);
+          expect(logLines).toHaveLength(current.logs.length);
+          expect(current.result).toMatchObject({ finished: true });
+          break;
+        }
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 5));
+      }
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });

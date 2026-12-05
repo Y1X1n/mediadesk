@@ -48,6 +48,10 @@ export function NewSheetModal({
       setError('请填写真实素材 idea');
       return;
     }
+    if (goal === '') {
+      setError('请选择目标：traffic / persona / conversion');
+      return;
+    }
     if (!confirmed) {
       setError('请确认 Step 1 信息');
       return;
@@ -56,7 +60,7 @@ export function NewSheetModal({
     const result = await window.mdesk.tasks.createSheet({
       accountId,
       idea: idea.trim(),
-      ...(goal === '' ? {} : { goal: goal as 'traffic' | 'persona' | 'conversion' }),
+      goal: goal as 'traffic' | 'persona' | 'conversion',
       ...(framework.trim() === '' ? {} : { framework: framework.trim() }),
       ...(corpus.trim() === ''
         ? {}
@@ -123,8 +127,8 @@ export function NewSheetModal({
           <div className="form-row">
             <label>
               目标
-              <select data-testid="step1-goal" value={goal} onChange={(event) => setGoal(event.target.value)}>
-                <option value="">待确认</option>
+              <select data-testid="step1-goal" value={goal} onChange={(event) => setGoal(event.target.value)} required>
+                <option value="">请选择目标</option>
                 <option value="traffic">traffic · 引流</option>
                 <option value="persona">persona · 人设</option>
                 <option value="conversion">conversion · 转化</option>

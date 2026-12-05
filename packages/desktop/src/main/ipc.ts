@@ -1,13 +1,7 @@
 import { basename } from 'node:path';
 import { BrowserWindow, ipcMain } from 'electron';
 import { z } from 'zod';
-import {
-  MdeskError,
-  accountIdSchema,
-  resolveAppStateDir,
-  sheetIdSchema,
-  toMdeskError,
-} from '@mediadesk/core';
+import { resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
   CreateSheetTaskInput,
   ScriptTaskInput,
@@ -20,23 +14,19 @@ import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } 
 import { readAgentInfo } from './agent.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
-
-const emptyInput = z.object({}).strict();
-const accountInput = z.object({ accountId: accountIdSchema }).strict();
-const sheetInput = z
-  .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
-  .strict();
-
-function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
-  const result = schema.safeParse(payload);
-  if (!result.success) {
-    throw new MdeskError('MD_SCHEMA_INVALID', 'IPC 入参非法', {
-      remediation: '检查调用参数后重试',
-      details: { issues: result.error.issues.map((issue) => issue.message) },
-    });
-  }
-  return result.data;
-}
+import {
+  accountInput,
+  artifactPreviewInputSchema,
+  createSheetTaskSchema,
+  emptyInput,
+  parseInput,
+  scriptTaskSchema,
+  selectTaskSchema,
+  sheetInput,
+  taskFilterSchema,
+  taskIdInputSchema,
+  taskIdSchema,
+} from './ipc-schemas.js';
 
 function delayForE2e(): Promise<void> {
   const raw = Number(process.env['MEDESK_E2E_DELAY_MS'] ?? 0);
@@ -70,30 +60,6 @@ export interface IpcContext {
   version: string;
   appDir?: string;
 }
-
-const taskIdSchema = z.string().regex(/^t_[a-f0-9]{8}$/);
-const createSheetTaskSchema = z
-  .object({
-    accountId: accountIdSchema,
-    idea: z.string().min(1).max(2000),
-    goal: z.enum(['traffic', 'persona', 'conversion']).optional(),
-    framework: z.string().min(1).max(300).optional(),
-    corpusIds: z.array(z.string().min(1).max(100)).max(10).optional(),
-  })
-  .strict();
-const scriptTaskSchema = z
-  .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
-  .strict();
-const selectTaskSchema = scriptTaskSchema
-  .extend({ variantId: z.enum(['v1', 'v2', 'v3']) })
-  .strict();
-const taskFilterSchema = z
-  .object({
-    status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),
-    type: z.enum(['sheet_new', 'script_generate', 'sheet_select', 'prep_generate']).optional(),
-  })
-  .strict();
-const taskIdInputSchema = z.object({ taskId: taskIdSchema }).strict();
 
 function broadcastTask(task: TaskDto): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -147,10 +113,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
 
   ipcMain.handle('mdesk:sheet:artifact-preview', async (_event, payload: unknown) => {
     return invoke(async () => {
-      const input = parseInput(
-        sheetInput.extend({ path: z.string().min(1).max(500) }).strict(),
-        payload,
-      );
+      const input = parseInput(artifactPreviewInputSchema, payload);
       return readArtifactPreview(context.root, input.accountId, input.sheetId, input.path);
     });
   });

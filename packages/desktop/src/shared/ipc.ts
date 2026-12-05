@@ -94,8 +94,17 @@ export interface ScriptVariantSummaryDto {
 export interface SheetReadDto {
   sheet: SheetDetailDto;
   artifacts: SheetArtifactDto[];
+  generatedImages: SheetGeneratedImageDto[];
   issues: SheetIssueDto[];
   variants: ScriptVariantSummaryDto[];
+}
+
+export interface SheetGeneratedImageDto {
+  id: string;
+  role: 'cover' | 'broll';
+  cue: string | null;
+  path: string;
+  exists: boolean;
 }
 
 export interface ArtifactPreviewDto {
@@ -139,7 +148,7 @@ export interface TasksDto {
 export interface CreateSheetTaskInput {
   accountId: string;
   idea: string;
-  goal?: 'traffic' | 'persona' | 'conversion' | undefined;
+  goal: 'traffic' | 'persona' | 'conversion';
   framework?: string | undefined;
   corpusIds?: string[] | undefined;
 }

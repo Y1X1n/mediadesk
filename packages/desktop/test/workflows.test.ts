@@ -3,12 +3,18 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  acquireAccountLock,
+  createSheet,
   initAccount,
   parseSheet,
   resolveAccountPath,
 } from '@mediadesk/core';
 import { readAgentInfo } from '../src/main/agent.js';
-import { createTaskExecutors, createFixtureEngine } from '../src/main/workflows.js';
+import {
+  confirmSheetStep1,
+  createFixtureEngine,
+  createTaskExecutors,
+} from '../src/main/workflows.js';
 import type { TaskRecord } from '../src/main/tasks.js';
 
 function task(input: Record<string, unknown>): TaskRecord {
@@ -148,6 +154,81 @@ describe('Step 1–3 workflow executors', () => {
       expect(errored.status).toBe('error');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+
+describe('Step 1/3 账号锁串行化', () => {
+  it('Step 1 确认持账号锁；锁占用拒绝写入', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-workflow-lock-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-workflow-app-'));
+    try {
+      await initAccount({ root, id: 'acc_lock', mode: 1, role: '主理人', audience: '本地顾客' });
+      const now = () => new Date('2026-01-02T00:00:00.000Z');
+      const created = await createSheet({
+        root,
+        accountId: 'acc_lock',
+        idea: '真实素材。',
+        goal: 'traffic',
+        now,
+      });
+      const sheetPath = resolveAccountPath(root, 'acc_lock', `sheets/${created.sheetId}/sheet.json`);
+      const lock = await acquireAccountLock({ root, accountId: 'acc_lock', command: 'test' });
+      try {
+        await expect(confirmSheetStep1(root, 'acc_lock', created.sheetId, now)).rejects.toMatchObject({
+          code: 'MD_LOCK_BUSY',
+        });
+        const unchanged = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+        expect(unchanged.step1_brief.confirmed_at).toBeNull();
+      } finally {
+        await lock.release();
+      }
+      await confirmSheetStep1(root, 'acc_lock', created.sheetId, now);
+      const confirmed = parseSheet(JSON.parse(await readFile(sheetPath, 'utf8')) as unknown);
+      expect(confirmed.step1_brief.confirmed_at).not.toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('Step 3 prep 持账号锁；锁占用时不写产物', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-workflow-lock-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-workflow-app-'));
+    try {
+      await initAccount({ root, id: 'acc_prep', mode: 1, role: '主理人', audience: '本地顾客' });
+      const executors = createTaskExecutors({ root, appDir });
+      const created = await executors.sheet_new!(
+        task({ accountId: 'acc_prep', idea: '真实素材。', goal: 'traffic' }),
+        context,
+      );
+      const sheetId = (created as { sheetId: string }).sheetId;
+      await executors.script_generate!(task({ accountId: 'acc_prep', sheetId }), context);
+      await executors.sheet_select!(
+        task({ accountId: 'acc_prep', sheetId, variantId: 'v1' }),
+        context,
+      );
+      const prepTask = task({ accountId: 'acc_prep', sheetId });
+      const lock = await acquireAccountLock({ root, accountId: 'acc_prep', command: 'test' });
+      try {
+        await expect(executors.prep_generate!(prepTask, context)).rejects.toMatchObject({
+          code: 'MD_LOCK_BUSY',
+        });
+        const sheet = parseSheet(
+          JSON.parse(
+            await readFile(resolveAccountPath(root, 'acc_prep', `sheets/${sheetId}/sheet.json`), 'utf8'),
+          ) as unknown,
+        );
+        expect(sheet.step3_prep?.teleprompter_file).toBeUndefined();
+      } finally {
+        await lock.release();
+      }
+      const result = await executors.prep_generate!(prepTask, context);
+      expect((result as { status: string }).status).toBe('3_prepped');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
     }
   });
 });

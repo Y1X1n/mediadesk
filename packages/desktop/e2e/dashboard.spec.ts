@@ -1,4 +1,4 @@
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +71,31 @@ async function resize(app: ElectronApplication, width: number, height: number): 
     { width, height },
   );
   await new Promise((resolveDelay) => setTimeout(resolveDelay, 250));
+}
+
+async function assertWorkflowViewport(app: ElectronApplication, page: Page): Promise<number> {
+  await resize(app, 1440, 900);
+  await page.waitForFunction(
+    () => window.innerWidth === 1440 && window.innerHeight === 900,
+    undefined,
+    { timeout: 10_000 },
+  );
+  const viewport = await page.evaluate(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+    dpr: window.devicePixelRatio,
+  }));
+  expect(viewport.width).toBe(1440);
+  expect(viewport.height).toBe(900);
+  expect(viewport.dpr).toBeGreaterThanOrEqual(1);
+  return viewport.dpr;
+}
+
+async function captureCssScreenshot(page: Page, path: string): Promise<void> {
+  const buffer = await page.screenshot({ fullPage: false, scale: 'css' });
+  expect(buffer.readUInt32BE(16)).toBe(1440);
+  expect(buffer.readUInt32BE(20)).toBe(900);
+  await writeFile(path, buffer);
 }
 
 async function expectSixColumnsFullyVisible(page: Page): Promise<void> {
@@ -349,16 +374,20 @@ test('Step 1–3 可执行：新建确认、3 版脚本、人工选择、筹备�
   const { app, page } = await launch(fixtures.emptySheets);
   try {
     await expect(page.getByTestId('account-item')).toHaveCount(1);
+    const dpr = await assertWorkflowViewport(app, page);
+    expect(dpr).toBe(await page.evaluate(() => window.devicePixelRatio));
+    console.log(`[e2e] workflow viewport 1440x900 CSS, DPR=${dpr}`);
     await expect(page.getByTestId('new-sheet-button')).toBeEnabled();
     await page.getByTestId('new-sheet-button').click();
     await expect(page.getByTestId('new-sheet-modal')).toBeVisible();
+    await expect(page.getByTestId('step1-goal')).toHaveJSProperty('required', true);
     await page.getByTestId('step1-idea').fill('早上七点开门备料，老客带新客的真实一天。');
-    await page.getByTestId('step1-goal').selectOption('traffic');
     await page.getByTestId('step1-confirm').check();
-    await page.screenshot({
-      path: join(WORKFLOW_EVIDENCE, 'step1-form-1440x900.png'),
-      fullPage: false,
-    });
+    await page.getByTestId('step1-submit').click();
+    await expect(page.getByTestId('new-sheet-modal')).toBeVisible();
+    await expect(page.getByTestId('sheet-card')).toHaveCount(0);
+    await page.getByTestId('step1-goal').selectOption('traffic');
+    await captureCssScreenshot(page, join(WORKFLOW_EVIDENCE, 'step1-form-1440x900.png'));
     await page.getByTestId('step1-submit').click();
     await expect(page.getByTestId('sheet-card')).toHaveCount(1, { timeout: 20_000 });
     await expect(page.getByTestId('new-sheet-modal')).toHaveCount(0, { timeout: 20_000 });
@@ -372,23 +401,21 @@ test('Step 1–3 可执行：新建确认、3 版脚本、人工选择、筹备�
     await expect(page.getByTestId('variant-card')).toHaveCount(3);
     await expect(page.getByTestId('variant-card').first()).toContainText('去 AI 味通过');
     await page.getByTestId('variants-list').scrollIntoViewIfNeeded();
-    await page.screenshot({
-      path: join(WORKFLOW_EVIDENCE, 'step2-variants-1440x900.png'),
-      fullPage: false,
-    });
+    await captureCssScreenshot(page, join(WORKFLOW_EVIDENCE, 'step2-variants-1440x900.png'));
     await page.getByTestId('variant-select').first().click();
     await expect(page.getByTestId('prep-generate-button')).toBeEnabled({ timeout: 20_000 });
     await page.getByTestId('prep-generate-button').click();
     await expect(page.getByTestId('artifact-item').filter({ hasText: '提词器' })).toBeVisible({ timeout: 20_000 });
-    await page.getByTestId('artifact-item').filter({ hasText: '提词器' }).getByRole('button').click();
-    await expect(page.getByTestId('artifact-preview')).toContainText('提词器');
+    await expect(page.getByTestId('generated-images')).toBeVisible();
+    const generatedImage = page.getByTestId('generated-image-preview-img_cover');
+    await expect(generatedImage).toBeVisible({ timeout: 20_000 });
+    expect(await generatedImage.getAttribute('src')).toContain('data:image/svg+xml;base64,');
+    await page.getByTestId('artifact-item').filter({ hasText: '配图 img_cover' }).getByRole('button').click();
+    await expect(page.getByTestId('artifact-preview').locator('img')).toBeVisible();
     await page.getByTestId('artifact-preview').scrollIntoViewIfNeeded();
     await expect(page.getByTestId('task-item')).not.toHaveCount(0);
     await expect(page.getByTestId('task-panel')).toContainText('任务与日志');
-    await page.screenshot({
-      path: join(WORKFLOW_EVIDENCE, 'step3-preview-1440x900.png'),
-      fullPage: false,
-    });
+    await captureCssScreenshot(page, join(WORKFLOW_EVIDENCE, 'step3-preview-1440x900.png'));
   } finally {
     await app.close();
   }
