@@ -5,6 +5,7 @@ export {
   engineTools,
   mdeskDedupCheckTool,
   mdeskDeaiRewriteTool,
+  mdeskDeconstructSubmitTool,
   mdeskRewriteReviewTool,
   mdeskRewriteScoreTool,
   mdeskScriptGenerateTool,

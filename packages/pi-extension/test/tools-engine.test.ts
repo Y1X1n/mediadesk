@@ -4,6 +4,7 @@ import {
   engineTools,
   mdeskDedupCheckTool,
   mdeskDeaiRewriteTool,
+  mdeskDeconstructSubmitTool,
   mdeskRewriteReviewTool,
   mdeskRewriteScoreTool,
   mdeskScriptGenerateTool,
@@ -15,13 +16,14 @@ const CTX = {} as ExtensionToolContext;
 const SHEET = '20260101_120000_abcd';
 
 describe('S2 AI 工具骨架', () => {
-  it('注册七个 mdesk_* 工具，名称唯一', () => {
+  it('注册五个 mdesk_* 工具，名称唯一', () => {
     const names = engineTools.map((tool) => tool.name);
     expect(names).toEqual([
       'mdesk_script_generate',
       'mdesk_script_select',
       'mdesk_deai_rewrite',
       'mdesk_dedup_check',
+      'mdesk_deconstruct_submit',
       'mdesk_rewrite_review',
       'mdesk_rewrite_score',
       'mdesk_task_status',
@@ -222,6 +224,58 @@ describe('S2 AI 工具骨架', () => {
         CTX,
       ),
     ).rejects.toThrow('aborted');
+  });
+});
+
+describe('V22 拆解工具', () => {
+  it('授权评论通过；重复 id/空文本拒绝', async () => {
+    const ok = await mdeskDeconstructSubmitTool.execute(
+      'dec-1',
+      {
+        account_id: 'acc_a',
+        sheet_id: SHEET,
+        comments: [{ id: 'c1', text: '求备料清单', source: 'user_export', authorized: true }],
+      },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(ok.isError).not.toBe(true);
+    expect(ok.details).toMatchObject({
+      ok: true,
+      tool: 'mdesk_deconstruct_submit',
+      comments: 1,
+      source: 'authorized_only',
+    });
+
+    const duplicate = await mdeskDeconstructSubmitTool.execute(
+      'dec-2',
+      {
+        account_id: 'acc_a',
+        sheet_id: SHEET,
+        comments: [
+          { id: 'c1', text: 'a', source: 'official_api', authorized: true },
+          { id: 'c1', text: 'b', source: 'official_api', authorized: true },
+        ],
+      },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(duplicate.isError).toBe(true);
+
+    const empty = await mdeskDeconstructSubmitTool.execute(
+      'dec-3',
+      {
+        account_id: 'acc_a',
+        sheet_id: SHEET,
+        comments: [{ id: 'c1', text: '  ', source: 'official_api', authorized: true }],
+      },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(empty.isError).toBe(true);
   });
 });
 

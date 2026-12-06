@@ -14,6 +14,7 @@ import {
 import {
   parseAsr,
   parseCorpusMeta,
+  parseDeconstructReport,
   parseRenderManifest,
   parseEditPlan,
   parseHandbook,
@@ -279,5 +280,70 @@ describe('路径字段拒绝逃逸/绝对/反斜杠', () => {
     };
     sheet.step2_script['selected_final'] = `${'a'.repeat(250)}.md`;
     expect(catchMdesk(() => parseSheet(sheet)).code).toBe('MD_SCHEMA_INVALID');
+  });
+});
+describe('deconstruct_report 契约校验', () => {
+  const base = (): Record<string, unknown> => ({
+    schema_version: 1,
+    account_id: 'acc_dec',
+    sheet_id: '20260101_120000_abcd',
+    source_kind: 'asr_json',
+    source_hash: 'a'.repeat(64),
+    duration_ms: 5000,
+    transcript: {
+      segments: [{ start_ms: 0, end_ms: 2500, text: '第一句。', chars: 4 }, { start_ms: 2500, end_ms: 5000, text: '第二句。', chars: 4 }],
+      chars: 6,
+      text: '第一句。第二句。',
+    },
+    hook: { text: '第一句。', start_ms: 0, end_ms: 2500, why: '开场' },
+    structure: [{ role: 'hook', start_ms: 0, end_ms: 2500, summary: '开场', quote: '第一句。' }],
+    emotion_turns: [],
+    conversion: { cta: null, design: '无' },
+    comments_used: 0,
+    pain_points: [],
+    reuse_suggestions: ['复用开场'],
+    disclaimer: '仅供参考',
+    cache_hit: false,
+    created_at: '2026-01-01T00:00:00.000Z',
+  });
+
+  it('合法报告通过', () => {
+    expect(() => parseDeconstructReport(base())).not.toThrow();
+  });
+
+  it('transcript.text 必须等于 segments 拼接', () => {
+    const value = base();
+    (value['transcript'] as Record<string, unknown>)['text'] = '不一致';
+    expect(() => parseDeconstructReport(value)).toThrow(/deconstruct_report/);
+  });
+
+  it('segment 越界与重叠被拒', () => {
+    const over = base();
+    (over['transcript'] as { segments: Array<Record<string, number>> })['segments'][1]!['end_ms'] = 6000;
+    expect(() => parseDeconstructReport(over)).toThrow();
+    const overlap = base();
+    (overlap['transcript'] as { segments: Array<Record<string, number>> })['segments'][1]!['start_ms'] = 2000;
+    expect(() => parseDeconstructReport(overlap)).toThrow();
+  });
+
+  it('无评论却编造痛点被拒', () => {
+    const value = base();
+    value['pain_points'] = [{ text: '编造', count: 1, comment_ids: ['c1'] }];
+    expect(() => parseDeconstructReport(value)).toThrow();
+  });
+
+  it('结构节点与钩子超 duration 被拒', () => {
+    const structure = base();
+    (structure['structure'] as Array<Record<string, number>>)[0]!['end_ms'] = 9000;
+    expect(() => parseDeconstructReport(structure)).toThrow();
+    const hook = base();
+    (hook['hook'] as Record<string, number>)['end_ms'] = 9000;
+    expect(() => parseDeconstructReport(hook)).toThrow();
+  });
+
+  it('未知字段被 strict 拒绝', () => {
+    const value = base();
+    value['extra'] = true;
+    expect(() => parseDeconstructReport(value)).toThrow();
   });
 });

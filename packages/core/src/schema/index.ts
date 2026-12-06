@@ -139,6 +139,15 @@ export {
   type ScriptVariantId,
 } from './script-variant.js';
 export {
+  DECONSTRUCT_PARAMS_VERSION,
+  DECONSTRUCT_SOURCE_KINDS,
+  deconstructReportSchema,
+  parseDeconstructReport,
+  type DeconstructReport,
+  type DeconstructSourceKind,
+  type DeconstructTranscriptSegment,
+} from './deconstruct.js';
+export {
   REWRITE_SECTIONS,
   REWRITE_STYLES,
   REWRITE_STYLE_LABELS,
