@@ -84,6 +84,7 @@ function createWindow(): BrowserWindow {
     minWidth: 1280,
     minHeight: 800,
     show: false,
+    skipTaskbar: process.env['MEDESK_E2E'] === '1' || process.env['MEDESK_HEADLESS'] === '1',
     title: '媒体编导台',
     backgroundColor: '#F6F3EC',
     webPreferences: {
@@ -98,6 +99,10 @@ function createWindow(): BrowserWindow {
   };
   const window = new BrowserWindow(options);
   window.once('ready-to-show', () => {
+    // E2E/无头模式不调用 show()，避免抢用户前台焦点；截图由 Playwright 走 CDP 完成。
+    if (process.env['MEDESK_E2E'] === '1' || process.env['MEDESK_HEADLESS'] === '1') {
+      return;
+    }
     window.show();
   });
   if (isDev) {

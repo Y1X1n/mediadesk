@@ -11,7 +11,10 @@
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
     "test": "vitest run",
-    "e2e:desktop": "playwright test --config playwright.config.ts"
+    "e2e:desktop": "playwright test --config playwright.config.ts",
+    "dist:dir": "electron-vite build && electron-builder --dir",
+    "dist:nsis": "electron-vite build && electron-builder --win nsis --x64",
+    "icon": "node ../../scripts/generate-icon.mjs"
   },
   "dependencies": {
     "@mediadesk/core": "workspace:*",
@@ -20,7 +23,8 @@
     "zod": "4.6.7",
     "@mediadesk/radar": "workspace:*",
     "@mediadesk/deconstruct": "workspace:*",
-    "@mediadesk/credits": "workspace:*"
+    "@mediadesk/credits": "workspace:*",
+    "@mediadesk/connectors": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

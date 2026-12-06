@@ -101,6 +101,27 @@ export const rewriteFinalizeSchema = sheetInput
   })
   .strict();
 
+export const onboardingUpdateSchema = z
+  .object({
+    root: z.string().min(1).max(500).nullable().optional(),
+    accountId: z.string().min(1).max(64).nullable().optional(),
+    providersConfigured: z.boolean().optional(),
+    asrMode: z.enum(['cloud', 'local']).nullable().optional(),
+    cloudConsent: z.boolean().optional(),
+    complianceAccepted: z.boolean().optional(),
+    skipped: z.boolean().optional(),
+  })
+  .strict();
+
+export const secureSetSchema = z
+  .object({
+    name: z.string().regex(/^[a-z][a-z0-9_.:-]{1,63}$/),
+    value: z.string().min(1).max(8192),
+  })
+  .strict();
+
+export const secureRemoveSchema = z.object({ name: z.string().regex(/^[a-z][a-z0-9_.:-]{1,63}$/) }).strict();
+
 export function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
   const result = schema.safeParse(payload);
   if (!result.success) {
@@ -111,3 +132,24 @@ export function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
   }
   return result.data;
 }
+
+export const connectorConnectSchema = z
+  .object({
+    platform: z.string().min(1).max(32),
+    displayName: z.string().min(1).max(80),
+    authKind: z.enum(['oauth2', 'api_key', 'appid_secret', 'manual_import']),
+    accountId: accountIdSchema.optional(),
+    externalId: z.string().min(1).max(200).optional(),
+    fields: z.record(z.string().min(1).max(40), z.string().min(1).max(8192)).optional(),
+    envKeys: z.array(z.string().regex(/^[A-Z][A-Z0-9_]+$/)).max(10).optional(),
+  })
+  .strict();
+
+export const connectorAccountSchema = z
+  .object({
+    platformAccountId: z.string().regex(/^pa_[a-f0-9]{8}$/),
+    accountId: accountIdSchema.optional(),
+  })
+  .strict();
+
+export const connectorListSchema = z.object({ accountId: accountIdSchema.optional() }).strict();

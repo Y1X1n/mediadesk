@@ -20,6 +20,7 @@ import type {
   UiError,
 } from '../../shared/ipc';
 import { NewSheetModal } from './components/NewSheetModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
@@ -172,6 +173,7 @@ export default function App() {
   const [agentInfo, setAgentInfo] = useState<AgentInfoDto | null>(null);
   const [agentError, setAgentError] = useState<UiError | null>(null);
   const [showNewSheet, setShowNewSheet] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
   // 外壳路由：哈希 #/board|radar|deconstruct|rewrite|publish；兼容旧 view 语义。
@@ -301,6 +303,18 @@ export default function App() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // 首启：向导未完成（或跳过未记录）时自动打开；可重入。
+  useEffect(() => {
+    if (loading || fatalError !== null) {
+      return;
+    }
+    void window.mdesk.onboarding.get().then((result) => {
+      if (result.ok && !result.data.complete) {
+        setShowOnboarding(true);
+      }
+    });
+  }, [loading, fatalError]);
 
   useEffect(() => {
     selectedAccountRef.current = selectedAccountId;
@@ -482,18 +496,27 @@ export default function App() {
       onRefresh={() => void loadAll()}
       fill={view === 'board'}
       topbarActions={(
-        <button
-          type="button"
-          className="primary-button"
-          data-testid="new-sheet-button"
-          disabled={accounts.length === 0}
-          onClick={() => setShowNewSheet(true)}
-        >
-          新建制片单
-        </button>
+        <>
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="onboarding-button"
+            onClick={() => setShowOnboarding(true)}
+          >
+            设置向导
+          </button>
+          <button
+            type="button"
+            className="primary-button"
+            data-testid="new-sheet-button"
+            disabled={accounts.length === 0}
+            onClick={() => setShowNewSheet(true)}
+          >
+            新建制片单
+          </button>
+        </>
       )}
     >
-
       {loading ? (
         <LoadingSkeleton />
       ) : fatalError !== null ? (
@@ -800,6 +823,7 @@ export default function App() {
                 <WorkflowPanel
                   detail={detail}
                   onTask={handleTaskCreated}
+                  videoDisabled={info?.capabilities.videoRender !== true}
                   onRefresh={() => {
                     if (selectedAccountId !== null && selectedSheetId !== null) {
                       void loadDetail(selectedAccountId, selectedSheetId);
@@ -835,6 +859,15 @@ export default function App() {
             />
           </aside>
         </div>
+      )}
+      {showOnboarding && (
+        <OnboardingModal
+          onClose={() => setShowOnboarding(false)}
+          onFinished={() => {
+            setShowOnboarding(false);
+            void loadAll();
+          }}
+        />
       )}
       {showNewSheet && (
         <NewSheetModal

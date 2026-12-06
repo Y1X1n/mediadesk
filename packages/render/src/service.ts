@@ -2,8 +2,10 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   MdeskError,
+  assertCapability,
   isAccountId,
   isSheetId,
+  loadCapabilities,
   parseEditPlan,
   parseRenderManifest,
   parseSheet,
@@ -35,6 +37,8 @@ export interface RunSheetRenderOptions {
   retries?: number;
   now?: () => Date;
   homeDir?: string;
+  /** 能力开关覆盖（测试/显式恢复）；缺省读取 root/config/capabilities.json + 环境变量。 */
+  capabilities?: { video_render: boolean; jianying_export: boolean };
 }
 
 export interface SheetRenderReference {
@@ -246,6 +250,9 @@ async function readFfmpegVersion(ffmpegPath: string): Promise<string> {
 export async function runSheetRender(
   options: RunSheetRenderOptions,
 ): Promise<RenderPipelineResult & { subtitleUsed: boolean }> {
+  // 默认禁用：在读取 manifest/调用 ffmpeg 之前就拒绝，保证零副作用。
+  const capabilities = options.capabilities ?? (await loadCapabilities(options.root, options.env ?? process.env));
+  assertCapability(capabilities, 'video_render');
   const { manifest } = await loadSheetRenderManifest(options);
   const result = await runRenderPipeline({
     root: options.root,

@@ -185,6 +185,7 @@ export {
   type RewriteVariant,
 } from './rewrite.js';
 export {
+
   WECHAT_AUTHOR_MAX,
   WECHAT_CONTENT_MAX_BYTES,
   WECHAT_CONTENT_MAX_CHARS,
@@ -203,3 +204,19 @@ export {
   type WechatTheme,
   type WechatTitleCandidate,
 } from './wechat.js';
+export {
+  CONNECTOR_AUTH_KINDS,
+  CONNECTOR_PLATFORMS,
+  CONNECTOR_PLATFORM_LABELS,
+  CONNECTOR_STATUSES,
+  CREDENTIAL_REF_PATTERN,
+  PLATFORM_ACCOUNT_ID_PATTERN,
+  parsePlatformAccount,
+  platformAccountSchema,
+  type ConnectorAuthKind,
+  type ConnectorPlatform,
+  type ConnectorStatus,
+  type PlatformAccount,
+  type PlatformCapabilityFlags,
+} from './platform-account.js';
+
