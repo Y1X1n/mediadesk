@@ -184,3 +184,22 @@ export {
   type RewriteTitleCandidate,
   type RewriteVariant,
 } from './rewrite.js';
+export {
+  WECHAT_AUTHOR_MAX,
+  WECHAT_CONTENT_MAX_BYTES,
+  WECHAT_CONTENT_MAX_CHARS,
+  WECHAT_COVER_HEIGHT,
+  WECHAT_COVER_WIDTH,
+  WECHAT_DIGEST_MAX,
+  WECHAT_IMAGE_MAX_BYTES,
+  WECHAT_IMAGE_TYPES,
+  WECHAT_THEMES,
+  WECHAT_THEME_LABELS,
+  WECHAT_TITLE_MAX,
+  parseWechatArticle,
+  wechatArticleSchema,
+  type WechatArticle,
+  type WechatImage,
+  type WechatTheme,
+  type WechatTitleCandidate,
+} from './wechat.js';

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="400" viewBox="0 0 940 400" role="img" aria-label="三小时卖出三十份">
+  <rect width="940" height="400" fill="#fbf8f3"/>
+  <rect x="0" y="0" width="10" height="400" fill="#a0522d"/>
+  <text x="48" y="120" font-family="&apos;Songti SC&apos;, &apos;SimSun&apos;, Georgia, serif" font-size="18" fill="#8a7a66">杂志</text>
+  <text x="48" y="196" font-family="&apos;Songti SC&apos;, &apos;SimSun&apos;, Georgia, serif" font-size="44" font-weight="700" fill="#a0522d">三小时卖出三十份</text>
+  <text x="48" y="330" font-family="&apos;Songti SC&apos;, &apos;SimSun&apos;, Georgia, serif" font-size="20" fill="#2a2118">店主</text>
+  <rect x="48" y="352" width="96" height="4" fill="#c98a5e"/>
+</svg>
