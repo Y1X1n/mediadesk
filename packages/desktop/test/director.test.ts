@@ -477,3 +477,67 @@ describe('桌面编导数据层补充分支（locator 变体/缺失参考）', (
     }
   });
 });
+
+describe('F05 桌面立项（幂等）', () => {
+  it('批准后 adopt 新建一张 sheet；再次 adopt 返回既有；listProposals 暴露 sheetId', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      await initAccount({ root, id: ACCOUNT, mode: 1, name: '立项', role: '店主', audience: '顾客' });
+      const referenceId = await seedReference(root);
+      const data = new DirectorData({ root, now: NOW, chiefEditorId: 'chief_wang' });
+      const extracted = await data.extractAngles({
+        accountId: ACCOUNT,
+        referenceId,
+        segments: [{ start_ms: 0, end_ms: 2000, text: '今天卖了30份。', speaker: '店主' }],
+      });
+      const candidate = extracted.candidates[0]!;
+      const saved = await data.saveAngle({
+        accountId: ACCOUNT,
+        referenceId,
+        statement: candidate.statement,
+        audience: candidate.audience,
+        locator: candidate.locator,
+        rationale: '数字建立可信度',
+        createdBy: 'editor',
+      });
+      const round = await data.runDiscussion({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angleId],
+        referenceIds: [referenceId],
+        ownMedia: [{ mediaId: 'own_1', startMs: 0, endMs: 2000, text: '今天卖了30份。', speaker: '店主' }],
+        referenceSegments: [
+          { referenceId, segments: [{ start_ms: 0, end_ms: 2000, text: '今天卖了30份。', speaker: '店主' }] },
+        ],
+      });
+      const proposalId = round.proposals[0]!.proposalId;
+
+      await data.decide({
+        accountId: ACCOUNT,
+        proposalId,
+        decidedBy: 'chief_wang',
+        outcome: 'approve',
+        reason: '核心事实已核对',
+        confirmedFacts: ['30份可证'],
+      });
+      // 显式 coreStory/ownMediaIds/timeRange 覆盖带入分支。
+      const first = await data.adopt({
+        accountId: ACCOUNT,
+        proposalId,
+        coreStory: '自定义核心事实',
+        ownMediaIds: ['own_1'],
+        timeRange: { start_ms: 0, end_ms: 2000 },
+      });
+      expect(first.created).toBe(true);
+      const second = await data.adopt({ accountId: ACCOUNT, proposalId });
+      expect(second).toEqual({ proposalId, sheetId: first.sheetId, created: false });
+
+      const listed = await data.listProposals(ACCOUNT);
+      const entry = listed.find((proposal) => proposal.proposalId === proposalId);
+      expect(entry?.status).toBe('filed');
+      expect(entry?.sheetId).toBe(first.sheetId);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

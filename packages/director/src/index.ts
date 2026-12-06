@@ -8,6 +8,11 @@ export {
   type DirectorErrorCode,
 } from './errors.js';
 export {
+  IDEMPOTENCY_DIR,
+  fileProposal,
+  filingKey,
+} from './filing.js';
+export {
   DECISIONS_ROOT,
   PROPOSALS_ROOT,
   decideProposal,
@@ -41,6 +46,8 @@ export type {
   DecideProposalInput,
   Decision,
   DecisionResult,
+  FileProposalInput,
+  FileProposalResult,
   DiscussionEngine,
   DiscussionInput,
   EvidenceLink,
