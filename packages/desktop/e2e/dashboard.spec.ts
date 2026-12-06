@@ -25,6 +25,9 @@ const REWRITE_EVIDENCE = fileURLToPath(
 const DECONSTRUCT_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.2/deconstruct-ui', import.meta.url),
 );
+const VIDEO_DISABLED_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v3.0/disable-video', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -42,6 +45,7 @@ test.beforeAll(async () => {
   await mkdir(RADAR_EVIDENCE, { recursive: true });
   await mkdir(REWRITE_EVIDENCE, { recursive: true });
   await mkdir(DECONSTRUCT_EVIDENCE, { recursive: true });
+  await mkdir(VIDEO_DISABLED_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -188,6 +192,12 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expectSixColumnsFullyVisible(page);
     await page.screenshot({
       path: join(EVIDENCE, 'desktop-populated-1440x900.png'),
+      fullPage: false,
+    });
+    // 视频禁用说明可见即证据（入口不存在已在上面断言）。
+    await page.getByTestId('video-capability-disabled').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(VIDEO_DISABLED_EVIDENCE, 'desktop-video-disabled-1440x900.png'),
       fullPage: false,
     });
 
