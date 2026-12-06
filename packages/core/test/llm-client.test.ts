@@ -207,3 +207,102 @@ describe('JSON 提取', () => {
     );
   });
 });
+
+describe('LLM 脚本引擎：真实分支', () => {
+  it('generate 缺少 title/hook/body 时抛 FAILED', async () => {
+    const { LlmScriptEngine } = await import('../src/services/ai/llm-script-engine.js');
+    const p = providers();
+    const engine = new LlmScriptEngine({
+      providers: p,
+      env: { DS_KEY: 'sk-test' },
+      fetchImpl: (async () =>
+        jsonResponse({ choices: [{ message: { content: '{"title":"t"}' } }] })) as unknown as typeof fetch,
+    });
+    const handbook = {
+      schema_version: 1,
+      account_id: 'acc_t',
+      mode: 1,
+      persona: { role: '店主', target_audience: '顾客' },
+      editing_rules: { master_template: 'templates/x' },
+    } as never;
+    const sheet = {
+      step1_brief: { goal_type: 'persona' },
+    } as never;
+    await expect(
+      engine.generate({
+        accountId: 'acc_t',
+        sheetId: '20260101_120000_aaaa',
+        variantId: 'v1',
+        angle: 'conflict',
+        attempt: 0,
+        systemPrompt: 'sys',
+        untrustedContext: 'ctx',
+        sheet,
+        handbook,
+      }),
+    ).rejects.toMatchObject({ code: LLM_ENGINE_FAILED });
+  });
+
+  it('generate 成功时补默认时长', async () => {
+    const { LlmScriptEngine } = await import('../src/services/ai/llm-script-engine.js');
+    const engine = new LlmScriptEngine({
+      providers: providers(),
+      env: { DS_KEY: 'sk-test' },
+      fetchImpl: (async () =>
+        jsonResponse({
+          choices: [
+            { message: { content: '{"title":"t","hook":"h","body_markdown":"一二三四五六七八九十","cta":"c"}' } },
+          ],
+        })) as unknown as typeof fetch,
+    });
+    const result = await engine.generate({
+      accountId: 'acc_t',
+      sheetId: '20260101_120000_aaaa',
+      variantId: 'v1',
+      angle: 'conflict',
+      attempt: 0,
+      systemPrompt: 'sys',
+      untrustedContext: 'ctx',
+      sheet: { step1_brief: { goal_type: null } } as never,
+      handbook: {
+        schema_version: 1,
+        account_id: 'acc_t',
+        mode: 2,
+        persona: { role: '博主', target_audience: '粉丝', catchphrases: ['说实话'], taboo_words: ['第一'], conversion_cta: '关注' },
+        editing_rules: { master_template: 'templates/x' },
+      } as never,
+    });
+    expect(result.title).toBe('t');
+    expect(result.estimated_duration_sec).toBeGreaterThan(0);
+  });
+
+  it('deaiQa 与 dedupRewrite 返回空时抛 FAILED', async () => {
+    const { LlmScriptEngine } = await import('../src/services/ai/llm-script-engine.js');
+    const engine = new LlmScriptEngine({
+      providers: providers(),
+      env: { DS_KEY: 'sk-test' },
+      fetchImpl: (async () =>
+        jsonResponse({ choices: [{ message: { content: '   ' } }] })) as unknown as typeof fetch,
+    });
+    await expect(
+      engine.deaiQa({
+        accountId: 'a',
+        sheetId: 's',
+        text: 'x',
+        blacklistHits: ['赋能'],
+        catchphrases: [],
+        systemPrompt: 'sys',
+      }),
+    ).rejects.toMatchObject({ code: LLM_ENGINE_FAILED });
+    await expect(
+      engine.dedupRewrite({
+        accountId: 'a',
+        sheetId: 's',
+        text: 'x',
+        maxSimilarity: 0.4,
+        matchedSheetIds: ['s1'],
+        systemPrompt: 'sys',
+      }),
+    ).rejects.toMatchObject({ code: LLM_ENGINE_FAILED });
+  });
+});
