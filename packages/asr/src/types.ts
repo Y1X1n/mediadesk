@@ -3,6 +3,8 @@ import type { AsrBudgetOptions } from './budget.js';
 
 export type AsrProvider =
   | 'cloud-whisper'
+  | 'deepseek-asr'
+  /** 已取消：本地 faster-whisper（Issue #23 改派 DeepSeek 云端）；保留类型仅为兼容旧数据。 */
   | 'local-faster-whisper'
   | 'local-whisper-cpp';
 
@@ -21,6 +23,12 @@ export interface AsrTranscription {
   costEstimateCny?: number;
   /** 抽取后音频的 SHA-256；只用于审计/取证，不包含音频内容。 */
   checksum?: string;
+  /** 时间轴来源：exact（剪映识别字幕等真实时间戳）或 estimated（按字符权重估算）。 */
+  timingMode?: 'exact' | 'estimated';
+  /** 估算方法标识，便于审计与回归。 */
+  timingSource?: string;
+  /** 估算置信度；DeepSeek ASR 无时间戳时为 low。 */
+  timingConfidence?: 'low' | 'medium' | 'high';
 }
 
 export interface AsrInput {
