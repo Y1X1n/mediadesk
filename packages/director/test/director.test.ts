@@ -378,17 +378,6 @@ describe('离线 fixture 引擎（确定性）', () => {
       expect(ok.proposals[0]?.verify.every((finding) => finding.verdict === 'ok')).toBe(true);
       expect(ok.proposals[0]?.evidence[0]?.time_range).toEqual({ start_ms: 0, end_ms: 2000 });
 
-      const mismatch = await runProposalRound({
-        accountId: ACCOUNT,
-        goal: 'conversion',
-        angleIds: [saved.angle_id],
-        referenceIds: [reference.reference_id],
-        ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天只卖了20份' }],
-        references: [reference],
-        angles: [saved],
-        engine: createFixtureDiscussionEngine(),
-        now: NOW,
-      });
       // 证据原话为中文数词「三十」，不自动断言；改用含阿拉伯数字的证据验证 mismatch。
       const numeric = await runProposalRound({
         accountId: ACCOUNT,

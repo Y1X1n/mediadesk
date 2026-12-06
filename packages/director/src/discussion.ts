@@ -10,7 +10,6 @@ import {
 } from '@mediadesk/core';
 import { directorError, DIRECTOR_INVALID } from './errors.js';
 import type {
-  DiscussionEngine,
   ProposalDraft,
   ProposalRoundResult,
   ProposalWithBasis,
