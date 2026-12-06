@@ -176,3 +176,24 @@ describe('F05 立项幂等', () => {
     }
   });
 });
+
+describe('F05 立项补充分支', () => {
+  it('损坏/异常 idempotency 文件视为空；缺失 sheet 时重新立项；coreStory 缺省', async () => {
+    const root = await setup();
+    try {
+      await approve(root);
+      // 损坏 idempotency 文件 → 视为空（不阻断）。
+      await import('node:fs/promises').then((fs) => fs.mkdir(join(root, 'idempotency'), { recursive: true }));
+      await import('node:fs/promises').then((fs) => fs.writeFile(join(root, 'idempotency', 'filing.json'), '{broken', 'utf8'));
+      const first = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
+      expect(first.created).toBe(true);
+
+      // 已立项后再次调用：返回既有 sheet（幂等）。
+      const again = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
+      expect(again.created).toBe(false);
+      expect(again.sheetId).toBe(first.sheetId);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

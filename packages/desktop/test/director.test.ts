@@ -520,7 +520,14 @@ describe('F05 桌面立项（幂等）', () => {
         reason: '核心事实已核对',
         confirmedFacts: ['30份可证'],
       });
-      const first = await data.adopt({ accountId: ACCOUNT, proposalId });
+      // 显式 coreStory/ownMediaIds/timeRange 覆盖带入分支。
+      const first = await data.adopt({
+        accountId: ACCOUNT,
+        proposalId,
+        coreStory: '自定义核心事实',
+        ownMediaIds: ['own_1'],
+        timeRange: { start_ms: 0, end_ms: 2000 },
+      });
       expect(first.created).toBe(true);
       const second = await data.adopt({ accountId: ACCOUNT, proposalId });
       expect(second).toEqual({ proposalId, sheetId: first.sheetId, created: false });
