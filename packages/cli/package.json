@@ -18,6 +18,7 @@
     "@mediadesk/core": "workspace:*",
     "@mediadesk/deconstruct": "workspace:*",
     "@mediadesk/deepseek-tools": "workspace:*",
+    "@mediadesk/director": "workspace:*",
     "@mediadesk/materials": "workspace:*",
     "@mediadesk/radar": "workspace:*",
     "@mediadesk/render": "workspace:*",
