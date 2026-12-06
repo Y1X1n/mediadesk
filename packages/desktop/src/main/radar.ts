@@ -102,6 +102,7 @@ function toItemDto(item: RadarItem): RadarItemDto {
     title: item.title,
     excerpt: item.excerpt,
     followers: item.followers,
+    fansUnknown: item.followers === null,
     likes: item.likes,
     saves: item.saves,
     plays: item.plays,

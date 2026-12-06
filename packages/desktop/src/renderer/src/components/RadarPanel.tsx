@@ -381,7 +381,13 @@ export function RadarPanel({ accountId, accounts }: Props) {
                     </td>
                     <td>{item.source}</td>
                     <td>{item.form ?? 'N/A'}</td>
-                    <td data-testid="radar-followers">{formatNumber(item.followers)}</td>
+                    <td data-testid="radar-followers">
+                      {item.fansUnknown ? (
+                        <span className="fans-unknown" title="粉丝数未知，不参与低粉/赞粉比筛选">未知</span>
+                      ) : (
+                        formatNumber(item.followers)
+                      )}
+                    </td>
                     <td>{formatNumber(item.likes)}</td>
                     <td>{formatNumber(item.saves)}</td>
                     <td>{formatNumber(item.plays)}</td>

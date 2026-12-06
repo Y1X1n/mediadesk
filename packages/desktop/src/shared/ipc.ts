@@ -303,6 +303,8 @@ export interface RadarItemDto {
   title: string;
   excerpt: string;
   followers: number | null;
+  /** 粉丝未知（null ≠ 0）；依赖粉丝的筛选会排除该条。 */
+  fansUnknown: boolean;
   likes: number | null;
   saves: number | null;
   plays: number | null;
