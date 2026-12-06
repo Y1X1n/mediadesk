@@ -161,6 +161,10 @@ export class DeepseekToolsClient {
     const controller = new AbortController();
     const onExternalAbort = (): void => controller.abort(abortReason(request.signal as AbortSignal));
     request.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    // 调用方传入已取消的 signal 时，addEventListener 不会再触发，必须立即传播。
+    if (request.signal?.aborted === true) {
+      controller.abort(abortReason(request.signal));
+    }
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
