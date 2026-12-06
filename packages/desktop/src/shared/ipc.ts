@@ -220,6 +220,41 @@ export interface CreateSheetTaskInput {
 export interface ScriptTaskInput {
   accountId: string;
   sheetId: string;
+  /** 显式离线演示（fixture）；缺省走真实模型 providers.json。 */
+  offline?: boolean | undefined;
+}
+
+export interface ScriptVersionDto {
+  versionId: string;
+  origin: 'model' | 'human';
+  author: string;
+  contentRef: string;
+  factRefs: string[];
+  revision: number;
+  finalized: boolean;
+  parentVersionId: string | null;
+  createdAt: string;
+}
+
+export interface ScriptVersionListDto {
+  revision: number;
+  selectedVersionId: string | null;
+  finalized: boolean;
+  versions: ScriptVersionDto[];
+}
+
+export interface ScriptVersionRecordResultDto {
+  dropped: boolean;
+  reason: string | null;
+  version: ScriptVersionDto;
+  factChanges: Array<{ fact: string; missing_numbers: string[] }>;
+  revision: number;
+}
+
+export interface ScriptVersionSelectResultDto {
+  version: ScriptVersionDto;
+  factChanges: Array<{ fact: string; missing_numbers: string[] }>;
+  revision: number;
 }
 
 export interface SelectScriptTaskInput extends ScriptTaskInput {
@@ -854,5 +889,27 @@ export interface MediaDeskApi {
     removeTopic(input: { accountId: string; topicId: string }): Promise<UiResult<{ topicId: string }>>;
     exportCsv(input: RadarFilterInput): Promise<UiResult<RadarCsvDto>>;
     importReferences(input: { accountId: string; filePath: string }): Promise<UiResult<RadarImportResultDto>>;
+  };
+  /** F06 脚本版本：三态列表 / 记录人工稿 / 选定定稿 / 提词稿。 */
+  scriptVersion: {
+    list(input: { accountId: string; sheetId: string }): Promise<UiResult<ScriptVersionListDto>>;
+    recordHuman(input: {
+      accountId: string;
+      sheetId: string;
+      content: string;
+      author: string;
+      factRefs?: string[] | undefined;
+    }): Promise<UiResult<ScriptVersionRecordResultDto>>;
+    select(input: {
+      accountId: string;
+      sheetId: string;
+      versionId: string;
+      confirmFacts?: boolean | undefined;
+    }): Promise<UiResult<ScriptVersionSelectResultDto>>;
+    teleprompter(input: {
+      accountId: string;
+      sheetId: string;
+      versionId: string;
+    }): Promise<UiResult<{ versionId: string; text: string }>>;
   };
 }

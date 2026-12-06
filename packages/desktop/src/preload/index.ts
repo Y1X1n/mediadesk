@@ -25,6 +25,9 @@ import type {
   RadarImportResultDto,
   RadarSearchDto,
   RadarTopicDto,
+  ScriptVersionListDto,
+  ScriptVersionRecordResultDto,
+  ScriptVersionSelectResultDto,
   SheetReadDto,
   SheetsDto,
   TaskDto,
@@ -167,6 +170,22 @@ const api: MediaDeskApi = {
     createSheet: (input) =>
       ipcRenderer.invoke('mdesk:deconstruct:create-sheet', input) as Promise<
         UiResult<DeconstructCreateSheetResult>
+      >,
+  },
+  scriptVersion: {
+    list: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:list', input) as Promise<UiResult<ScriptVersionListDto>>,
+    recordHuman: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:record-human', input) as Promise<
+        UiResult<ScriptVersionRecordResultDto>
+      >,
+    select: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:select', input) as Promise<
+        UiResult<ScriptVersionSelectResultDto>
+      >,
+    teleprompter: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:teleprompter', input) as Promise<
+        UiResult<{ versionId: string; text: string }>
       >,
   },
   radar: {

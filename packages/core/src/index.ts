@@ -218,6 +218,9 @@ export type {
   GenerateScriptVariantsOptions,
   GenerateScriptVariantsResult,
   GeneratedScript,
+  FactChange,
+  RecordScriptVersionInput,
+  RecordScriptVersionResult,
   ScriptBudgetOptions,
   ScriptGenerateInput,
   ScriptGenerationEngine,
@@ -225,4 +228,18 @@ export type {
   ScriptVariantFailure,
   SelectScriptOptions,
   SelectScriptResult,
+  SelectVersionResult,
 } from './services/script/types.js';
+export {
+  SCRIPT_STALE_VERSION,
+  SCRIPT_VERSION_INVALID,
+  SCRIPT_VERSIONS_DIR,
+  SCRIPT_VERSIONS_INDEX,
+  checkFactsChanged,
+  deriveFactRefs,
+  readScriptVersionContent,
+  readScriptVersionIndex,
+  recordScriptVersion,
+  selectScriptVersion,
+  toTeleprompterText,
+} from './services/script/versions.js';
