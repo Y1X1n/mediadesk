@@ -125,6 +125,20 @@ export {
   type PromptOptions,
 } from './services/ai/prompts.js';
 export {
+  LLM_ENGINE_AUTH,
+  LLM_ENGINE_DISABLED,
+  LLM_ENGINE_FAILED,
+  LLM_ENGINE_TIMEOUT,
+  LlmClient,
+  extractJsonObject,
+  resolveChannelCredentials,
+  type ChatCompletionRequest,
+  type ChatCompletionResult,
+  type ChatMessage,
+  type LlmClientOptions,
+} from './services/ai/llm-client.js';
+export { LlmScriptEngine, type RealEngineOptions } from './services/ai/llm-script-engine.js';
+export {
   SCRIPT_GENERATION_FAILED,
   SCRIPT_VARIANT_FAILED,
   VARIANT_IDS,
