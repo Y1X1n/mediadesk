@@ -670,6 +670,65 @@ export interface ConnectorVerifyResultDto {
   account: ConnectorAccountDto;
 }
 
+export interface TrendPointDto {
+  date: string;
+  followers: number | null;
+  reads: number | null;
+  plays: number | null;
+  dailyNew: number | null;
+}
+
+export interface PlatformSummaryDto {
+  platform: string;
+  platformAccountId: string;
+  displayName: string;
+  followers: number | null;
+  reads: number | null;
+  plays: number | null;
+  dailyNew: number | null;
+  lastObservedAt: string | null;
+  followersShare: number | null;
+}
+
+export interface DataCenterWorkDto {
+  workId: string;
+  platform: string;
+  title: string | null;
+  url: string | null;
+  reads: number | null;
+  likes: number | null;
+  plays: number | null;
+}
+
+export interface DataCenterSummaryDto {
+  accountId: string;
+  windowDays: 7 | 14;
+  totals: {
+    followers: number | null;
+    reads: number | null;
+    plays: number | null;
+    dailyNew: number | null;
+  };
+  trend: TrendPointDto[];
+  platforms: PlatformSummaryDto[];
+  works: DataCenterWorkDto[];
+  sync: { connected: number; missing: number; lastSyncedAt: string | null };
+}
+
+export interface MetricsImportInput {
+  accountId: string;
+  content: string;
+}
+
+export interface MetricsImportResultDto {
+  added: number;
+  updated: number;
+  duplicate: number;
+  keptExisting: number;
+  failed: Array<{ line: number; reason: string }>;
+  total: number;
+}
+
 export interface ConnectorConnectInput {
   platform: string;
   displayName: string;
@@ -787,6 +846,10 @@ export interface MediaDeskApi {
       accountId?: string | undefined;
     }): Promise<UiResult<ConnectorVerifyResultDto>>;
     disconnect(input: { platformAccountId: string }): Promise<UiResult<ConnectorAccountDto>>;
+  };
+  dataCenter: {
+    summary(input: { accountId: string; windowDays: 7 | 14 }): Promise<UiResult<DataCenterSummaryDto>>;
+    importMetrics(input: MetricsImportInput): Promise<UiResult<MetricsImportResultDto>>;
   };
   accounts: {
     list(): Promise<UiResult<AccountsDto>>;

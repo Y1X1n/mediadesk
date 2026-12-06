@@ -9,6 +9,8 @@ import type {
   ArtifactPreviewDto,
   ConnectorAccountDto,
   ConnectorVerifyResultDto,
+  DataCenterSummaryDto,
+  MetricsImportResultDto,
   DeconstructCreateSheetResult,
   DeconstructReportDto,
   MediaDeskApi,
@@ -86,6 +88,14 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:connectors:verify', input) as Promise<UiResult<ConnectorVerifyResultDto>>,
     disconnect: (input) =>
       ipcRenderer.invoke('mdesk:connectors:disconnect', input) as Promise<UiResult<ConnectorAccountDto>>,
+  },
+  dataCenter: {
+    summary: (input) =>
+      ipcRenderer.invoke('mdesk:data-center:summary', input) as Promise<UiResult<DataCenterSummaryDto>>,
+    importMetrics: (input) =>
+      ipcRenderer.invoke('mdesk:data-center:import-metrics', input) as Promise<
+        UiResult<MetricsImportResultDto>
+      >,
   },
   sheets: {
     list: (input) =>
