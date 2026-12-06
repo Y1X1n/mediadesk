@@ -51,6 +51,11 @@ export {
   type FixtureAdapterOptions,
 } from './adapters.js';
 export {
+  createDeepseekSearchAdapter,
+  type DeepseekSearchHit,
+  type DeepseekSearchOptions,
+} from './deepseek-search-adapter.js';
+export {
   createRadarRuntime,
   defaultRadarConfigPath,
   type RadarRuntime,

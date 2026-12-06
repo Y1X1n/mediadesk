@@ -3,6 +3,7 @@ import type {
   AccountsDto,
   AngleDto,
   AngleExtractResultDto,
+  DecisionHistoryDto,
   DiscussionRoundDto,
   AgentInfoDto,
   AppInfoDto,
@@ -21,6 +22,7 @@ import type {
   DiagnosticsResultDto,
   OnboardingDto,
   OnboardingUpdateInput,
+  ProposalSummaryDto,
   SecureStatusDto,
   RadarConfigDto,
   RadarCsvDto,
@@ -70,6 +72,16 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:director:list-angles', input) as Promise<UiResult<{ angles: AngleDto[] }>>,
     runDiscussion: (input) =>
       ipcRenderer.invoke('mdesk:director:run-discussion', input) as Promise<UiResult<DiscussionRoundDto>>,
+    listProposals: (input) =>
+      ipcRenderer.invoke('mdesk:director:list-proposals', input) as Promise<
+        UiResult<{ proposals: ProposalSummaryDto[] }>
+      >,
+    decisionHistory: (input) =>
+      ipcRenderer.invoke('mdesk:director:decision-history', input) as Promise<UiResult<DecisionHistoryDto>>,
+    decide: (input) =>
+      ipcRenderer.invoke('mdesk:director:decide', input) as Promise<UiResult<DecisionHistoryDto>>,
+    resubmit: (input) =>
+      ipcRenderer.invoke('mdesk:director:resubmit', input) as Promise<UiResult<ProposalSummaryDto>>,
     keepReference: (input) =>
       ipcRenderer.invoke('mdesk:director:keep-reference', input) as Promise<UiResult<{ referenceId: string }>>,
   },
