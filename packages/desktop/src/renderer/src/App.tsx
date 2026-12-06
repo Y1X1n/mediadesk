@@ -26,6 +26,7 @@ import { ScriptVersionPanel } from './components/ScriptVersionPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
+import { DataCenterPanel } from './components/DataCenterPanel';
 import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
 import { DiscussionPanel } from './components/DiscussionPanel';
@@ -555,8 +556,10 @@ export default function App() {
           <DeconstructPanel accountId={selectedAccountId} accounts={accounts} />
         </div>
       ) : (
-        <div className="three-columns">
-          <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">
+        <>
+          <DataCenterPanel accountId={selectedAccountId} />
+          <div className="three-columns">
+            <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">
             <div className="panel-heading">
               <h2>账号</h2>
               <span className="panel-hint">只读</span>
@@ -846,6 +849,15 @@ export default function App() {
                     }
                   }}
                 />
+                <ScriptVersionPanel
+                  accountId={detail.sheet.accountId}
+                  sheetId={detail.sheet.sheetId}
+                  onRefresh={() => {
+                    if (selectedAccountId !== null && selectedSheetId !== null) {
+                      void loadDetail(selectedAccountId, selectedSheetId);
+                    }
+                  }}
+                />
                 {artifactPreview !== null && (
                   <div className="artifact-preview" data-testid="artifact-preview">
                     <div className="panel-heading"><h3>产物预览</h3><button type="button" className="text-button" onClick={() => setArtifactPreview(null)}>关闭</button></div>
@@ -874,7 +886,8 @@ export default function App() {
               onRetry={(task) => void handleTaskRetry(task)}
             />
           </aside>
-        </div>
+          </div>
+        </>
       )}
       {showOnboarding && (
         <OnboardingModal

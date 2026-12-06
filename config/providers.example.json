@@ -68,8 +68,8 @@
     },
     "tts": {
       "enabled": false,
-      "voice": "default",
-      "format": "mp3",
+      "voice": "stella",
+      "format": "wav",
       "max_chars_per_request": 2000
     },
     "ocr": {

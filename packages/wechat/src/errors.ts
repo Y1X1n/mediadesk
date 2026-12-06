@@ -6,6 +6,10 @@ export const WECHAT_LIMIT = 'MD_WECHAT_LIMIT';
 export const WECHAT_IMAGE = 'MD_WECHAT_IMAGE';
 export const WECHAT_ENGINE_FAILED = 'MD_WECHAT_ENGINE_FAILED';
 export const WECHAT_ARTICLE_INVALID = 'MD_WECHAT_ARTICLE_INVALID';
+export const WECHAT_CREDENTIAL_MISSING = 'MD_WECHAT_CREDENTIAL_MISSING';
+export const WECHAT_IP_NOT_ALLOWED = 'MD_WECHAT_IP_NOT_ALLOWED';
+export const WECHAT_AUTH_FAILED = 'MD_WECHAT_AUTH_FAILED';
+export const WECHAT_API_FAILED = 'MD_WECHAT_API_FAILED';
 
 export type WechatErrorCode =
   | typeof WECHAT_INVALID
@@ -13,7 +17,11 @@ export type WechatErrorCode =
   | typeof WECHAT_LIMIT
   | typeof WECHAT_IMAGE
   | typeof WECHAT_ENGINE_FAILED
-  | typeof WECHAT_ARTICLE_INVALID;
+  | typeof WECHAT_ARTICLE_INVALID
+  | typeof WECHAT_CREDENTIAL_MISSING
+  | typeof WECHAT_IP_NOT_ALLOWED
+  | typeof WECHAT_AUTH_FAILED
+  | typeof WECHAT_API_FAILED;
 
 export function wechatError(
   code: WechatErrorCode,

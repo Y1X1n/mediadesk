@@ -14,6 +14,7 @@ import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } 
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
 import { ConnectorData } from './connectors.js';
+import { DataCenterData } from './data-center.js';
 import { DirectorData } from './director.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
@@ -30,9 +31,15 @@ import {
   connectorAccountSchema,
   connectorConnectSchema,
   connectorListSchema,
+  directorDecideSchema,
+  dataCenterSummarySchema,
+  metricsImportSchema,
   directorDiscussionSchema,
+  directorExtractFromReportSchema,
   directorExtractSchema,
   directorKeepReferenceSchema,
+  directorProposalInputSchema,
+  directorKeepReportReferenceSchema,
   directorSaveAngleSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
@@ -124,6 +131,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
   const connectors = new ConnectorData({ appDir });
+  const dataCenter = new DataCenterData(context.root, connectors);
   const director = new DirectorData({ root: context.root });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
@@ -437,6 +445,20 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  ipcMain.handle('mdesk:director:extract-angles-from-report', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorExtractFromReportSchema, payload);
+      return director.extractAnglesFromReport(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:keep-report-reference', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorKeepReportReferenceSchema, payload);
+      return director.keepReportReference(input);
+    });
+  });
+
   ipcMain.handle('mdesk:director:save-angle', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(directorSaveAngleSchema, payload);
@@ -455,6 +477,34 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(directorDiscussionSchema, payload);
       return director.runDiscussion(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:list-proposals', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return { proposals: await director.listProposals(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decision-history', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.decisionHistory(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decide', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorDecideSchema, payload);
+      return director.decide(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:resubmit', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.resubmit(input);
     });
   });
 
@@ -504,6 +554,20 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(connectorListSchema, payload ?? {});
       return { accounts: await connectors.list(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:data-center:summary', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(dataCenterSummarySchema, payload);
+      return dataCenter.summary(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:data-center:import-metrics', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(metricsImportSchema, payload);
+      return dataCenter.importMetrics(input);
     });
   });
 

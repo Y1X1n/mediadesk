@@ -2,14 +2,27 @@ export {
   DIRECTOR_ENGINE_FAILED,
   DIRECTOR_EVIDENCE_INVALID,
   DIRECTOR_INVALID,
+  DIRECTOR_NOT_CHIEF,
   DIRECTOR_NOT_FOUND,
   directorError,
   type DirectorErrorCode,
 } from './errors.js';
 export {
+  DECISIONS_ROOT,
+  PROPOSALS_ROOT,
+  decideProposal,
+  listDecisions,
+  listProposals,
+  readProposal,
+  resubmitProposal,
+  saveProposal,
+} from './decisions.js';
+export {
   ANGLES_ROOT,
   extractAngle,
+  resolveAngleLocator,
   saveAngle,
+  type AngleLocatorResolution,
 } from './angles.js';
 export {
   runProposalRound,
@@ -25,6 +38,9 @@ export type {
   AngleEngine,
   AngleExtractionResult,
   AngleLocator,
+  DecideProposalInput,
+  Decision,
+  DecisionResult,
   DiscussionEngine,
   DiscussionInput,
   EvidenceLink,
