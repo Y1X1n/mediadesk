@@ -261,7 +261,6 @@ describe('剪映草稿导出（fixture 母版）', () => {
       const templateBefore = await readFile(join(workspace.templateDir, 'draft_content.json'), 'utf8');
 
       const result = await exportJianyingDraft({
-        root: workspace.root,
         templateDir: workspace.templateDir,
         draftRoot: workspace.draftRoot,
         draftName: '媒体桌测试草稿',
@@ -321,8 +320,7 @@ describe('剪映草稿导出（fixture 母版）', () => {
       );
       const error = await catchMdesk(
         exportJianyingDraft({
-          root: workspace.root,
-          templateDir: workspace.templateDir,
+            templateDir: workspace.templateDir,
           draftRoot: workspace.draftRoot,
           draftName: 'unsupported',
           versions: parseJianyingVersions(versions()),
@@ -346,7 +344,6 @@ describe('剪映草稿导出（fixture 母版）', () => {
       await writeFile(join(existing, 'draft_content.json'), '{"keep":true}');
 
       const base = {
-        root: workspace.root,
         templateDir: workspace.templateDir,
         draftRoot: workspace.draftRoot,
         versions: parsedVersions,
@@ -379,8 +376,7 @@ describe('剪映草稿导出（fixture 母版）', () => {
       const templateBefore = await readFile(join(workspace.templateDir, 'draft_content.json'), 'utf8');
       const error = await catchMdesk(
         exportJianyingDraft({
-          root: workspace.root,
-          templateDir: workspace.templateDir,
+            templateDir: workspace.templateDir,
           draftRoot: workspace.draftRoot,
           draftName: 'rollback',
           versions: parseJianyingVersions(versions()),

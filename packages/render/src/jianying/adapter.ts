@@ -69,7 +69,6 @@ export class JianyingAdapter {
   async exportDraft(request: JianyingExportRequest): Promise<JianyingExportResult> {
     const draftRoot = request.draftRoot ?? this.options.draftRoot ?? (await locateDraftRoot(this.options)).dir;
     return exportJianyingDraft({
-      root: '',
       templateDir: request.templateDir,
       draftRoot,
       draftName: request.draftName,

@@ -8,7 +8,6 @@ import { assertSupportedVersion, detectDraftVersion, type JianyingVersionEntry, 
 export const JIANYING_TIME_UNIT = 1000;
 
 export interface JianyingExportOptions {
-  root: string;
   /** 母版目录（绝对路径，通常为工作区 templates/<name>）。 */
   templateDir: string;
   /** 草稿根目录（剪映默认目录或用户配置）。 */
