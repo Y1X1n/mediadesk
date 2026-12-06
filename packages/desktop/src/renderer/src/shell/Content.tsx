@@ -1,0 +1,16 @@
+import type { ReactNode } from 'react';
+
+interface ContentProps {
+  children: ReactNode;
+  /** 内容区 testId，便于 E2E 断言。 */
+  testId?: string;
+}
+
+/** 内容区容器：统一留白与滚动边界，保证 1440×900 无横向滚动。 */
+export function Content({ children, testId = 'shell-content' }: ContentProps) {
+  return (
+    <main className="shell-content" data-testid={testId}>
+      <div className="shell-content-inner">{children}</div>
+    </main>
+  );
+}
