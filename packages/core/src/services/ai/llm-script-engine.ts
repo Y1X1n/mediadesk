@@ -98,6 +98,7 @@ export class LlmScriptEngine implements ScriptGenerationEngine {
       input.untrustedContext,
       '',
       '要求：必须忠实于素材中的事实与数字，不得编造或改动数字、单位、人物关系；语言口语化、短句、有气口；不要出现「赋能、抓手、闭环、颗粒度」等 AI 腔词汇。',
+      '重要：hook 是视频第一句，body_markdown 必须紧接着 hook 往下讲，严禁在正文开头重复或改写 hook 的内容。',
     ]
       .filter((line) => line !== '')
       .join('\n');
@@ -119,7 +120,7 @@ export class LlmScriptEngine implements ScriptGenerationEngine {
     const parsed = extractJsonObject<Partial<GeneratedScript>>(result.content);
     const title = typeof parsed.title === 'string' ? parsed.title.trim() : '';
     const hook = typeof parsed.hook === 'string' ? parsed.hook.trim() : '';
-    const body = typeof parsed.body_markdown === 'string' ? parsed.body_markdown.trim() : '';
+    let body = typeof parsed.body_markdown === 'string' ? parsed.body_markdown.trim() : '';
     const cta = typeof parsed.cta === 'string' ? parsed.cta.trim() : '';
     if (title.length === 0 || hook.length === 0 || body.length === 0) {
       throw new MdeskError(LLM_ENGINE_FAILED, '模型输出缺少 title/hook/body_markdown', {
@@ -127,6 +128,26 @@ export class LlmScriptEngine implements ScriptGenerationEngine {
         details: { variantId: input.variantId },
       });
     }
+    // 模型常把 hook 同时写进正文首段，导致 script_final.md 中 Hook 重复出现。
+    // 若正文首段与 hook 高度重叠（去掉标点空白后相等或包含），移除该段。
+    const stripPunct = (text: string): string =>
+      text.replace(/[\s，。！？；：、,.!?;:…—–\-“”‘’（）()【】《》「」『』〈〉·~～"']/g, '');
+    const normHook = stripPunct(hook);
+    if (normHook.length > 0 && body.length > 0) {
+      const paragraphs = body.split(/\n\s*\n/);
+      const firstNorm = stripPunct(paragraphs[0] ?? '');
+      const duplicated =
+        firstNorm === normHook ||
+        (normHook.length >= 8 && firstNorm.includes(normHook)) ||
+        (firstNorm.length >= 8 && normHook.includes(firstNorm));
+      if (duplicated && paragraphs.length > 1) {
+        body = paragraphs.slice(1).join('\n\n').trim();
+      }
+    }
+    if (body.length === 0) {
+      body = hook;
+    }
+
     const duration = typeof parsed.estimated_duration_sec === 'number' && parsed.estimated_duration_sec > 0
       ? Math.round(parsed.estimated_duration_sec)
       : Math.max(15, Math.round(Array.from(body).length / 5));
