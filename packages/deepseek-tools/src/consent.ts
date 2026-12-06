@@ -13,6 +13,13 @@ export interface ConsentRecord {
   vendor: string;
 }
 
+/** 磁盘上的同意文件：按 scope 分键存储，多次授权互不覆盖。 */
+interface ConsentFile {
+  schema_version: 1;
+  /** key = scope，value = 该 scope 的同意记录。 */
+  consents: Partial<Record<ConsentScope, ConsentRecord>>;
+}
+
 export interface ConsentOptions {
   appDir?: string;
   consentPath?: string;
@@ -48,6 +55,23 @@ function isConsentRecord(value: unknown, scope: ConsentScope, vendor: string): v
   );
 }
 
+/** 读取同意文件；损坏或缺失返回空记录集，不抛错。 */
+async function readConsentFile(path: string): Promise<ConsentFile> {
+  try {
+    const raw = JSON.parse(await readFile(path, 'utf8')) as unknown;
+    if (typeof raw !== 'object' || raw === null) {
+      return { schema_version: 1, consents: {} };
+    }
+    const consents = (raw as { consents?: unknown }).consents;
+    if (typeof consents !== 'object' || consents === null) {
+      return { schema_version: 1, consents: {} };
+    }
+    return { schema_version: 1, consents: consents as ConsentFile['consents'] };
+  } catch {
+    return { schema_version: 1, consents: {} };
+  }
+}
+
 /** 记录显式同意（调用方必须在 UI 上获得用户明确确认后才调用）。 */
 export async function grantConsent(options: ConsentOptions, scope: ConsentScope): Promise<ConsentRecord> {
   const vendor = options.vendor ?? 'deepseek';
@@ -59,18 +83,20 @@ export async function grantConsent(options: ConsentOptions, scope: ConsentScope)
   };
   const path = consentFilePath(options);
   await mkdir(dirname(path), { recursive: true });
-  await atomicWriteJson(path, record);
+  // 先读后合并：保留其他 scope 的既有同意，避免互相撤销。
+  const current = await readConsentFile(path);
+  const next: ConsentFile = {
+    schema_version: 1,
+    consents: { ...current.consents, [scope]: record },
+  };
+  await atomicWriteJson(path, next);
   return record;
 }
 
 export async function hasConsent(options: ConsentOptions, scope: ConsentScope): Promise<boolean> {
   const vendor = options.vendor ?? 'deepseek';
-  try {
-    const raw = JSON.parse(await readFile(consentFilePath(options), 'utf8')) as unknown;
-    return isConsentRecord(raw, scope, vendor);
-  } catch {
-    return false;
-  }
+  const file = await readConsentFile(consentFilePath(options));
+  return isConsentRecord(file.consents[scope], scope, vendor);
 }
 
 /** 上传前强制检查；缺失即拒绝，不缓存跨用户同意。 */
@@ -82,4 +108,17 @@ export async function assertConsent(options: ConsentOptions, scope: ConsentScope
     remediation: `先在设置中显式同意「${SCOPE_LABELS[scope]}」；同意只针对 DeepSeek 工具，不跨供应商复用`,
     details: { scope, consent_required: true },
   });
+}
+
+/** 撤销单个 scope 的同意；不影响其他 scope。 */
+export async function revokeConsent(options: ConsentOptions, scope: ConsentScope): Promise<void> {
+  const path = consentFilePath(options);
+  const current = await readConsentFile(path);
+  if (current.consents[scope] === undefined) {
+    return;
+  }
+  const consents = { ...current.consents };
+  delete consents[scope];
+  await mkdir(dirname(path), { recursive: true });
+  await atomicWriteJson(path, { schema_version: 1, consents });
 }

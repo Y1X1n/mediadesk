@@ -9,6 +9,7 @@ import {
   grantConsent,
   hasConsent,
   assertConsent,
+  revokeConsent,
   legacyAsrLedgerPath,
   readToolBudget,
   reserveToolBudget,
@@ -173,6 +174,56 @@ describe('上传同意', () => {
       expect(await hasConsent({ ...options, vendor: 'other' }, 'asr_upload')).toBe(false);
     } finally {
       await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('同意按 scope 分键存储（互不覆盖）', () => {
+  it('先同意 asr 再同意 tts，asr 同意仍然有效', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ds-consent-'));
+    const options = { consentPath: join(dir, 'consent.json') };
+    try {
+      await grantConsent(options, 'asr_upload');
+      expect(await hasConsent(options, 'asr_upload')).toBe(true);
+
+      await grantConsent(options, 'tts_text');
+      expect(await hasConsent(options, 'tts_text')).toBe(true);
+      // 关键回归：第二次授权不得撤销第一次。
+      expect(await hasConsent(options, 'asr_upload')).toBe(true);
+
+      await expect(assertConsent(options, 'asr_upload')).resolves.toBeUndefined();
+      await expect(assertConsent(options, 'tts_text')).resolves.toBeUndefined();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('撤销单个 scope 不影响其他 scope', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ds-consent-'));
+    const options = { consentPath: join(dir, 'consent.json') };
+    try {
+      await grantConsent(options, 'asr_upload');
+      await grantConsent(options, 'tts_text');
+      await revokeConsent(options, 'asr_upload');
+      expect(await hasConsent(options, 'asr_upload')).toBe(false);
+      expect(await hasConsent(options, 'tts_text')).toBe(true);
+      await expect(assertConsent(options, 'asr_upload')).rejects.toMatchObject({
+        code: 'MD_DS_TOOLS_AUTH',
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('vendor 不匹配时同意无效', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'ds-consent-'));
+    const options = { consentPath: join(dir, 'consent.json'), vendor: 'other-vendor' };
+    try {
+      await grantConsent(options, 'asr_upload');
+      expect(await hasConsent(options, 'asr_upload')).toBe(true);
+      expect(await hasConsent({ ...options, vendor: 'deepseek' }, 'asr_upload')).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
   });
 });
