@@ -3,6 +3,8 @@ import type { AsrBudgetOptions } from './budget.js';
 
 export type AsrProvider =
   | 'cloud-whisper'
+  | 'deepseek-asr'
+  /** 已取消：本地 faster-whisper（Issue #23 改派 DeepSeek 云端）；保留类型仅为兼容旧数据。 */
   | 'local-faster-whisper'
   | 'local-whisper-cpp';
 
