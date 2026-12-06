@@ -17,6 +17,9 @@ export interface JianyingExportOptions {
   draftName: string;
   versions: JianyingVersionsFile;
   manifest: RenderManifest;
+  /** 测试注入：写入 draft_content.json；默认原子写。 */
+  writeDraftContent?: (path: string, content: JianyingDraftContent) => Promise<void>;
+  now?: () => Date;
 }
 
 export interface JianyingDraftSegment {
@@ -227,10 +230,18 @@ export async function exportJianyingDraft(options: JianyingExportOptions): Promi
     });
   }
   const checksum = await sha256File(templateContent);
+  const writeDraftContent =
+    options.writeDraftContent ??
+    ((path: string, value: JianyingDraftContent) => atomicWriteJson(path, value));
   try {
     await cp(templateDir, targetDir, { recursive: true, errorOnExist: true, force: false });
-    const content = buildDraftContent(manifest, version, new Date().toISOString(), checksum);
-    await atomicWriteJson(join(targetDir, 'draft_content.json'), content);
+    const content = buildDraftContent(
+      manifest,
+      version,
+      (options.now?.() ?? new Date()).toISOString(),
+      checksum,
+    );
+    await writeDraftContent(join(targetDir, 'draft_content.json'), content);
     const trackCounts = {
       video: content.tracks.filter((track) => track.type === 'video').reduce((sum, track) => sum + track.segments.length, 0),
       text: content.tracks.filter((track) => track.type === 'text').reduce((sum, track) => sum + track.segments.length, 0),
