@@ -405,7 +405,9 @@ test('Step 1–3 可执行：新建确认、3 版脚本、人工选择、筹备�
     await expect(page.getByTestId('new-sheet-modal')).toBeVisible();
     await expect(page.getByTestId('step1-goal')).toHaveJSProperty('required', true);
     await page.getByTestId('step1-idea').fill('早上七点开门备料，老客带新客的真实一天。');
-    await page.getByTestId('step1-confirm').check();
+    // 受控 checkbox：click + 断言 checked，避免 .check() 在重渲染竞争下误判。
+    await page.getByTestId('step1-confirm').click();
+    await expect(page.getByTestId('step1-confirm')).toBeChecked();
     await page.getByTestId('step1-submit').click();
     await expect(page.getByTestId('new-sheet-modal')).toBeVisible();
     await expect(page.getByTestId('sheet-card')).toHaveCount(0);
