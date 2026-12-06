@@ -9,7 +9,7 @@ import {
   WECHAT_API_FAILED,
   WECHAT_IMAGE,
   type WechatErrorCode,
-} from './errors.js';
+} from '../errors.js';
 
 /**
  * 微信公众号官方 API 适配器（V22-WX2 / Issue #47）。
@@ -18,11 +18,14 @@ import {
  * - 凭据：AppID（非密）+ AppSecret（调用方从 safeStorage 解密后注入，**本模块不落盘/不打印**）。
  * - 所有请求经注入 fetch（离线 fixture 可测），超时/错误统一映射。
  * - 无凭据 → 全链禁用（MD_WECHAT_CREDENTIAL_MISSING），不伪造。
- * - access_token 缓存于内存（带过期），过期/401 后刷新一次。
+ * - access_token 缓存于内存（提前 5 分钟过期），过期/401 后刷新一次。
  * - 发布仅认证主体；40164 = 出口 IP 不在白名单，给出可操作诊断。
  */
 
 export const WECHAT_API_BASE = 'https://api.weixin.qq.com';
+
+/** access_token 提前刷新余量：5 分钟（官方有效期一般 7200s）。 */
+export const WECHAT_TOKEN_REFRESH_AHEAD_MS = 300_000;
 
 /** 官方错误码 → 可操作诊断（中文）。 */
 export const WECHAT_ERROR_HINTS: Record<number, { code: WechatErrorCode; hint: string }> = {
@@ -214,9 +217,11 @@ export class WechatApiClient {
         details: { reason: 'token_missing' },
       });
     }
-    // 提前 60s 过期，避免临界。
-    const ttlMs = (typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 7200) * 1000 - 60_000;
-    this.token = { token, expiresAt: this.nowMs() + Math.max(ttlMs, 60_000) };
+    // 提前 5 分钟过期，避免临界；短有效期不后延，立即过期并下次刷新。
+    const ttlMs =
+      (typeof expiresIn === 'number' && expiresIn > 0 ? expiresIn : 7200) * 1000 -
+      WECHAT_TOKEN_REFRESH_AHEAD_MS;
+    this.token = { token, expiresAt: this.nowMs() + Math.max(ttlMs, 0) };
     this.options.logger?.debug('wechat.token', { token_hash: sha8(token) });
     return token;
   }
