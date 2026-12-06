@@ -6,6 +6,7 @@ import { MdeskError, parseDeconstructReport, parseSheet } from '@mediadesk/core'
 import {
   DECONSTRUCT_STYLES,
   buildDeconstructVariants,
+  validateVariantDraft,
   deconstruct,
   scoreDeconstructReport,
   type DeconstructAnalysis,
@@ -306,6 +307,91 @@ describe('拆解下半程：3 版新稿', () => {
         expect(failure.code).toBe('MD_DECONSTRUCT_ENGINE_FAILED');
       }
       expect(DECONSTRUCT_STYLES).toEqual(['oral', 'insight', 'story']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('拆解下半程：输入校验', () => {
+  it('非法草稿/风格组合/空去 AI 味结果被拒绝', async () => {
+    expect(() =>
+      validateVariantDraft({
+        title: '',
+        hook: 'x',
+        body_markdown: 'x',
+        cta: 'x',
+        estimated_duration_sec: 30,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'MD_DECONSTRUCT_ENGINE_FAILED' }));
+    expect(() =>
+      validateVariantDraft({
+        title: 'x',
+        hook: 'x',
+        body_markdown: 'x',
+        cta: 'x',
+        estimated_duration_sec: 1000,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'MD_DECONSTRUCT_ENGINE_FAILED' }));
+
+    const root = await makeRoot();
+    try {
+      const report = parseDeconstructReport({
+        schema_version: 1,
+        account_id: ACCOUNT,
+        sheet_id: SHEET,
+        source_kind: 'asr_json',
+        source_hash: 'a'.repeat(64),
+        duration_ms: 8000,
+        transcript: {
+          segments: SEGMENTS.map((segment) => ({
+            ...segment,
+            chars: Array.from(segment.text).length,
+          })),
+          chars: Array.from(SEGMENTS.map((segment) => segment.text).join('')).length,
+          text: SEGMENTS.map((segment) => segment.text).join(''),
+        },
+        hook: ANALYSIS.hook,
+        structure: ANALYSIS.structure,
+        emotion_turns: ANALYSIS.emotion_turns,
+        conversion: ANALYSIS.conversion,
+        comments_used: 0,
+        pain_points: [],
+        reuse_suggestions: ANALYSIS.reuse_suggestions,
+        disclaimer: 'x',
+        cache_hit: false,
+        created_at: '2026-01-03T00:00:00.000Z',
+      });
+      const base = {
+        report,
+        engine: variantEngine(),
+        persona: { role: '店主', targetAudience: '顾客' },
+        deai: {
+          blacklist: { schema_version: 1 as const, terms: [], patterns: [] },
+          catchphrases: [],
+          systemPrompt: 'deai',
+        },
+        maxRetries: 0,
+        now: NOW,
+      };
+      await expect(
+        buildDeconstructVariants({
+          ...base,
+          styles: ['oral', 'oral', 'story'] as never,
+        }),
+      ).rejects.toMatchObject({ code: 'MD_DECONSTRUCT_INVALID' });
+
+      const emptyDeai = await buildDeconstructVariants({
+        ...base,
+        engine: {
+          ...variantEngine(),
+          async deaiQa() {
+            return '   ';
+          },
+        },
+      });
+      expect(emptyDeai.variants).toHaveLength(0);
+      expect(emptyDeai.failures).toHaveLength(3);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

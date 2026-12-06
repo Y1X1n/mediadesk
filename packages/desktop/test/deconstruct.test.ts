@@ -3,7 +3,12 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initAccount, parseSheet } from '@mediadesk/core';
-import { DeconstructData, FileDeconstructCache } from '../src/main/deconstruct.js';
+import {
+  DeconstructData,
+  FileDeconstructCache,
+  LedgerDeconstructCredits,
+} from '../src/main/deconstruct.js';
+import { CreditsLedger } from '@mediadesk/credits';
 
 const SHEET = '20260102_120000_abcd';
 const NOW = () => new Date('2026-01-03T03:04:05.000Z');
@@ -134,6 +139,36 @@ describe('桌面拆解数据层：3 版/评分/缓存免扣/选题', () => {
       expect(sheet.step1_brief.core_story).toContain('三小时卖出三十份');
     } finally {
       await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('FileDeconstructCache：损坏 JSON 删除、无过期字段保留；积分适配 cacheHit/无映射不结算', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mdesk-dec-cache2-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-dec-ledger-'));
+    try {
+      const cache = new FileDeconstructCache(dir, NOW);
+      const corrupt = 'b'.repeat(64);
+      await writeFile(join(dir, `${corrupt}.json`), '{broken', 'utf8');
+      expect(await cache.get(corrupt)).toBeUndefined();
+
+      const noExpiry = 'c'.repeat(64);
+      await cache.set(noExpiry, { value: 2 });
+      expect(await cache.get(noExpiry)).toMatchObject({ value: 2 });
+
+      const ledger = new CreditsLedger({ appDir, now: NOW });
+      await ledger.claimTrial('acc_decui');
+      const credits = new LedgerDeconstructCredits(ledger, 'acc_decui');
+      // 无映射的 reservation 不结算/不退款（units>0 但 id 未知）。
+      await credits.commit({ id: 'unknown', units: 1 });
+      await credits.rollback({ id: 'unknown', units: 1 });
+      const summary = await ledger.getSummary('acc_decui');
+      expect(summary.balance).toBe(100);
+      // units=0（缓存命中）不结算。
+      await credits.commit({ id: 'cache_x', units: 0 });
+      expect((await ledger.getSummary('acc_decui')).balance).toBe(100);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });
     }
   });
