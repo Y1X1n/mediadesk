@@ -31,21 +31,27 @@ async function makeEnv(): Promise<{ appDir: string; pythonPath: string; modelDir
 }
 
 type MockMode =
-  | { kind: 'segments'; lines: string[]; exitCode?: number }
+  | { kind: 'segments'; lines: string[]; exitCode?: number; stderr?: string }
   | { kind: 'error'; code: string; message?: string; exitCode?: number }
   | { kind: 'crash'; exitCode?: number }
   | { kind: 'cancel'; marker?: string; lines?: string[] }
-  | { kind: 'no-done'; lines: string[] };
+  | { kind: 'no-done'; lines: string[] }
+  | { kind: 'hang' };
 
 /**
  * mock sidecar：用当前 Node 进程冒充 python，按协议读 stdin、写 JSONL。
  * 不依赖 Python/模型，验证 segment 解析、取消行、崩溃与超时映射。
  */
-function mockSpawn(mode: MockMode | { kind: 'health'; raw: string }) {
+function mockSpawn(mode: MockMode | { kind: 'health'; raw: string; stderr?: string }) {
   return (_command: string, args: string[]) => {
     if (args.includes('--health')) {
       const raw = mode.kind === 'health' ? mode.raw : '{}';
-      return spawn(process.execPath, ['-e', `process.stdout.write(${JSON.stringify(raw)})`], { windowsHide: true });
+      const stderr = mode.kind === 'health' ? (mode.stderr ?? '') : '';
+      return spawn(
+        process.execPath,
+        ['-e', `process.stdout.write(${JSON.stringify(raw)});process.stderr.write(${JSON.stringify(stderr)})`],
+        { windowsHide: true },
+      );
     }
     const spec = JSON.stringify(mode);
     const code = `
@@ -55,8 +61,9 @@ function finish(exit){setTimeout(()=>process.exit(exit),20);}
 function start(){
   if(emitted)return; emitted=true;
   if(spec.kind==='segments'||spec.kind==='no-done'){
-    for(const line of spec.lines){out(JSON.parse(line));}
-    finish(spec.exitCode??(spec.kind==='no-done'?0:0));
+    for(const line of spec.lines){process.stdout.write(line+String.fromCharCode(10));}
+    if(spec.stderr){process.stderr.write(spec.stderr);}
+    finish(spec.exitCode??0);
   }else if(spec.kind==='error'){
     out({type:'error',code:spec.code,message:spec.message??'mock-error'});
     finish(spec.exitCode??4);
@@ -66,17 +73,19 @@ function start(){
     if(spec.marker){fs.writeFileSync(spec.marker,'cancel');}
     out({type:'error',code:'MD_ASR_LOCAL_CANCELLED',message:'已取消'});
     finish(130);
+  }else if(spec.kind==='hang'){
+    setInterval(()=>{},1000);
   }
 }
 process.stdin.on('data',(chunk)=>{buffer+=chunk.toString();
   while(buffer.includes(String.fromCharCode(10))){
     const index=buffer.indexOf(String.fromCharCode(10));const line=buffer.slice(0,index);buffer=buffer.slice(index+1);
     if(line.trim()==='cancel'){start();return;}
-    if(!emitted&&spec.kind!=='cancel'){start();}
+    if(!emitted&&spec.kind!=='cancel'&&spec.kind!=='hang'){start();}
   }
 });
-process.stdin.on('end',()=>{if(!emitted)start();});
-setTimeout(()=>{if(spec.kind==='cancel'||spec.kind==='crash'){/* 等待 cancel 行 */}else if(!emitted){start();}},50);
+process.stdin.on('end',()=>{if(!emitted&&spec.kind!=='cancel'&&spec.kind!=='hang')start();});
+setTimeout(()=>{if(spec.kind==='cancel'||spec.kind==='crash'||spec.kind==='hang'){/* 等待 cancel 行 */}else if(!emitted){start();}},50);
 `;
     return spawn(process.execPath, ['-e', code], { windowsHide: true });
   };
