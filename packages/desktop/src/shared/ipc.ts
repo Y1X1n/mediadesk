@@ -797,6 +797,8 @@ export interface DiscussionProposalDto {
   verify: DiscussionFindingDto[];
   review: Array<{ kind: string; detail: string; basis: string }>;
   gaps: Array<{ kind: string; note: string }>;
+  /** 反对意见（保留，不因状态丢弃）。 */
+  objections: Array<{ by: string; reason: string; at: string }>;
 }
 
 export interface DiscussionRoundDto {

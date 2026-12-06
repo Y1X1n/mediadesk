@@ -325,6 +325,11 @@ export function DiscussionPanel({ accountId }: Props) {
                     复审 {finding.kind}：{finding.detail}
                   </li>
                 ))}
+                {selected.objections.map((objection, index) => (
+                  <li key={`objection-${String(index)}`} data-testid="discussion-objection" className="finding finding-mismatch">
+                    异议（{objection.by}）：{objection.reason}
+                  </li>
+                ))}
                 {selected.gaps.map((gap, index) => (
                   <li key={`gap-${String(index)}`} data-testid="discussion-gap">
                     缺口 {gap.kind}：{gap.note}

@@ -511,9 +511,148 @@ describe('F03 编导讨论：提案/核查/复审', () => {
     expect(result.proposals[0]?.review[0]?.kind).toBe('duplicate');
     expect(summarizeReview(result.proposals[0]?.review ?? [])).toContain('duplicate');
   });
+
+  it('异议保留：提案带来的反对意见写入 proposal.objections，不因状态丢弃', async () => {
+    const result = await runProposalRound({
+      accountId: ACCOUNT,
+      goal: 'conversion',
+      angleIds: ['ang_11112222'],
+      referenceIds: [reference.reference_id],
+      ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天只卖了20份' }],
+      references: [reference],
+      angles: [],
+      engine: discussionEngine({
+        drafts: [
+          {
+            ...draft('复购故事'),
+            objections: [{ by: 'reviewer_b', reason: '数字与素材不一致，需核实' }],
+          },
+        ],
+        verify: () => [
+          {
+            kind: 'number',
+            verdict: 'mismatch',
+            detail: '提案写“三十份”，素材说“20份”',
+            locator: { source_kind: 'own_media', source_id: 'own_1', start_ms: 0, end_ms: 2000 },
+            basis: '自有素材原话',
+          },
+        ],
+      }),
+      now: NOW,
+    });
+    const entry = result.proposals[0]!;
+    expect(entry.proposal.status).toBe('needs_evidence');
+    expect(entry.proposal.objections).toHaveLength(1);
+    expect(entry.proposal.objections[0]).toMatchObject({ by: 'reviewer_b', reason: '数字与素材不一致，需核实' });
+  });
+
+  it('证据链接可回溯：来源不在本轮选择内（跨组/跨账号）时拒绝', async () => {
+    const foreign = await catchMdesk(
+      runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'traffic',
+        angleIds: ['ang_11112222'],
+        referenceIds: [reference.reference_id],
+        ownMedia: [],
+        references: [reference],
+        angles: [],
+        engine: discussionEngine({
+          drafts: [
+            {
+              ...draft('跨组题'),
+              reference_ids: ['ref_99999999'],
+            },
+          ],
+        }),
+        now: NOW,
+      }),
+    );
+    expect(foreign.code).toBe('MD_DIRECTOR_INVALID');
+    expect(foreign.message).toContain('跨组');
+
+    const foreignEvidence = await catchMdesk(
+      runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'traffic',
+        angleIds: ['ang_11112222'],
+        referenceIds: [reference.reference_id],
+        ownMedia: [],
+        references: [reference],
+        angles: [],
+        engine: discussionEngine({
+          drafts: [
+            {
+              ...draft('证据越界'),
+              evidence: [{ ...draft('x').evidence[0]!, source_id: 'ref_88888888' }],
+            },
+          ],
+        }),
+        now: NOW,
+      }),
+    );
+    expect(foreignEvidence.code).toBe('MD_DIRECTOR_INVALID');
+    expect(foreignEvidence.message).toContain('不可回溯');
+  });
 });
 
 describe('离线 fixture 引擎（确定性）', () => {
+  it('角色/动作对调：核查定位原片并判定 speaker mismatch；复审报分歧', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const swapped: ProposalDraft = {
+      ...draft('对调题'),
+      evidence: [
+        {
+          source_kind: 'own_media',
+          source_id: 'own_1',
+          quote: null,
+          shot_note: '志愿者把备用灯借给居民',
+          speaker: '居民',
+          action_object: '借出备用灯',
+          time_range: { start_ms: 0, end_ms: 2000 },
+          locator_kind: 'transcript',
+          stale: false,
+        },
+      ],
+    };
+    const findings = await engine.verify({
+      draft: swapped,
+      media: [
+        { media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '志愿者把备用灯借给居民。', speaker: '志愿者', action_object: '借出备用灯' },
+      ],
+      references: [reference],
+    });
+    const speakerFinding = findings.find((entry) => entry.kind === 'speaker');
+    expect(speakerFinding?.verdict).toBe('mismatch');
+    expect(speakerFinding?.detail).toContain('角色对调');
+    expect(speakerFinding?.locator).toMatchObject({ source_kind: 'own_media', source_id: 'own_1', start_ms: 0, end_ms: 2000 });
+
+    // 动作/对象不在素材中：missing_evidence，不凭空断言。
+    const missing = await engine.verify({
+      draft: { ...swapped, evidence: [{ ...swapped.evidence[0]!, action_object: '修复成功' }] },
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '志愿者把备用灯借给居民。', speaker: '志愿者' }],
+      references: [reference],
+    });
+    expect(missing.find((entry) => entry.kind === 'object')?.verdict).toBe('missing_evidence');
+
+    // 复审分歧：同一动作/对象执行者不一致。
+    const review = await engine.review({
+      drafts: [
+        {
+          ...swapped,
+          title: 'A 版',
+        },
+        {
+          ...swapped,
+          title: 'B 版',
+          evidence: [{ ...swapped.evidence[0]!, speaker: '志愿者' }],
+        },
+      ],
+      findings: [],
+    });
+    expect(review.some((finding) => finding.kind === 'disagreement')).toBe(true);
+  });
+
   it('角度引擎从每段提取候选（时间定位准确）；讨论引擎核查数字与素材一致/不符', async () => {
     const { createFixtureAngleEngine, createFixtureDiscussionEngine } = await import('../src/index.js');
     const angles = await extractAngle(createFixtureAngleEngine(), {
@@ -671,5 +810,132 @@ describe('离线 fixture 引擎（确定性）', () => {
     const { extractNumbers } = await import('../src/index.js');
     expect(extractNumbers('卖了30份，另有20位，30份重复')).toEqual(['30', '20']);
     expect(extractNumbers('没有数字')).toEqual([]);
+  });
+});
+
+describe('fixture 引擎边界补充（分支覆盖）', () => {
+  it('propose：缺角度/参考/段落 → 空；有角度+参考 → 1 条含证据', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const angle = {
+      schema_version: 1 as const,
+      angle_id: 'ang_11112222',
+      account_id: ACCOUNT,
+      reference_id: reference.reference_id,
+      statement: '用数字建立可信度',
+      audience: '本地餐饮',
+      locator: { kind: 'time' as const, start_ms: 0, end_ms: 2000 },
+      rationale: '数字更有说服力',
+      created_by: 'editor',
+      created_at: '2026-03-01T00:00:00.000Z',
+      updated_at: '2026-03-01T00:00:00.000Z',
+    };
+    const base = {
+      accountId: ACCOUNT,
+      goal: 'traffic' as const,
+      angleIds: ['ang_11112222'],
+      referenceIds: [reference.reference_id],
+      ownMedia: [],
+      references: [reference],
+      angles: [angle],
+    };
+    expect(await engine.propose({ ...base, angles: [] })).toEqual([]);
+    expect(await engine.propose({ ...base, references: [] })).toEqual([]);
+    expect(await engine.propose({ ...base, references: [{ ...reference, segments: [] }] })).toEqual([]);
+    const drafts = await engine.propose(base);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.evidence[0]?.source_kind).toBe('reference');
+
+    // 无证据 → fact missing_evidence。
+    const noEvidence = await engine.verify({ draft: { ...drafts[0]!, evidence: [] }, media: [], references: [reference] });
+    expect(noEvidence[0]?.verdict).toBe('missing_evidence');
+  });
+
+  it('verify：无 speaker/action 声明时仅核对数字或 fact ok；review：无分歧返回空', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const plain = {
+      title: '普通题',
+      audience_reason: '受众',
+      angle_ids: ['ang_11112222'],
+      reference_ids: [reference.reference_id],
+      evidence: [
+        {
+          source_kind: 'own_media' as const,
+          source_id: 'own_1',
+          quote: '今天卖了30份',
+          shot_note: null,
+          speaker: null,
+          action_object: null,
+          time_range: { start_ms: 0, end_ms: 2000 },
+          locator_kind: 'transcript' as const,
+          stale: false,
+        },
+      ],
+      basis: ['依据'],
+    };
+    const ok = await engine.verify({
+      draft: plain,
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天卖了30份' }],
+      references: [reference],
+    });
+    expect(ok.find((entry) => entry.kind === 'number')?.verdict).toBe('ok');
+
+    const noAction = await engine.verify({
+      draft: plain,
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '没有数字' }],
+      references: [reference],
+    });
+    expect(noAction.find((entry) => entry.kind === 'number')?.verdict).toBe('mismatch');
+
+    expect(await engine.review({ drafts: [plain], findings: [] })).toEqual([]);
+  });
+});
+
+describe('fixture 引擎补充分支（speaker ok / shot_note / review 跳过）', () => {
+  const baseDraft = {
+    title: '题',
+    audience_reason: '受众',
+    angle_ids: ['ang_11112222'],
+    reference_ids: [reference.reference_id],
+    basis: ['依据'],
+  };
+
+  it('speaker 一致 → ok 并定位；shot_note 作为证据文本；review 跳过缺动作的草稿', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const consistent = await engine.verify({
+      draft: {
+        ...baseDraft,
+        evidence: [
+          {
+            source_kind: 'own_media',
+            source_id: 'own_1',
+            quote: null,
+            shot_note: '志愿者借出备用灯',
+            speaker: '志愿者',
+            action_object: '借出备用灯',
+            time_range: { start_ms: 0, end_ms: 2000 },
+            locator_kind: 'transcript',
+            stale: false,
+          },
+        ],
+      },
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '志愿者借出备用灯。', speaker: '志愿者', action_object: '借出备用灯' }],
+      references: [reference],
+    });
+    const ok = consistent.find((entry) => entry.kind === 'speaker');
+    expect(ok?.verdict).toBe('ok');
+    expect(ok?.locator).toMatchObject({ source_id: 'own_1' });
+
+    // review：草稿缺 action_object → 跳过（不产生分歧）。
+    const review = await engine.review({
+      drafts: [
+        { ...baseDraft, title: 'A', evidence: [{ source_kind: 'own_media', source_id: 'o', quote: 'x', shot_note: null, speaker: '甲', action_object: null, time_range: { start_ms: 0, end_ms: 1 }, locator_kind: 'transcript', stale: false }] },
+        { ...baseDraft, title: 'B', evidence: [{ source_kind: 'own_media', source_id: 'o', quote: 'x', shot_note: null, speaker: '乙', action_object: null, time_range: { start_ms: 0, end_ms: 1 }, locator_kind: 'transcript', stale: false }] },
+      ],
+      findings: [],
+    });
+    expect(review.filter((finding) => finding.kind === 'disagreement')).toEqual([]);
   });
 });

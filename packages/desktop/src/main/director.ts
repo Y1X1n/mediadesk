@@ -430,6 +430,11 @@ export class DirectorData {
           basis: finding.basis,
         })),
         gaps: entry.proposal.gaps.map((gap) => ({ kind: gap.kind, note: gap.note })),
+        objections: entry.proposal.objections.map((objection) => ({
+          by: objection.by,
+          reason: objection.reason,
+          at: objection.at,
+        })),
       })),
       emptyReason: result.emptyReason,
       startedAt: result.round.started_at,
