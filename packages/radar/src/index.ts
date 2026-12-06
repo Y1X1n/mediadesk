@@ -67,10 +67,13 @@ export { RADAR_CSV_COLUMNS, neutralizeFormula, radarItemsToCsv } from './export.
 export {
   REFERENCES_ROOT,
   importReferences,
+  listReferences,
   parseReferenceCsv,
   type ImportReferencesOptions,
   type ImportReferencesResult,
   type ReferenceImportRowError,
+  type ReferenceListItem,
+  type ReferenceListFilter,
 } from './references.js';
 export type {
   RadarAdapterQuery,

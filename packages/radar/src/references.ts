@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import {
   atomicWriteJson,
   parseReferenceItem,
-  resolveWorkspacePath,
   type ReferenceItem,
+  resolveWorkspacePath,
   type ReferenceLicense,
   type ReferenceUsageScope,
 } from '@mediadesk/core';
@@ -391,4 +391,61 @@ export async function importReferences(options: ImportReferencesOptions): Promis
   }
 
   return { added, updated, duplicate, failed, total: rows.length, batchId };
+}
+
+export interface ReferenceListFilter {
+  root: string;
+  accountId: string;
+  /** 仅返回粉丝 ≤ 阈值的条目；粉丝未知（null）的条目被排除。 */
+  lowFanOnly?: boolean;
+  lowFanThreshold?: number;
+  /** 仅返回赞粉比可计算且 ≥ 阈值的条目；任一指标未知则排除。 */
+  likeFanRatioMin?: number;
+}
+
+export interface ReferenceListItem {
+  item: ReferenceItem;
+  /** 粉丝未知（null ≠ 0）；依赖粉丝的筛选会排除该条。 */
+  fansUnknown: boolean;
+  likeFanRatio: number | null;
+}
+
+function ratioOf(item: ReferenceItem): number | null {
+  const likes = item.metrics.likes;
+  const followers = item.metrics.followers;
+  if (likes === null || followers === null || followers <= 0) {
+    return null;
+  }
+  return Math.round((likes / followers) * 1_000_000) / 1_000_000;
+}
+
+/**
+ * 列出某账号的参考条目并应用粉丝相关筛选：
+ * - lowFanOnly：followers 为 null 的条目不进入（未知 ≠ 低粉）；
+ * - likeFanRatioMin：任一指标为 null 时赞粉比不可计算，同样排除。
+ * 结果始终带 `fansUnknown` 供 UI 显示“未知”。
+ */
+export async function listReferences(filter: ReferenceListFilter): Promise<ReferenceListItem[]> {
+  const all = await readExisting(filter.root);
+  const items: ReferenceListItem[] = [];
+  for (const item of all.values()) {
+    if ((item.account_id ?? '') !== filter.accountId) {
+      continue;
+    }
+    const ratio = ratioOf(item);
+    const fansUnknown = item.metrics.followers === null;
+    if (filter.lowFanOnly === true) {
+      const threshold = filter.lowFanThreshold ?? 5_000;
+      if (fansUnknown || (item.metrics.followers as number) > threshold) {
+        continue;
+      }
+    }
+    if (filter.likeFanRatioMin !== undefined) {
+      if (ratio === null || ratio < filter.likeFanRatioMin) {
+        continue;
+      }
+    }
+    items.push({ item, fansUnknown, likeFanRatio: ratio });
+  }
+  return items.sort((left, right) => right.item.observed_at.localeCompare(left.item.observed_at));
 }

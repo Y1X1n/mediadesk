@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError, parseReferenceItem } from '@mediadesk/core';
-import { REFERENCES_ROOT, importReferences, parseReferenceCsv } from '../src/index.js';
+import { REFERENCES_ROOT, importReferences, listReferences, parseReferenceCsv } from '../src/index.js';
 
 const NOW = () => new Date('2026-02-01T00:00:00.000Z');
 const ACCOUNT = 'acc_ref';
@@ -211,6 +211,41 @@ describe('参考入库（F01）', () => {
       expect(items.map((item) => item['account_id']).sort()).toEqual(['acc_alpha', 'acc_beta']);
       const alphaItems = items.filter((item) => item['account_id'] === 'acc_alpha');
       expect(alphaItems).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('粉丝未知（null）不进入低粉筛选，且结果标记 fansUnknown', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      await importReferences({
+        root,
+        content: csv(
+          row({ source_item_id: 'known', canonical_url: 'https://example.com/known', followers: '800', likes: '80' }),
+          row({ source_item_id: 'unknown', canonical_url: 'https://example.com/unknown', followers: '', likes: '50' }),
+          row({ source_item_id: 'big', canonical_url: 'https://example.com/big', followers: '50000', likes: '500' }),
+        ),
+        accountId: ACCOUNT,
+        now: NOW,
+      });
+      const all = await listReferences({ root, accountId: ACCOUNT });
+      expect(all).toHaveLength(3);
+      const unknown = all.find((entry) => entry.item.source_item_id === 'unknown');
+      expect(unknown?.fansUnknown).toBe(true);
+      expect(unknown?.item.metrics.followers).toBeNull();
+      expect(unknown?.likeFanRatio).toBeNull();
+
+      const low = await listReferences({ root, accountId: ACCOUNT, lowFanOnly: true, lowFanThreshold: 1_000 });
+      expect(low.map((entry) => entry.item.source_item_id)).toEqual(['known']);
+      expect(low.every((entry) => entry.fansUnknown === false)).toBe(true);
+
+      // known: 80/800 = 0.1；big: 500/50000 = 0.01；unknown 无法计算。
+      const ratio = await listReferences({ root, accountId: ACCOUNT, likeFanRatioMin: 0.05 });
+      expect(ratio.map((entry) => entry.item.source_item_id)).toEqual(['known']);
+
+      // 跨账号：其他账号看不到该账号条目。
+      expect(await listReferences({ root, accountId: 'acc_other' })).toHaveLength(0);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
