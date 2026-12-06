@@ -14,6 +14,7 @@
 | Sprint 4 | 完整 6 步/打包/恢复 | 🟡 #30 打包待评审；#29/#31 未开始 |
 | v2.2 Parity | 明日之星工作台对齐 | 🟡 11/16 完成（#46/#49 待评审；#37 待评审） |
 | v2.3 DeepSeek Tools | ASR/TTS/OCR/Search/Fetch、providers v3、封面降级 | 🆕 已建单（#73–#77，Epic #78），未开始 |
+| v3.0 | 编导工作流 F01–F07、外壳重构、视频禁用 | 🆕 已建单（#81–#89，Epic #90），未开始 |
 
 ## 2. 已合并（main）
 
@@ -93,3 +94,11 @@
 - 本地 faster-whisper 取消；DeepSeek ASR 无时间戳，采用 `timing_mode: "estimated"`（分片偏移 + 字符权重），精确时间轴仅剪映字幕。
 - 无 DeepSeek 图像生成：默认本地 SVG 封面模板（2.35:1 / 3:4 / 16:9）。
 - `config/providers.example.json` 已升 schema v3；在 #73 合并前当前 Schema 会判非法，`doctor` 暂不可用 v3 示例。
+
+## 8. v3.0 变更
+
+- 新增 `docs/PRD_v3.0.md`、`docs/DEV_SPEC_v3.0.md`、`docs/TASKS_v3.0.md`、ADR-0016/0017。
+- **不生成视频、不拆分视频**：render 与剪映导出代码保留、默认禁用；桌面不展示入口。
+- UI 外壳重做：左侧四组导航 + 页头 + 内容区；自有品牌；现有功能页迁入。
+- 新增编导工作流：参考入库 → 角度 → 讨论 → 裁决 → 幂等立项 → 真实写稿 → 可追溯交付。
+- Epic #90；功能 Issue #81–#87；横切 #88（视频禁用）、#89（外壳）；milestone `v3.0`。

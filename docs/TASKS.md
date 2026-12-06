@@ -6,6 +6,7 @@
 - **v2.1（Sprint 2–4）任务树见 [`docs/TASKS_v2.1.md`](TASKS_v2.1.md)。**
 - **v2.2（工作台功能对齐）任务树见 [`docs/TASKS_v2.2.md`](TASKS_v2.2.md)。**
 - **v2.3（DeepSeek 工具 API）任务树见 [`docs/TASKS_v2.3.md`](TASKS_v2.3.md)。**
+- **v3.0（编导工作流与外壳）任务树见 [`docs/TASKS_v3.0.md`](TASKS_v3.0.md)。**
 - 依据：`docs/DEV_SPEC.md` §11（审查清单/DoD）、§12（Issue 拆分）、§13（追溯矩阵）
 - 建单日期：2026-12-05
 - 说明：本文只登记任务与验收映射，不含实现代码；未创建 PR。
