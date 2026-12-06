@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { saveReference } from '@mediadesk/radar';
@@ -200,6 +200,24 @@ describe('桌面编导数据层（DirectorData）', () => {
       expect(after.find((entry) => entry.proposalId === proposalId)?.status).toBe('approved');
       const history = await data.decisionHistory({ accountId: ACCOUNT, proposalId });
       expect(history.decisions.find((d) => d.outcome === 'approve')?.confirmedFacts).toEqual(['30份可证']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('listAngles 跳过损坏/非法文件名；缺失参考作品提取报 NOT_FOUND', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      const dir = join(root, 'public_pool', 'director', 'angles', ACCOUNT);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'ang_11112222.json'), '{broken', 'utf8');
+      await writeFile(join(dir, 'not-an-angle.json'), '{}', 'utf8');
+      const data = new DirectorData({ root, now: NOW });
+      expect(await data.listAngles(ACCOUNT)).toEqual([]);
+
+      await expect(
+        data.extractAngles({ accountId: ACCOUNT, referenceId: 'ref_00000000' }),
+      ).rejects.toThrow('MD_DIRECTOR_NOT_FOUND');
     } finally {
       await rm(root, { recursive: true, force: true });
     }
