@@ -9,7 +9,6 @@ import {
   parseProposal,
   parseReviewRound,
   proposalSchema,
-  reviewRoundSchema,
 } from '../src/schema/workbench-discussion.js';
 
 function catchMdesk(fn: () => unknown): MdeskError {
