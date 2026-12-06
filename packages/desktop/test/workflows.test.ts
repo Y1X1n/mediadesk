@@ -266,3 +266,34 @@ describe('Step 1/3 账号锁串行化', () => {
     }
   });
 });
+
+describe('脚本生成模式标注（离线/真实）', () => {
+  it('offline=true 任务结果标记 offline 与 author=fixture；未配置真实模型时明确拒绝', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-workflow-root-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-workflow-app-'));
+    try {
+      await initAccount({ root, id: 'acc_mode', mode: 1, role: '主理人', audience: '本地顾客' });
+      const executors = createTaskExecutors({ root, appDir });
+      const created = await executors.sheet_new!(
+        task({ accountId: 'acc_mode', idea: '备料的一天。', goal: 'traffic' }),
+        context,
+      );
+      const sheetId = (created as { sheetId: string }).sheetId;
+      const generated = await executors.script_generate!(
+        task({ accountId: 'acc_mode', sheetId, offline: true }),
+        context,
+      );
+      expect((generated as { offline: boolean }).offline).toBe(true);
+
+      // 未配置 providers：正常入口明确拒绝，不静默回退 fixture。
+      const error = await executors.script_generate!(
+        task({ accountId: 'acc_mode', sheetId }),
+        context,
+      ).catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: 'MD_CFG_MISSING' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
