@@ -51,6 +51,14 @@ const api: MediaDeskApi = {
   director: {
     extractAngles: (input) =>
       ipcRenderer.invoke('mdesk:director:extract-angles', input) as Promise<UiResult<AngleExtractResultDto>>,
+    extractAnglesFromReport: (input) =>
+      ipcRenderer.invoke('mdesk:director:extract-angles-from-report', input) as Promise<
+        UiResult<AngleExtractResultDto>
+      >,
+    keepReportReference: (input) =>
+      ipcRenderer.invoke('mdesk:director:keep-report-reference', input) as Promise<
+        UiResult<{ referenceId: string }>
+      >,
     saveAngle: (input) =>
       ipcRenderer.invoke('mdesk:director:save-angle', input) as Promise<UiResult<AngleDto>>,
     listAngles: (input) =>
