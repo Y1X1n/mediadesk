@@ -77,6 +77,8 @@ interface OverlayInput {
 interface BgmInput {
   abs: string;
   inputIndex: number;
+  /** manifest.audio.bgm_volume（0–1，schema 默认 0.18）。 */
+  volume: number;
 }
 
 interface LoudnormMeasurement {
@@ -95,6 +97,8 @@ export interface RenderPlan {
   ffprobePath: string;
   targetDurationMs: number;
   silentAudio: boolean;
+  /** 是否执行 loudnorm：仅「无原声且无 BGM」时跳过。 */
+  needsLoudnorm: boolean;
   subtitleUsed: boolean;
   bgmUsed: boolean;
   overlayCount: number;
@@ -164,7 +168,11 @@ function escapeFilterPath(value: string): string {
 }
 
 function parseJsonBlock(stderr: string, marker: string): Record<string, unknown> | null {
-  const matches = [...stderr.matchAll(new RegExp(`\\{[\\s\\S]*?"${marker}"[\\s\\S]*?\\}`, 'g'))];
+  // loudnorm 输出是扁平 JSON（无嵌套对象）。用 [^{}] 限定，避免从更早的
+  // 非法 `{...}` 片段开始匹配而吞掉噪声导致 JSON.parse 失败（静音+BGM 场景实测）。
+  const matches = [
+    ...stderr.matchAll(new RegExp(`\\{[^{}]*"${marker}"[^{}]*\\}`, 'g')),
+  ];
   const block = matches.at(-1)?.[0];
   if (block === undefined) {
     return null;
@@ -277,7 +285,7 @@ function buildMeasureArgs(
     audioLabel = '[acat]';
   }
   if (bgm !== undefined) {
-    filters.push(`[${String(sources.length)}:a]volume=0.18[bgmvol]`);
+    filters.push(`[${String(sources.length)}:a]volume=${bgm.volume.toFixed(3)}[bgmvol]`);
     filters.push(`${audioLabel}[bgmvol]amix=inputs=2:duration=first:dropout_transition=2[amix]`);
     audioLabel = '[amix]';
   }
@@ -381,7 +389,7 @@ function buildRenderArgs(input: RenderArgsInput): { args: string[]; filterComple
     videoLabel = '[vsub]';
   }
   if (bgm !== undefined) {
-    filters.push(`[${String(bgm.inputIndex)}:a]volume=0.18[bgmvol]`);
+    filters.push(`[${String(bgm.inputIndex)}:a]volume=${bgm.volume.toFixed(3)}[bgmvol]`);
     filters.push(`${audioLabel}[bgmvol]amix=inputs=2:duration=first:dropout_transition=2[amix]`);
     audioLabel = '[amix]';
   }
@@ -489,7 +497,11 @@ export async function planRenderPipeline(options: RenderPipelineOptions): Promis
         details: { bgm_source: manifest.audio.bgm_source },
       });
     }
-    bgm = { abs: validated.bgmPath, inputIndex: sources.length + overlays.length };
+    bgm = {
+      abs: validated.bgmPath,
+      inputIndex: sources.length + overlays.length,
+      volume: manifest.audio.bgm_volume,
+    };
   }
   let subtitleAbs: string | undefined;
   if (manifest.subtitle_file !== undefined) {
@@ -517,14 +529,16 @@ export async function planRenderPipeline(options: RenderPipelineOptions): Promis
     });
   }
   const silentAudio = sources.every((source) => !source.hasAudio);
+  // 仅「无原声且无 BGM」才跳过 loudnorm；只要有 BGM（即使 volume=0）仍走响度路径，
+  // 避免静音+BGM 时产出响度失控的「假成功」。
+  const needsLoudnorm = !silentAudio || bgm !== undefined;
   const targetDurationMs = manifest.timeline.reduce(
     (sum, item) => sum + (item.end_ms - item.start_ms),
     0,
   );
   const timeoutMs = options.timeoutMs ?? RENDER_TIMEOUT_MS;
-  const measureCommand: RenderCommand | undefined = silentAudio
-    ? undefined
-    : {
+  const measureCommand: RenderCommand | undefined = needsLoudnorm
+    ? {
         command: ffmpegPath,
         args: buildMeasureArgs(sources, manifest.timeline, bgm, silentAudio),
         timeoutMs,
@@ -532,7 +546,8 @@ export async function planRenderPipeline(options: RenderPipelineOptions): Promis
         outputPath: '',
         shell: false,
         cwd: outputDir,
-      };
+      }
+    : undefined;
   return {
     runId,
     outputDir,
@@ -541,6 +556,7 @@ export async function planRenderPipeline(options: RenderPipelineOptions): Promis
     ffprobePath,
     targetDurationMs,
     silentAudio,
+    needsLoudnorm,
     subtitleUsed: subtitleAbs !== undefined,
     bgmUsed: bgm !== undefined,
     overlayCount: overlays.length,
@@ -602,6 +618,8 @@ export async function runRenderPipeline(options: RenderPipelineOptions): Promise
   let attempts = 0;
   let lastError: unknown;
   let measurement: LoudnormMeasurement | null = null;
+  // 混音完全静音（input_i=-inf）时无可测响度：不注入 loudnorm，也不把静音判为失败。
+  let silentMix = false;
   let loudness: RenderLoudness = { target: LOUDNESS_TARGET, output_i: null, output_tp: null, measured: false };
   let specPassed = false;
   let durationMs = 0;
@@ -627,9 +645,15 @@ export async function runRenderPipeline(options: RenderPipelineOptions): Promise
       logs.push('# loudnorm measurement', measured.stderr);
       measurement = parseLoudnormMeasurement(measured.stderr);
       if (measurement === null) {
-        throw renderError(RENDER_FAILED, 'loudnorm 测量结果无法解析', {
-          remediation: '检查音轨与 ffmpeg 版本',
-        });
+        // 全静音混音会得到 input_i=-inf；这不是失败，而是没有可测响度，跳过归一。
+        if (/"input_i"\s*:\s*"-inf"/.test(measured.stderr)) {
+          measurement = null;
+          silentMix = true;
+        } else {
+          throw renderError(RENDER_FAILED, 'loudnorm 测量结果无法解析', {
+            remediation: '检查音轨与 ffmpeg 版本',
+          });
+        }
       }
     }
     for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -658,7 +682,7 @@ export async function runRenderPipeline(options: RenderPipelineOptions): Promise
           });
         }
         durationMs = spec.actual.durationMs ?? 0;
-        if (!plan.silentAudio) {
+        if (plan.needsLoudnorm && !silentMix) {
           const verify = await runCommand({
             command: plan.renderCommandFor(measurement).command,
             args: ['-y', '-i', plan.tempAbs, '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json', '-f', 'null', '-'],

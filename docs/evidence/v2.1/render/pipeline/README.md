@@ -41,3 +41,10 @@
 
 - render 33 tests：单片段+ASS+双遍 loudnorm（ffprobe 严格通过、时长 ±200ms、响度 ±1）；多片段+贴图区间+BGM（`filter_complex` 含 `amix`/`overlay`）；无音轨静音轨；非法 manifest/缺素材/缺字幕/非法 run_id 零产物；ffprobe 不符重试 1 次后失败且保留中间件；ASS 相对路径/cwd；loudnorm JSON 解析；scale/zoompan/pad 分支；转场拒绝；服务层 edit_plan→manifest、账号定位与错误码。
 - cli 66 tests（其中 `sheet-render` 新增 3）：`sheet render` edit_plan→成片 JSON 单行+ffprobe 通过；缺 `--sheet` 用法错误 2 / 不存在 sheet `MD_RENDER_VALIDATION`；非法 run-id 拒绝且零产物。
+
+## PR #65 复审修复（B1 静音+BGM 假成功 / B2 BGM 音量硬编码）
+
+- B1：`needsLoudnorm` 由「无原声」改为「无原声且无 BGM」才跳过；原声静音 + BGM 现在仍双遍 loudnorm 并复测。实测 mute+BGM(0.18) `output_i=-14.00`、`output_tp=-12.77`、`measured=true`（修复前 `-2.85`、`measured=false`）。
+- B1 附带：loudnorm JSON 解析原用 `\{[\s\S]*?...\}`，会被更早的非法 `{...}` 噪声吞掉导致解析失败（静音+BGM 实测触发）；改为 `\{[^{}]*"input_i"[^{}]*\}`。全静音混音 `input_i=-inf` 视为无可测响度，不判失败。
+- B2：`bgm_volume` 从 manifest 读入（schema 默认 0.18、范围 0–1），滤镜用 `volume=<v.toFixed(3)>`；测试断言 0/0.18/1 三档分别生成 `volume=0.000/0.180/1.000`，实测 1 档 `output_i=-14.00`。
+- 测试：render 36（新增 mute+BGM、bgm_volume 三档、无原声无 BGM 跳过三例）；全仓 587 tests；coverage lines 83.01% / branches 75.30%。

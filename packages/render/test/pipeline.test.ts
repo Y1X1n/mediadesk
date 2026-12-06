@@ -315,6 +315,131 @@ describe('S3-5 成片管线：合成素材 → 1080×1920/30fps/h264/aac', () =>
     }
   }, 120_000);
 
+  it('原声静音 + BGM：仍执行 loudnorm，响度接近 -14（非假成功）', async () => {
+    const { root, sheetDir } = await makeWorkspace();
+    try {
+      const ffmpeg = await ffmpegPath();
+      const mute = join(sheetDir, 'media', 'mute.mp4');
+      makeSource(
+        [
+          ffmpeg, '-y', '-hide_banner', '-loglevel', 'error',
+          '-f', 'lavfi', '-i', 'color=c=0x102030:s=540x960:r=30:d=2',
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-pix_fmt', 'yuv420p',
+          mute,
+        ],
+        mute,
+      );
+      await makeBgm(sheetDir, ffmpeg);
+      const result = await runRenderPipeline({
+        root,
+        manifest: parseRenderManifest(
+          manifest({
+            sources: { raw: 'media/mute.mp4', bgm: 'media/bgm.mp3' },
+            audio: { bgm_source: 'bgm', bgm_volume: 0.18 },
+          }),
+        ),
+        runId: 'run_mute_bgm',
+        retries: 0,
+      });
+      expect(result.specPassed).toBe(true);
+      expect(result.loudness.measured).toBe(true);
+      expect(result.loudness.output_i).not.toBeNull();
+      expect(Math.abs((result.loudness.output_i ?? 0) + 14)).toBeLessThanOrEqual(1);
+      expect(result.durationMs).toBeGreaterThanOrEqual(1800);
+      expect(result.durationMs).toBeLessThanOrEqual(2200);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('bgm_volume 0/0.18/1 进入滤镜串（原声存在时均归一达标）', async () => {
+    const { root, sheetDir } = await makeWorkspace();
+    try {
+      const ffmpeg = await ffmpegPath();
+      await makeVideo(sheetDir, ffmpeg);
+      await makeBgm(sheetDir, ffmpeg);
+      const filters: string[] = [];
+      for (const [index, volume] of [0, 0.18, 1].entries()) {
+        const plan = await planRenderPipeline({
+          root,
+          manifest: parseRenderManifest(
+            manifest({
+              sources: { raw: 'media/素材 一.mp4', bgm: 'media/bgm.mp3' },
+              audio: { bgm_source: 'bgm', bgm_volume: volume },
+            }),
+          ),
+          runId: `run_vol_${String(index)}`,
+          retries: 0,
+        });
+        const filter = plan.renderCommandFor(null).filterComplex;
+        expect(filter).toContain(`volume=${volume.toFixed(3)}[bgmvol]`);
+        filters.push(filter);
+      }
+      expect(filters[0]).toContain('volume=0.000[bgmvol]');
+      expect(filters[1]).toContain('volume=0.180[bgmvol]');
+      expect(filters[2]).toContain('volume=1.000[bgmvol]');
+
+      // 0 档 BGM 被静音，与 1 档实测响度应有可测差异（原声相同）。
+      const muted = await runRenderPipeline({
+        root,
+        manifest: parseRenderManifest(
+          manifest({
+            sources: { raw: 'media/素材 一.mp4', bgm: 'media/bgm.mp3' },
+            audio: { bgm_source: 'bgm', bgm_volume: 0 },
+          }),
+        ),
+        runId: 'run_vol0',
+        retries: 0,
+      });
+      const full = await runRenderPipeline({
+        root,
+        manifest: parseRenderManifest(
+          manifest({
+            sources: { raw: 'media/素材 一.mp4', bgm: 'media/bgm.mp3' },
+            audio: { bgm_source: 'bgm', bgm_volume: 1 },
+          }),
+        ),
+        runId: 'run_vol1',
+        retries: 0,
+      });
+      expect(muted.specPassed && full.specPassed).toBe(true);
+      // 原声存在，故 0/1 档都归一到达标；音量差异体现在滤镜串（上面已断言）。
+      expect(muted.loudness.measured && full.loudness.measured).toBe(true);
+      expect(Math.abs((muted.loudness.output_i ?? 0) + 14)).toBeLessThanOrEqual(1);
+      expect(Math.abs((full.loudness.output_i ?? 0) + 14)).toBeLessThanOrEqual(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  it('无原声且无 BGM：跳过 loudnorm（measured=false）', async () => {
+    const { root, sheetDir } = await makeWorkspace();
+    try {
+      const ffmpeg = await ffmpegPath();
+      const mute = join(sheetDir, 'media', 'mute.mp4');
+      makeSource(
+        [
+          ffmpeg, '-y', '-hide_banner', '-loglevel', 'error',
+          '-f', 'lavfi', '-i', 'color=c=0x102030:s=540x960:r=30:d=2',
+          '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '30', '-pix_fmt', 'yuv420p',
+          mute,
+        ],
+        mute,
+      );
+      const plan = await planRenderPipeline({
+        root,
+        manifest: parseRenderManifest(manifest({ sources: { raw: 'media/mute.mp4' } })),
+        runId: 'run_silent_only',
+        retries: 0,
+      });
+      expect(plan.silentAudio).toBe(true);
+      expect(plan.needsLoudnorm).toBe(false);
+      expect(plan.measureCommand).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('非法 manifest / 缺失素材 / 字幕不存在：MD_RENDER_VALIDATION 且零产物', async () => {
     const { root, sheetDir } = await makeWorkspace();
     try {
