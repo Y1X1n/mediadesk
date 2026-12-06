@@ -14,6 +14,11 @@ export interface SafeStorageBackend {
   /** 返回 base64 密文。 */
   encrypt(value: string): Promise<string>;
   decrypt(ciphertext: string): Promise<string>;
+  /**
+   * 解密并返回密钥轮换提示；实现可选择不提供。
+   * `shouldReEncrypt=true` 时调用方应重新加密并写回。
+   */
+  decryptDetailed?(ciphertext: string): Promise<{ value: string; shouldReEncrypt: boolean }>;
 }
 
 export interface SecureEntry {
@@ -130,14 +135,27 @@ export class SecureStore {
     await atomicWriteJson(this.filePath(), file);
   }
 
-  /** 读取：仅 main 进程调用；返回值不得进入日志/IPC。 */
+  /** 读取：仅 main 进程调用；返回值不得进入日志/IPC。密钥轮换时自动重加密写回。 */
   async get(name: string): Promise<string | undefined> {
     const file = await this.readFile();
     const entry = file.entries[name];
     if (entry === undefined) {
       return undefined;
     }
-    return this.backend.decrypt(entry.ciphertext);
+    if (this.backend.decryptDetailed === undefined) {
+      return this.backend.decrypt(entry.ciphertext);
+    }
+    const { value, shouldReEncrypt } = await this.backend.decryptDetailed(entry.ciphertext);
+    if (shouldReEncrypt) {
+      const kind = await this.backend.backendKind();
+      file.entries[name] = {
+        ciphertext: await this.backend.encrypt(value),
+        backend: kind,
+        updated_at: this.now().toISOString(),
+      };
+      await atomicWriteJson(this.filePath(), file);
+    }
+    return value;
   }
 
   /** 环境变量优先：存在非空环境变量则返回，不触碰磁盘。 */
