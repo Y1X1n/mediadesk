@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import {
   atomicWriteJson,
   parseAngle,
@@ -128,9 +130,12 @@ export async function saveAngle(
     created_at: now,
     updated_at: now,
   });
-  await atomicWriteJson(
-    resolveWorkspacePath(root, `${ANGLES_ROOT}${angle.account_id}/${angle.angle_id}.json`, 'angle'),
-    angle,
+  const path = resolveWorkspacePath(
+    root,
+    `${ANGLES_ROOT}${angle.account_id}/${angle.angle_id}.json`,
+    'angle',
   );
+  await mkdir(dirname(path), { recursive: true });
+  await atomicWriteJson(path, angle);
   return angle;
 }
