@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
-  acquireAccountLock,
+  MdeskError,
+  acquireLock,
   atomicWriteJson,
   createSheet,
   getAccount,
@@ -78,12 +79,28 @@ export async function fileProposal(
   input: FileProposalInput,
 ): Promise<FileProposalResult> {
   const appDir = input.appDir ?? root;
-  const lock = await acquireAccountLock({
-    root,
-    accountId: input.accountId,
-    command: 'proposal adopt',
-    ...(input.now === undefined ? {} : { now: input.now }),
-  });
+  // 独立 filing 锁（createSheet 内部会再取账号锁，外层不能持有同一把锁）。
+  // 并发连续点击：短暂等待锁释放后重试（≤50×10ms），最终串行化。
+  const lockPath = `${appDir}/idempotency/.filing-${input.accountId}.lock`;
+  await mkdir(dirname(lockPath), { recursive: true });
+  let lock: Awaited<ReturnType<typeof acquireLock>> | undefined;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    try {
+      lock = await acquireLock({
+        path: lockPath,
+        command: 'proposal adopt',
+        ...(input.now === undefined ? {} : { now: input.now }),
+      });
+      break;
+    } catch (error) {
+      const busy = error instanceof MdeskError && error.code === 'MD_LOCK_BUSY';
+      if (!busy || attempt === 99) {
+        throw error;
+      }
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
+    }
+  }
+  const heldLock = lock as Awaited<ReturnType<typeof acquireLock>>;
   try {
     const proposal = await readProposal(root, input.accountId, input.proposalId);
     if (proposal === undefined) {
@@ -187,7 +204,7 @@ export async function fileProposal(
 
     return { proposalId: proposal.proposal_id, sheetId: created.sheetId, created: true, sheet: enriched };
   } finally {
-    await lock.release().catch(() => undefined);
+    await heldLock.release().catch(() => undefined);
   }
 }
 
