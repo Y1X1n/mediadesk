@@ -1,6 +1,6 @@
 import { cp, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { atomicWriteJson, parseRenderManifest, resolveSheetPath, type RenderManifest } from '@mediadesk/core';
+import { atomicWriteJson, isPathStrictlyInside, parseRenderManifest, resolveSheetPath, type RenderManifest } from '@mediadesk/core';
 import { JIANYING_EXPORT_INVALID, renderError } from '../errors.js';
 import { assertSupportedVersion, detectDraftVersion, type JianyingVersionEntry, type JianyingVersionsFile } from './version.js';
 
@@ -229,6 +229,12 @@ export async function exportJianyingDraft(options: JianyingExportOptions): Promi
   const version = assertSupportedVersion(info, options.versions);
 
   const targetDir = join(draftRoot, options.draftName);
+  if (!isPathStrictlyInside(draftRoot, targetDir)) {
+    throw renderError(JIANYING_EXPORT_INVALID, '草稿目录必须位于草稿根目录内', {
+      remediation: '检查草稿名与草稿根目录；不得写入根目录之外',
+      details: { draft_dir: targetDir, draft_root: draftRoot },
+    });
+  }
   if (await pathExists(targetDir)) {
     throw renderError(JIANYING_EXPORT_INVALID, '目标草稿目录已存在，拒绝覆盖', {
       remediation: '更换草稿名；不覆盖已有草稿',
