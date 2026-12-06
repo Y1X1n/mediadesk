@@ -1,0 +1,11 @@
+{
+  "date": "2026-12-06T15:10:40.736Z",
+  "electron": "unknown",
+  "platform": "win32",
+  "backend": "safeStorage",
+  "available": true,
+  "entry": "e2e.roundtrip",
+  "decryptedMatchesPlaintext": true,
+  "plaintextAbsentFromFile": true,
+  "note": "真实 Electron 45 异步 safeStorage：encryptStringAsync/decryptStringAsync 取 .result；重启后仍可解密。"
+}

@@ -103,6 +103,10 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   const rewrite = new RewriteData({ root: context.root, appDir });
   const onboarding = new OnboardingStore({ appDir });
   const secure = new SecureStore({ appDir, backend: createElectronSafeStorageBackend() });
+  // E2E 专用：仅 fixture 模式下暴露给 Playwright 主进程断言真实 safeStorage 往返。
+  if (process.env['MEDESK_E2E_FIXTURE'] === '1') {
+    (globalThis as unknown as { __mdeskSecureForE2e?: SecureStore }).__mdeskSecureForE2e = secure;
+  }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
