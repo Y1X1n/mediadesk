@@ -47,6 +47,11 @@ export {
 } from './jianying/index.js';
 export { parseRenderManifest } from '@mediadesk/core';
 export {
+  requireJianyingExport,
+  requireVideoRender,
+} from './capabilities.js';
+
+export {
   DEFAULT_RENDER_OUTPUT,
   convertEditPlanToManifest,
   editPlanToManifest,
