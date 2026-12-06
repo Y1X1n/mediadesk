@@ -6,7 +6,8 @@ import {
   resolveWorkspacePath,
   type Angle,
 } from '@mediadesk/core';
-import { readReference } from '@mediadesk/radar';
+import { readDeconstructReport } from '@mediadesk/deconstruct';
+import { readReference, saveReference } from '@mediadesk/radar';
 import {
   ANGLES_ROOT,
   createFixtureAngleEngine,
@@ -138,7 +139,50 @@ export class DirectorData {
         limitations: candidate.limitations ?? null,
         rationale: candidate.rationale,
       })),
+      dropped: result.droppedCandidates ?? [],
     };
+  }
+
+  /**
+   * 从拆解报告段落提取角度（F02）：预填来源与段落，定位必须落在报告转写内。
+   * 来源作品需已存在（先留作参考）；报告不存在时明确拒绝，不伪造时间轴。
+   */
+  async extractAnglesFromReport(input: {
+    accountId: string;
+    referenceId: string;
+    sheetId: string;
+  }): Promise<AngleExtractResultDto> {
+    const report = await readDeconstructReport(this.options.root, input.accountId, input.sheetId);
+    const segments: SegmentInput[] = report.transcript.segments.map((segment) => ({
+      start_ms: segment.start_ms,
+      end_ms: segment.end_ms,
+      text: segment.text,
+    }));
+    return this.extractAngles({
+      accountId: input.accountId,
+      referenceId: input.referenceId,
+      segments,
+    });
+  }
+
+  /** 把拆解报告段落对应的参考作品留作参考（若尚未存在），返回 referenceId。 */
+  async keepReportReference(input: {
+    accountId: string;
+    sheetId: string;
+  }): Promise<{ referenceId: string }> {
+    const report = await readDeconstructReport(this.options.root, input.accountId, input.sheetId);
+    const reference = await saveReference({
+      root: this.options.root,
+      accountId: input.accountId,
+      source: 'user_import',
+      sourceItemId: `deconstruct_${input.sheetId}`,
+      author: '自有拆解',
+      title: `拆解报告 ${input.sheetId}：${report.hook.text}`.slice(0, 200),
+      license: 'user_owned',
+      usageScope: 'internal_reference',
+      ...(this.options.now === undefined ? {} : { now: this.options.now }),
+    });
+    return { referenceId: reference.reference_id };
   }
 
   async saveAngle(input: {

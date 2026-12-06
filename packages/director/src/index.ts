@@ -9,7 +9,9 @@ export {
 export {
   ANGLES_ROOT,
   extractAngle,
+  resolveAngleLocator,
   saveAngle,
+  type AngleLocatorResolution,
 } from './angles.js';
 export {
   runProposalRound,

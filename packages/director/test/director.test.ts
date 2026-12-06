@@ -6,6 +6,7 @@ import { MdeskError } from '@mediadesk/core';
 import {
   ANGLES_ROOT,
   extractAngle,
+  resolveAngleLocator,
   runProposalRound,
   saveAngle,
   summarizeReview,
@@ -156,6 +157,183 @@ describe('F02 角度：多角度与跨账号', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+
+  it('定位不可越界：超出末尾/不在段落内/引述不在原文时拒绝保存', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-angle-'));
+    try {
+      const references = new Map([[reference.reference_id, reference]]);
+      const base = {
+        accountId: ACCOUNT,
+        referenceId: reference.reference_id,
+        statement: '用数字建立可信度',
+        audience: '本地餐饮店主',
+        rationale: '数字更有说服力',
+        createdBy: 'editor',
+        now: NOW,
+      };
+      // 时间定位超出末尾（来源 0–4000ms，定位到 6000ms）。
+      const beyond = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'time', start_ms: 2000, end_ms: 6000 } }, references),
+      );
+      expect(beyond.code).toBe('MD_DIRECTOR_INVALID');
+      expect(beyond.message).toContain('超出');
+
+      // 时间定位不落在任何段落（段落 0–2000/2000–4000，中间无空档但起点越界）。
+      const notInSegment = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'time', start_ms: 5000, end_ms: 6000 } }, references),
+      );
+      expect(notInSegment.code).toBe('MD_DIRECTOR_INVALID');
+
+      // 句子定位不在原文中。
+      const badQuote = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'sentence', quote: '不存在的原话' } }, references),
+      );
+      expect(badQuote.code).toBe('MD_DIRECTOR_INVALID');
+      expect(badQuote.message).toContain('逐字稿');
+
+      // 恰好落在末尾是合法的（2000–4000 与段落相交、等于 sourceEnd）。
+      const boundary = await saveAngle(
+        root,
+        { ...base, locator: { kind: 'time', start_ms: 2000, end_ms: 4000 } },
+        references,
+      );
+      expect(boundary.locator).toMatchObject({ kind: 'time', start_ms: 2000, end_ms: 4000 });
+
+      // end_ms ≤ start_ms 的纯语法错误。
+      const reversed = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'time', start_ms: 3000, end_ms: 2000 } }, references),
+      );
+      expect(reversed.code).toBe('MD_DIRECTOR_INVALID');
+
+      // 句子定位合法（原文子串）；manual 定位：时间点在段落内 / 超出末尾 / 引述不在原文。
+      const sentenceOk = await saveAngle(
+        root,
+        { ...base, locator: { kind: 'sentence', quote: '老客带了三个新客' } },
+        references,
+      );
+      expect(sentenceOk.locator).toMatchObject({ kind: 'sentence', quote: '老客带了三个新客' });
+      const manualInRange = await saveAngle(
+        root,
+        { ...base, locator: { kind: 'manual', start_ms: 2500 } },
+        references,
+      );
+      expect(manualInRange.locator).toMatchObject({ kind: 'manual', start_ms: 2500 });
+      const manualBeyond = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'manual', start_ms: 9000 } }, references),
+      );
+      expect(manualBeyond.code).toBe('MD_DIRECTOR_INVALID');
+      expect(manualBeyond.message).toContain('超出');
+      const manualBadQuote = await catchMdesk(
+        saveAngle(root, { ...base, locator: { kind: 'manual', quote: '不存在的原话' } }, references),
+      );
+      expect(manualBadQuote.code).toBe('MD_DIRECTOR_INVALID');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('提取：指定段落只取该段；空段落拒绝；保存空表达/空理由拒绝', async () => {
+    const viaIndex = await extractAngle(angleEngine([]), {
+      accountId: ACCOUNT,
+      reference,
+      segmentIndex: 1,
+      createdBy: 'editor',
+      now: NOW(),
+    });
+    expect(viaIndex.candidates).toEqual([]);
+
+    const empty = await catchMdesk(
+      extractAngle(angleEngine([]), {
+        accountId: ACCOUNT,
+        reference: { ...reference, segments: [] },
+        createdBy: 'editor',
+        now: NOW(),
+      }),
+    );
+    expect(empty.code).toBe('MD_DIRECTOR_INVALID');
+    expect(empty.message).toContain('段落');
+
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-angle-'));
+    try {
+      const base = {
+        accountId: ACCOUNT,
+        referenceId: reference.reference_id,
+        statement: '表达',
+        audience: '受众',
+        locator: { kind: 'time', start_ms: 0, end_ms: 2000 },
+        rationale: '理由',
+        createdBy: 'editor',
+        now: NOW,
+      };
+      expect((await catchMdesk(saveAngle(root, { ...base, statement: '  ' }, new Map()))).message).toContain(
+        '不能为空',
+      );
+      expect((await catchMdesk(saveAngle(root, { ...base, rationale: ' ' }, new Map()))).message).toContain(
+        '不能为空',
+      );
+      // references 非空但缺少该来源 → 拒绝。
+      const missing = await catchMdesk(
+        saveAngle(root, base, new Map([['ref_99999999', { ...reference, reference_id: 'ref_99999999' }]])),
+      );
+      expect(missing.code).toBe('MD_DIRECTOR_INVALID');
+      expect(missing.message).toContain('不存在');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('提取角度丢弃定位不可解析的候选；resolveAngleLocator 定位到来源段落', async () => {
+    const result = await extractAngle(
+      angleEngine([
+        {
+          statement: '用老客带新客证明复购',
+          audience: '本地餐饮店主',
+          locator: { kind: 'time', start_ms: 0, end_ms: 2000 },
+          rationale: '复购是核心卖点',
+        },
+        {
+          statement: '凭空编造的角度',
+          audience: '本地餐饮店主',
+          locator: { kind: 'time', start_ms: 9000, end_ms: 10_000 },
+          rationale: '不存在的定位',
+        },
+      ]),
+      { accountId: ACCOUNT, reference, createdBy: 'editor', now: NOW() },
+    );
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0]?.statement).toContain('复购');
+    expect(result.droppedCandidates).toHaveLength(1);
+    expect(result.droppedCandidates?.[0]?.statement).toBe('凭空编造的角度');
+
+    expect(resolveAngleLocator({ kind: 'time', start_ms: 2000, end_ms: 4000 }, reference.segments)).toEqual({
+      startMs: 2000,
+      endMs: 4000,
+      quote: null,
+      available: true,
+    });
+    expect(
+      resolveAngleLocator({ kind: 'sentence', quote: '老客带了三个新客' }, reference.segments),
+    ).toMatchObject({ available: true, quote: '老客带了三个新客' });
+    expect(
+      resolveAngleLocator({ kind: 'sentence', quote: '不在原文' }, reference.segments),
+    ).toMatchObject({ available: false });
+    expect(resolveAngleLocator({ kind: 'time', start_ms: 0, end_ms: 1000 }, [])).toMatchObject({
+      available: false,
+    });
+    // manual 定位：时间点落在段落内 / 时间点越界 / 信息不足。
+    expect(resolveAngleLocator({ kind: 'manual', start_ms: 2500 }, reference.segments)).toMatchObject({
+      available: true,
+      startMs: 2000,
+      endMs: 4000,
+    });
+    expect(resolveAngleLocator({ kind: 'manual', start_ms: 9000 }, reference.segments)).toMatchObject({
+      available: false,
+    });
+    expect(resolveAngleLocator({ kind: 'manual' }, reference.segments)).toMatchObject({
+      available: false,
+      reason: '定位信息不足',
+    });
   });
 });
 

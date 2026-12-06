@@ -1,12 +1,61 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { initAccount, parseSheet } from '@mediadesk/core';
 import { saveReference } from '@mediadesk/radar';
+import { DeconstructData } from '../src/main/deconstruct.js';
 import { DirectorData } from '../src/main/director.js';
 
 const NOW = () => new Date('2026-03-02T00:00:00.000Z');
 const ACCOUNT = 'acc_desk_dir';
+const DECONSTRUCT_SHEET = '20260102_120000_abcd';
+
+/** 准备一张带 asr.json 的制片单（供拆解报告使用）。 */
+async function seedDeconstruct(root: string, accountId: string): Promise<void> {
+  await initAccount({
+    root,
+    id: accountId,
+    mode: 1,
+    name: '拆解账号',
+    role: '店主',
+    audience: '本地顾客',
+  });
+  const sheetDir = join(root, 'workspaces', accountId, 'sheets', DECONSTRUCT_SHEET);
+  await mkdir(sheetDir, { recursive: true });
+  await writeFile(
+    join(sheetDir, 'sheet.json'),
+    JSON.stringify(
+      parseSheet({
+        schema_version: 1,
+        sheet_id: DECONSTRUCT_SHEET,
+        account_id: accountId,
+        status: '3_prepped',
+        created_at: '2026-01-02T12:00:00.000Z',
+        updated_at: '2026-01-02T12:00:00.000Z',
+        status_history: [{ from: null, to: '3_prepped', at: '2026-01-02T12:00:00.000Z' }],
+        step1_brief: { core_story: '素材' },
+        step4_asr: { asr_segments_file: 'asr.json' },
+      }),
+    ),
+    'utf8',
+  );
+  await writeFile(
+    join(sheetDir, 'asr.json'),
+    JSON.stringify({
+      schema_version: 2,
+      sheet_id: DECONSTRUCT_SHEET,
+      account_id: accountId,
+      duration_ms: 8000,
+      segments: [
+        { start_ms: 0, end_ms: 2500, text: '三小时卖出三十份，我却差点关门。' },
+        { start_ms: 2500, end_ms: 5000, text: '老客带新客排队，后厨人手不够。' },
+        { start_ms: 5000, end_ms: 8000, text: '把备料拆成三段，先做能立刻出餐的。' },
+      ],
+    }),
+    'utf8',
+  );
+}
 
 async function seedReference(root: string, accountId = ACCOUNT): Promise<string> {
   const reference = await saveReference({
@@ -180,6 +229,55 @@ describe('桌面编导数据层（DirectorData）', () => {
       expect(entry.status).toBe('needs_evidence');
     } finally {
       await rm(root, { recursive: true, force: true });
+  it('从拆解报告提取角度：留作参考（幂等）→ 预填段落提取；无报告拒绝；跨账号隔离', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-app-'));
+    try {
+      // 准备一张带 asr 的制片单并生成拆解报告。
+      await seedDeconstruct(root, ACCOUNT);
+      const dec = new DeconstructData({ root, appDir, now: NOW });
+      await dec.run(ACCOUNT, DECONSTRUCT_SHEET);
+
+      const data = new DirectorData({ root, now: NOW });
+      // 无报告：明确拒绝，不伪造时间轴。
+      await expect(
+        data.extractAnglesFromReport({
+          accountId: ACCOUNT,
+          referenceId: 'ref_00000000',
+          sheetId: '20260101_000000_ffff',
+        }),
+      ).rejects.toMatchObject({ code: 'MD_DECONSTRUCT_REPORT_INVALID' });
+
+      const kept = await data.keepReportReference({ accountId: ACCOUNT, sheetId: DECONSTRUCT_SHEET });
+      expect(kept.referenceId).toMatch(/^ref_[a-f0-9]{8}$/);
+      // 幂等：再次留作参考返回同一 referenceId。
+      expect(
+        (await data.keepReportReference({ accountId: ACCOUNT, sheetId: DECONSTRUCT_SHEET })).referenceId,
+      ).toBe(kept.referenceId);
+
+      const extracted = await data.extractAnglesFromReport({
+        accountId: ACCOUNT,
+        referenceId: kept.referenceId,
+        sheetId: DECONSTRUCT_SHEET,
+      });
+      expect(extracted.candidates.length).toBeGreaterThanOrEqual(2);
+      expect(extracted.dropped).toEqual([]);
+      for (const candidate of extracted.candidates) {
+        expect(candidate.locator.kind).toBe('time');
+        expect(candidate.locator.endMs ?? 0).toBeLessThanOrEqual(8000);
+      }
+
+      // 跨账号：其他账号既看不到该拆解报告，也无法用该参考作品提取（数据隔离）。
+      await expect(
+        data.extractAnglesFromReport({
+          accountId: 'acc_other',
+          referenceId: kept.referenceId,
+          sheetId: DECONSTRUCT_SHEET,
+        }),
+      ).rejects.toMatchObject({ code: expect.stringMatching(/^MD_(DECONSTRUCT_REPORT_INVALID|DIRECTOR_NOT_FOUND)$/) });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
     }
   });
 });

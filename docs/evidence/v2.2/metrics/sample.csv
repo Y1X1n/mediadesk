@@ -1,0 +1,4 @@
+platform,platform_account_id,date,followers,reads,plays,daily_new
+douyin,pa_11112222,2026-12-06,1000,N/A,500,10
+douyin,pa_11112222,2026-12-07,1020,3000,600,20
+youtube,pa_33334444,2026-12-07,3000,4000,N/A,30

@@ -1,13 +1,17 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   acquireAccountLock,
   atomicWriteFile,
   atomicWriteJson,
   createSheet,
   generateScriptVariants,
+  LlmScriptEngine,
   parseHandbook,
+  parseProviders,
   parseSheet,
+  readScriptVersionIndex,
+  recordScriptVersion,
   resolveAccountPath,
   resolveSheetPath,
   selectScriptVariant,
@@ -19,6 +23,22 @@ import {
 } from '@mediadesk/core';
 import type { TaskExecutorMap, TaskExecutorContext } from './tasks.js';
 import type { TaskRecord } from './tasks.js';
+
+/** 真实模型引擎：读取工作区 providers.json（provider 无关）；缺失时抛 MD_CFG_MISSING。 */
+async function loadRealEngine(root: string): Promise<ScriptGenerationEngine> {
+  const providersPath = join(root, 'config', 'providers.json');
+  let text: string;
+  try {
+    text = await readFile(providersPath, 'utf8');
+  } catch (error) {
+    throw new MdeskError('MD_CFG_MISSING', '未配置真实模型通道', {
+      cause: error,
+      remediation: '复制 config/providers.example.json 为 config/providers.json 并填写通道与模型',
+      details: { field: 'config/providers.json' },
+    });
+  }
+  return new LlmScriptEngine({ providers: parseProviders(JSON.parse(text) as unknown) });
+}
 
 const ANGLE_TEXT: Record<ScriptAngle, string> = {
   conflict: '冲突开场：先把观众拉进矛盾现场。',
@@ -150,20 +170,53 @@ async function executeScriptGenerate(
 ): Promise<Record<string, unknown>> {
   const accountId = textField(task, 'accountId');
   const sheetId = textField(task, 'sheetId');
-  await context.report(10, 'generating', '正在生成 3 版脚本');
+  // 离线演示用 fixture；正常入口调用真实模型（providers.json，provider 无关）。
+  const offline = task.input['offline'] === true;
+  const engine = offline ? createFixtureEngine() : await loadRealEngine(root);
+  // 迟到闸门：记录任务启动时的 revision；若之后出现人工修改，结果丢弃。
+  const expectedRevision = (await readScriptVersionIndex(root, accountId, sheetId, now)).revision;
+  await context.report(10, 'generating', offline ? '正在生成 3 版脚本（离线演示）' : '正在生成 3 版脚本（真实模型）');
   const result = await generateScriptVariants({
     root,
     accountId,
     sheetId,
-    engine: createFixtureEngine(),
+    engine,
     appDir,
     now,
     signal: context.signal,
   });
+  // 保留模型初稿三态：每个成功变体记录为 model 版本（含事实引用）。
+  const recorded: string[] = [];
+  for (const artifact of result.variants) {
+    const content = [
+      `# ${artifact.variant.title}`,
+      '',
+      artifact.variant.hook,
+      '',
+      artifact.variant.body_markdown,
+      '',
+      artifact.variant.cta,
+    ].join('\n');
+    const record = await recordScriptVersion({
+      root,
+      accountId,
+      sheetId,
+      origin: 'model',
+      author: offline ? 'fixture' : 'model',
+      content,
+      expectedRevision,
+      now,
+    });
+    if (!record.dropped && record.version !== null) {
+      recorded.push(record.version.version_id);
+    }
+  }
   await context.report(100, 'succeeded', `生成 ${result.generated}/${result.requested} 版`);
   return {
     requested: result.requested,
     generated: result.generated,
+    offline,
+    versions: recorded,
     variants: result.variants.map((artifact) => artifact.variant.variant_id),
     failures: result.failures,
   };
