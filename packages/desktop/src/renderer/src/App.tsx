@@ -849,15 +849,6 @@ export default function App() {
                     }
                   }}
                 />
-                <ScriptVersionPanel
-                  accountId={detail.sheet.accountId}
-                  sheetId={detail.sheet.sheetId}
-                  onRefresh={() => {
-                    if (selectedAccountId !== null && selectedSheetId !== null) {
-                      void loadDetail(selectedAccountId, selectedSheetId);
-                    }
-                  }}
-                />
                 {artifactPreview !== null && (
                   <div className="artifact-preview" data-testid="artifact-preview">
                     <div className="panel-heading"><h3>产物预览</h3><button type="button" className="text-button" onClick={() => setArtifactPreview(null)}>关闭</button></div>
