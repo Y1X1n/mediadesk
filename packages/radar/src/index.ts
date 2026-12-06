@@ -64,6 +64,14 @@ export {
   radarTopicPath,
 } from './storage.js';
 export { RADAR_CSV_COLUMNS, neutralizeFormula, radarItemsToCsv } from './export.js';
+export {
+  REFERENCES_ROOT,
+  importReferences,
+  parseReferenceCsv,
+  type ImportReferencesOptions,
+  type ImportReferencesResult,
+  type ReferenceImportRowError,
+} from './references.js';
 export type {
   RadarAdapterQuery,
   RadarCollectOptions,

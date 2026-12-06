@@ -1,0 +1,232 @@
+import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { MdeskError, parseReferenceItem } from '@mediadesk/core';
+import { REFERENCES_ROOT, importReferences, parseReferenceCsv } from '../src/index.js';
+
+const NOW = () => new Date('2026-02-01T00:00:00.000Z');
+const ACCOUNT = 'acc_ref';
+
+const HEADER =
+  'source,source_item_id,canonical_url,author,title,published_at,observed_at,followers,likes,saves,plays,license,usage_scope';
+
+function row(overrides: Partial<Record<string, string>> = {}): string {
+  const base: Record<string, string> = {
+    source: 'user_import',
+    source_item_id: 'v1',
+    canonical_url: 'https://example.com/v1',
+    author: '小王',
+    title: '标题 A',
+    published_at: '2026-01-01T00:00:00.000Z',
+    observed_at: '2026-01-05T00:00:00.000Z',
+    followers: '1000',
+    likes: '120',
+    saves: '30',
+    plays: '5000',
+    license: 'user_authorized',
+    usage_scope: 'internal_reference',
+  };
+  return Object.values({ ...base, ...overrides }).join(',');
+}
+
+function csv(...rows: string[]): string {
+  return `${HEADER}\n${rows.join('\n')}\n`;
+}
+
+async function readItems(root: string): Promise<Array<Record<string, unknown>>> {
+  const dir = join(root, 'public_pool', 'radar', 'references', 'items');
+  const entries = await readdir(dir);
+  return Promise.all(
+    entries.map(
+      async (entry) => JSON.parse(await readFile(join(dir, entry), 'utf8')) as Record<string, unknown>,
+    ),
+  );
+}
+
+async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(MdeskError);
+    return error as MdeskError;
+  }
+  throw new Error('预期抛出 MdeskError');
+}
+
+describe('参考入库（F01）', () => {
+  it('首次导入 added=2；重复导入幂等（duplicate=2、作品数不变、文件内容不变）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const content = csv(
+        row(),
+        row({ source_item_id: 'v2', canonical_url: 'https://example.com/v2', title: '标题 B' }),
+      );
+      const first = await importReferences({ root, content, accountId: ACCOUNT, now: NOW });
+      expect(first).toMatchObject({ added: 2, updated: 0, duplicate: 0, failed: [], total: 2 });
+      const filesAfterFirst = (
+        await readdir(join(root, 'public_pool', 'radar', 'references', 'items'))
+      ).sort();
+      const contentAfterFirst = await readItems(root);
+
+      const second = await importReferences({ root, content, accountId: ACCOUNT, now: NOW });
+      expect(second).toMatchObject({ added: 0, updated: 0, duplicate: 2, failed: [], total: 2 });
+      expect(
+        (await readdir(join(root, 'public_pool', 'radar', 'references', 'items'))).sort(),
+      ).toEqual(filesAfterFirst);
+      const contentAfterSecond = await readItems(root);
+      expect(contentAfterSecond.map((item) => item['updated_at'])).toEqual(
+        contentAfterFirst.map((item) => item['updated_at']),
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('内容变化 → updated=1；同一批次内重复键只算一次', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      await importReferences({ root, content: csv(row()), accountId: ACCOUNT, now: NOW });
+      const updated = await importReferences({
+        root,
+        content: csv(row({ title: '标题 A（改）', likes: '200' })),
+        accountId: ACCOUNT,
+        now: NOW,
+      });
+      expect(updated).toMatchObject({ added: 0, updated: 1, duplicate: 0 });
+
+      const sameBatch = await importReferences({
+        root,
+        content: csv(
+          row({ source_item_id: 'v9', canonical_url: 'https://example.com/v9' }),
+          row({ source_item_id: 'v9', canonical_url: 'https://example.com/v9', title: '重复键' }),
+        ),
+        accountId: ACCOUNT,
+        now: NOW,
+      });
+      // 第一条新增；第二条同键 → 同批次重复计 duplicate。
+      expect(sameBatch.added).toBe(1);
+      expect(sameBatch.duplicate).toBe(1);
+      expect(sameBatch.total).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('缺粉丝存 null（不填 0）；发布日期与观察日分开', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      await importReferences({
+        root,
+        content: csv(
+          row({
+            followers: '',
+            likes: '80',
+            published_at: '2025-12-31T00:00:00.000Z',
+            observed_at: '2026-01-06T00:00:00.000Z',
+          }),
+        ),
+        accountId: ACCOUNT,
+        now: NOW,
+      });
+      const items = await readItems(root);
+      const item = parseReferenceItem(items[0]);
+      expect(item.metrics.followers).toBeNull();
+      expect(item.metrics.followers).not.toBe(0);
+      expect(item.metrics.likes).toBe(80);
+      expect(item.published_at).toBe('2025-12-31T00:00:00.000Z');
+      expect(item.observed_at).toBe('2026-01-06T00:00:00.000Z');
+      expect(item.import_batch_id).toMatch(/^imp_[a-f0-9]{8}$/);
+      expect(item.account_id).toBe(ACCOUNT);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('行级失败带行号与原因；合法行仍入库', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const content = csv(
+        row(),
+        row({ source_item_id: '', canonical_url: '', title: '缺键' }),
+        row({ source_item_id: 'v3', canonical_url: 'ftp://bad', title: '非法URL' }),
+        row({ source_item_id: 'v4', canonical_url: 'https://example.com/v4', followers: '-5', title: '负粉丝' }),
+        row({ source_item_id: 'v5', canonical_url: 'https://example.com/v5', title: '' }),
+      );
+      const result = await importReferences({ root, content, accountId: ACCOUNT, now: NOW });
+      expect(result.added).toBe(1);
+      expect(result.failed).toHaveLength(4);
+      expect(result.failed.map((entry) => entry.line)).toEqual([3, 4, 5, 6]);
+      expect(result.failed[0]?.reason).toContain('至少提供一个');
+      expect(result.failed[1]?.reason).toContain('http(s)');
+      expect(result.failed[2]?.reason).toContain('非负整数');
+      expect(result.failed[3]?.reason).toContain('title');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('JSON 输入与 CSV 等价；非法 JSON 稳定错误码', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const json = JSON.stringify({
+        items: [
+          {
+            source: 'user_import',
+            source_item_id: 'j1',
+            canonical_url: 'https://example.com/j1',
+            author: '作者',
+            title: 'JSON 条目',
+            observed_at: '2026-01-07T00:00:00.000Z',
+            followers: null,
+            likes: 10,
+            license: 'user_authorized',
+            usage_scope: 'analysis_only',
+          },
+        ],
+      });
+      const result = await importReferences({ root, content: json, accountId: ACCOUNT, now: NOW });
+      expect(result.added).toBe(1);
+      const item = parseReferenceItem((await readItems(root))[0]);
+      expect(item.metrics.followers).toBeNull();
+      expect(item.canonical_url).toBe('https://example.com/j1');
+
+      const broken = await catchMdesk(
+        importReferences({ root, content: '{bad', accountId: ACCOUNT, now: NOW }),
+      );
+      expect(broken.code).toBe('MD_RADAR_STORE_INVALID');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('跨账号隔离：同一文件不同账号分别入库，account_id 不同', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const content = csv(row());
+      await importReferences({ root, content, accountId: 'acc_alpha', now: NOW });
+      const beta = await importReferences({ root, content, accountId: 'acc_beta', now: NOW });
+      expect(beta.added).toBe(1);
+      const items = await readItems(root);
+      expect(items.map((item) => item['account_id']).sort()).toEqual(['acc_alpha', 'acc_beta']);
+      const alphaItems = items.filter((item) => item['account_id'] === 'acc_alpha');
+      expect(alphaItems).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('parseReferenceCsv 支持引号内逗号与转义引号；根目录在雷达守卫内', () => {
+    const quoted = String.fromCharCode(34);
+    const content =
+      `source,title\n` +
+      `user_import,${quoted}含,逗号${quoted}\n` +
+      `user_import,${quoted}他说${quoted}${quoted}你好${quoted}${quoted}${quoted}\n`;
+    const parsed = parseReferenceCsv(content);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.value['title']).toBe('含,逗号');
+    expect(parsed[1]?.value['title']).toBe(`他说${quoted}你好${quoted}`);
+    expect(parsed[0]?.line).toBe(2);
+    expect(REFERENCES_ROOT).toBe('public_pool/radar/references/');
+  });
+});
