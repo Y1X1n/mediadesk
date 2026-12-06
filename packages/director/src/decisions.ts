@@ -20,8 +20,14 @@ function sha8(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 8);
 }
 
-function decisionIdFor(accountId: string, proposalId: string, at: string, outcome: string): string {
-  return `dec_${sha8(`${accountId}\n${proposalId}\n${at}\n${outcome}`)}`;
+function decisionIdFor(
+  accountId: string,
+  proposalId: string,
+  at: string,
+  outcome: string,
+  reason: string,
+): string {
+  return `dec_${sha8(`${accountId}\n${proposalId}\n${at}\n${outcome}\n${reason}`)}`;
 }
 
 function proposalPath(root: string, accountId: string, proposalId: string): string {
@@ -187,7 +193,7 @@ export async function decideProposal(
   }
   const decision = parseDecision({
     schema_version: 1,
-    decision_id: decisionIdFor(proposal.account_id, proposal.proposal_id, stamp, input.outcome),
+    decision_id: decisionIdFor(proposal.account_id, proposal.proposal_id, stamp, input.outcome, input.reason),
     account_id: proposal.account_id,
     proposal_id: proposal.proposal_id,
     decided_by: input.decidedBy,

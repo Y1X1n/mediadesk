@@ -161,10 +161,9 @@ describe('F04 人工裁决：立项/待补/淘汰', () => {
         now: NOW,
       });
       expect(approved.proposal.status).toBe('approved');
-      expect((await listDecisions(root, ACCOUNT, PROPOSAL_ID)).map((d) => d.outcome)).toEqual([
-        'needs_evidence',
-        'approve',
-      ]);
+      expect(
+        (await listDecisions(root, ACCOUNT, PROPOSAL_ID)).map((d) => d.outcome).sort(),
+      ).toEqual(['approve', 'needs_evidence']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

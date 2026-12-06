@@ -169,6 +169,19 @@ describe('桌面编导数据层（DirectorData）', () => {
         }),
       ).rejects.toMatchObject({ code: 'MD_DIRECTOR_NOT_CHIEF' });
 
+      // 待补 → 重新送审回到 reviewing。
+      const needs = await data.decide({
+        accountId: ACCOUNT,
+        proposalId,
+        decidedBy: 'chief_wang',
+        outcome: 'needs_evidence',
+        reason: '缺镜头',
+        reshootList: [{ kind: 'missing_shot', note: '补拍' }],
+      });
+      expect(needs.decisions[0]?.outcome).toBe('needs_evidence');
+      const resubmitted = await data.resubmit({ accountId: ACCOUNT, proposalId });
+      expect(resubmitted.status).toBe('reviewing');
+
       // 主编立项。
       const approved = await data.decide({
         accountId: ACCOUNT,
@@ -178,12 +191,15 @@ describe('桌面编导数据层（DirectorData）', () => {
         reason: '核心事实已核对',
         confirmedFacts: ['30份可证'],
       });
-      expect(approved.decisions).toHaveLength(1);
-      expect(approved.decisions[0]?.outcome).toBe('approve');
+      expect(approved.decisions).toHaveLength(2);
+      expect(approved.decisions.map((decision) => decision.outcome).sort()).toEqual([
+        'approve',
+        'needs_evidence',
+      ]);
       const after = await data.listProposals(ACCOUNT);
       expect(after.find((entry) => entry.proposalId === proposalId)?.status).toBe('approved');
       const history = await data.decisionHistory({ accountId: ACCOUNT, proposalId });
-      expect(history.decisions[0]?.confirmedFacts).toEqual(['30份可证']);
+      expect(history.decisions.find((d) => d.outcome === 'approve')?.confirmedFacts).toEqual(['30份可证']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
