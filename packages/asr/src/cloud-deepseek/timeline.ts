@@ -149,7 +149,7 @@ export function estimateTimeline(parts: readonly DeepseekPartText[]): EstimatedT
   for (let index = 0; index < rawSegments.length; index += 1) {
     const current = rawSegments[index] as { startMs: number; endMs: number; text: string };
     const next = rawSegments[index + 1];
-    let startMs = current.startMs;
+    const startMs = current.startMs;
     let endMs = current.endMs;
     const maxEnd = next === undefined ? Number.POSITIVE_INFINITY : next.startMs;
     if (endMs - startMs < MIN_SEGMENT_MS) {

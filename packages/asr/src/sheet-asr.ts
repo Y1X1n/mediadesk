@@ -19,6 +19,8 @@ import {
   type AsrBudgetReservation,
 } from './budget.js';
 import { CloudWhisperAdapter } from './cloud-whisper.js';
+import { DeepseekAsrAdapter } from './cloud-deepseek/adapter.js';
+import { DeepseekToolsClient, toolsConfigFromProviders } from '@mediadesk/deepseek-tools';
 import { asrError, ASR_CONFIG, ASR_CONSENT_REQUIRED, ASR_INPUT, ASR_PROVIDER_UNAVAILABLE } from './errors.js';
 import { findSheetForAsr } from './sheet.js';
 import type { AsrAdapter, AsrTranscription, AudioPreparer, FetchLike } from './types.js';
@@ -34,7 +36,8 @@ export interface AsrCloudOverride {
 export interface RunSheetAsrOptions {
   root: string;
   sheetId: string;
-  provider?: 'cloud';
+  /** cloud=云端 Whisper（精确时间戳）；deepseek=DeepSeek ASR（估算时间轴）。 */
+  provider?: 'cloud' | 'deepseek';
   consent: boolean;
   providers?: Providers;
   providersPath?: string;
@@ -49,6 +52,30 @@ export interface RunSheetAsrOptions {
   cloud?: AsrCloudOverride;
 }
 
+/** DeepSeek 工具客户端：key 只从环境变量读取；未启用/缺 key 时由客户端给出稳定错误码。 */
+function buildDeepseekClient(
+  providers: Providers | undefined,
+  env: NodeJS.ProcessEnv,
+  fetchImpl: FetchLike | undefined,
+): DeepseekToolsClient {
+  const tools = providers?.deepseek_tools;
+  const config = toolsConfigFromProviders(
+    {
+      enabled: tools?.enabled === true,
+      base_url: tools?.base_url ?? 'https://api.deepseek.com',
+      api_key_env: tools?.api_key_env ?? 'DEEPSEEK_API_KEY',
+      timeout_ms: tools?.timeout_ms ?? 120_000,
+    },
+    env,
+  );
+  return new DeepseekToolsClient({
+    config,
+    env,
+    ...(fetchImpl === undefined ? {} : { fetchImpl }),
+    maxRetries: 0,
+  });
+}
+
 export interface RunSheetAsrResult {
   sheetId: string;
   accountId: string;
@@ -58,6 +85,8 @@ export interface RunSheetAsrResult {
   provider: string;
   model: string;
   language: string;
+  /** exact=云端 Whisper/剪映字幕；estimated=DeepSeek ASR（无时间戳，字符权重估算）。 */
+  timingMode: 'exact' | 'estimated';
 }
 
 /** 读取工作区配置；不存在时返回 undefined，交给调用方给出 ASR 配置错误。 */
@@ -133,9 +162,9 @@ function resolveCloudOptions(
  * 上传前强制 consent；路径全部经 core guard。
  */
 export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheetAsrResult> {
-  if (options.provider !== undefined && options.provider !== 'cloud') {
-    throw asrError(ASR_PROVIDER_UNAVAILABLE, '当前仅实现 cloud-whisper 通道', {
-      remediation: '使用 --provider cloud，或等待本地 ASR 通道',
+  if (options.provider !== undefined && options.provider !== 'cloud' && options.provider !== 'deepseek') {
+    throw asrError(ASR_PROVIDER_UNAVAILABLE, '未知 ASR 通道', {
+      remediation: '使用 --provider cloud（云端 Whisper）或 --provider deepseek（DeepSeek ASR，估算时间轴）',
       details: { provider: options.provider },
     });
   }
@@ -168,7 +197,10 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       details: { mode: providers.asr.mode },
     });
   }
-  const cloud = resolveCloudOptions(providers, env, options.cloud);
+  const deepseekProvider = options.provider === 'deepseek';
+  const cloud = deepseekProvider
+    ? { baseUrl: '', apiKey: '', model: 'deepseek-asr', timeoutMs: undefined, maxUploadMb: undefined, dailyLimitMinutes: providers?.budget_guard.daily_asr_minutes ?? 120 }
+    : resolveCloudOptions(providers, env, options.cloud);
   const appDir = options.appDir ?? resolveAppStateDir({ env });
   const budgetOptions = {
     appDir,
@@ -178,7 +210,38 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
   const audioPreparer = options.audioPreparer;
   const adapter =
     options.adapter ??
-    new CloudWhisperAdapter({
+    (deepseekProvider
+      ? new DeepseekAsrAdapter({
+          consent: true,
+          client: buildDeepseekClient(providers, env, options.fetchImpl),
+          ...(env['MEDIADESK_FFMPEG_PATH'] === undefined
+            ? {}
+            : { ffmpegPath: env['MEDIADESK_FFMPEG_PATH'] }),
+          ...(env['MEDIADESK_FFPROBE_PATH'] === undefined
+            ? {}
+            : { ffprobePath: env['MEDIADESK_FFPROBE_PATH'] }),
+          ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+          ...(providers?.deepseek_tools?.timeout_ms === undefined
+            ? {}
+            : { timeoutMs: providers.deepseek_tools.timeout_ms }),
+          ...(providers?.deepseek_tools?.asr.max_upload_mb === undefined
+            ? {}
+            : { maxBytes: providers.deepseek_tools.asr.max_upload_mb * 1024 * 1024 }),
+          ...(providers?.deepseek_tools?.asr.max_seconds === undefined
+            ? {}
+            : { maxSeconds: providers.deepseek_tools.asr.max_seconds }),
+          ...(providers?.deepseek_tools?.asr.slice_seconds === undefined
+            ? {}
+            : { sliceSeconds: providers.deepseek_tools.asr.slice_seconds }),
+          ...(providers?.deepseek_tools?.asr.overlap_ms === undefined
+            ? {}
+            : { overlapMs: providers.deepseek_tools.asr.overlap_ms }),
+          ...(providers?.deepseek_tools?.asr.retry === undefined
+            ? {}
+            : { maxRetries: providers.deepseek_tools.asr.retry }),
+          budget: budgetOptions,
+        })
+      : new CloudWhisperAdapter({
       consent: true,
       baseUrl: cloud.baseUrl,
       apiKey: cloud.apiKey,
@@ -197,7 +260,7 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       ...(options.now === undefined ? {} : { now: options.now }),
       ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
       budget: budgetOptions,
-    });
+    }));
   // 自定义 adapter 不经过 CloudWhisperAdapter 内部预算，仍需在调用前预留、
   // 成功后结算、失败回滚，保证所有云端路径共用同一分钟账本。
   let customReservation: AsrBudgetReservation | undefined;
@@ -251,8 +314,12 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
       asrRelativeFile,
       'asr_segments_file',
     );
+    const deepseek = transcription.provider === 'deepseek-asr';
+    const deepseekTiming = deepseek
+      ? (transcription as import('./cloud-deepseek/adapter.js').DeepseekAsrResult)
+      : undefined;
     const asrData = {
-      schema_version: 2 as const,
+      schema_version: (deepseek ? 3 : 2) as 2 | 3,
       sheet_id: latestSheet.sheet_id,
       account_id: latestSheet.account_id,
       duration_ms: transcription.durationMs,
@@ -260,6 +327,7 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
         start_ms: segment.startMs,
         end_ms: segment.endMs,
         text: segment.text,
+        ...(deepseek ? { timing: 'estimated' as const } : {}),
       })),
       ...(latestSheet.step4_asr?.jianying_source_draft === undefined ||
       latestSheet.step4_asr.jianying_source_draft === null
@@ -272,6 +340,23 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
         ? {}
         : { cost_estimate_cny: transcription.costEstimateCny }),
       ...(transcription.checksum === undefined ? {} : { checksum: transcription.checksum }),
+      ...(deepseekTiming === undefined
+        ? {}
+        : {
+            timing_mode: deepseekTiming.timingMode,
+            timing_source: deepseekTiming.timingSource,
+            timing_confidence: deepseekTiming.timingConfidence,
+            parts: deepseekTiming.parts.map((part) => ({
+              index: part.index,
+              offset_ms: part.offsetMs,
+              duration_ms: part.durationMs,
+              chars: part.chars,
+              ...(part.requestId === undefined ? {} : { request_id: part.requestId }),
+            })),
+            ...(deepseekTiming.mergeWarning === undefined
+              ? {}
+              : { merge_warning: deepseekTiming.mergeWarning }),
+          }),
     };
     const asr = parseAsr(asrData);
     asrSegmentCount = asr.segments.length;
@@ -302,5 +387,9 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
     provider: transcription.provider,
     model: transcription.model,
     language: transcription.language,
+    timingMode:
+      transcription.provider === 'deepseek-asr'
+        ? ((transcription as import('./cloud-deepseek/adapter.js').DeepseekAsrResult).timingMode)
+        : 'exact',
   };
 }

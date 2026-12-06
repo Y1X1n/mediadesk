@@ -22,7 +22,7 @@ export const command = defineCommand({
   configure(cmd: Command) {
     cmd.exitOverride();
     cmd.requiredOption('--sheet <id>', '制片单 ID');
-    cmd.option('--provider <provider>', 'ASR 通道（当前仅 cloud）', 'cloud');
+    cmd.option('--provider <provider>', 'ASR 通道：cloud（云端 Whisper）| deepseek（DeepSeek ASR，估算时间轴）', 'cloud');
     cmd.option('--consent', '确认将音频上传到云端 ASR（必须显式提供）');
     cmd.option('--model <model>', '覆盖 asr.cloud.model');
     cmd.hook('preAction', (_thisCommand, actionCommand) => {
@@ -42,7 +42,7 @@ export const command = defineCommand({
     const result = await runSheetAsr({
       root: ctx.root,
       sheetId: sheetAsrFlags.sheet,
-      provider: sheetAsrFlags.provider as 'cloud',
+      provider: sheetAsrFlags.provider as 'cloud' | 'deepseek',
       consent:
         sheetAsrFlags.consent || ctx.env['MEDIADESK_ASR_CLOUD_CONSENT'] === '1',
       env: ctx.env,
@@ -59,8 +59,14 @@ export const command = defineCommand({
         provider: result.provider,
         model: result.model,
         language: result.language,
+        timingMode: result.timingMode,
       },
-      human: `已生成字幕源 ${result.asrFile}（${result.segmentCount} 段，${result.durationMs}ms）`,
+      human: [
+        `已生成字幕源 ${result.asrFile}（${result.segmentCount} 段，${result.durationMs}ms）`,
+        ...(result.timingMode === 'estimated'
+          ? ['注意：时间轴为估算（DeepSeek ASR 无时间戳），请人工校对；精确时间轴请用剪映识别字幕导入。']
+          : []),
+      ].join(String.fromCharCode(10)),
     };
   },
 });
