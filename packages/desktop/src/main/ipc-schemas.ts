@@ -20,7 +20,39 @@ export const createSheetTaskSchema = z
   .strict();
 
 export const scriptTaskSchema = z
-  .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    /** 显式离线演示（fixture）；缺省走真实模型 providers.json。 */
+    offline: z.boolean().optional(),
+  })
+  .strict();
+
+export const scriptVersionRecordSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    content: z.string().min(1).max(20_000),
+    author: z.string().min(1).max(80),
+    factRefs: z.array(z.string().min(1).max(500)).max(50).optional(),
+  })
+  .strict();
+
+export const scriptVersionSelectSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    versionId: z.string().regex(/^sv_[a-f0-9]{8}$/),
+    confirmFacts: z.boolean().optional(),
+  })
+  .strict();
+
+export const scriptVersionTeleprompterSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    versionId: z.string().regex(/^sv_[a-f0-9]{8}$/),
+  })
   .strict();
 
 export const selectTaskSchema = scriptTaskSchema
