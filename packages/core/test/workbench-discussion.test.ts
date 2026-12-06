@@ -5,6 +5,7 @@ import {
   angleSchema,
   evidenceLinkSchema,
   parseAngle,
+  parseDecision,
   parseEvidenceLink,
   parseProposal,
   parseReviewRound,
@@ -136,5 +137,54 @@ describe('review_round 与 evidence_link 约束', () => {
       catchMdesk(() => parseEvidenceLink({ ...evidence, time_range: { start_ms: 5, end_ms: 5 } })).code,
     ).toBe('MD_SCHEMA_INVALID');
     expect(evidenceLinkSchema.safeParse(evidence).success).toBe(true);
+  });
+});
+
+describe('decision 约束（F04）', () => {
+  const decision = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schema_version: 1,
+    decision_id: 'dec_1234abcd',
+    account_id: 'acc_disc',
+    proposal_id: 'prp_1234abcd',
+    decided_by: 'chief_wang',
+    outcome: 'approve',
+    reason: '核心事实已核对',
+    confirmed_facts: ['借灯者为志愿者'],
+    objections_kept: [{ by: 'reviewer_b', reason: '角色疑似对调' }],
+    reshoot_list: [],
+    decided_at: '2026-03-05T00:00:00.000Z',
+    ...overrides,
+  });
+
+  it('approve 必须 confirmed_facts 非空；needs_evidence 必须补拍清单；reject 不得附补拍', () => {
+    const ok = parseDecision(decision());
+    expect(ok.outcome).toBe('approve');
+    expect(ok.confirmed_facts).toHaveLength(1);
+    expect(ok.objections_kept).toHaveLength(1);
+
+    expect(
+      catchMdesk(() => parseDecision(decision({ confirmed_facts: [] }))).code,
+    ).toBe('MD_SCHEMA_INVALID');
+
+    const needs = parseDecision(
+      decision({ outcome: 'needs_evidence', confirmed_facts: [], reshoot_list: [{ kind: 'missing_shot', note: '补拍' }] }),
+    );
+    expect(needs.outcome).toBe('needs_evidence');
+    expect(
+      catchMdesk(() => parseDecision(decision({ outcome: 'needs_evidence', confirmed_facts: [], reshoot_list: [] }))).code,
+    ).toBe('MD_SCHEMA_INVALID');
+
+    expect(
+      catchMdesk(() =>
+        parseDecision(decision({ outcome: 'reject', confirmed_facts: [], reshoot_list: [{ kind: 'missing_shot', note: 'x' }] })),
+      ).code,
+    ).toBe('MD_SCHEMA_INVALID');
+
+    expect(
+      catchMdesk(() => parseDecision(decision({ decision_id: 'bad' }))).code,
+    ).toBe('MD_SCHEMA_INVALID');
+    expect(
+      catchMdesk(() => parseDecision(decision({ outcome: 'maybe' }))).code,
+    ).toBe('MD_SCHEMA_INVALID');
   });
 });

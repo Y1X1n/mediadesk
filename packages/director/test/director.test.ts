@@ -593,4 +593,83 @@ describe('离线 fixture 引擎（确定性）', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('fixture 引擎边界：缺角度/参考/段落/证据时零产出或拒绝断言；复审标题重复', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const baseInput = {
+      accountId: ACCOUNT,
+      goal: 'traffic' as const,
+      angleIds: ['ang_11112222'],
+      referenceIds: [reference.reference_id],
+      ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '素材' }],
+      references: [reference],
+      angles: [],
+    };
+    // 缺角度或参考 → 零产出。
+    expect(await engine.propose({ ...baseInput })).toEqual([]);
+    // 有角度但参考段落为空 → 零产出。
+    expect(
+      await engine.propose({
+        ...baseInput,
+        angles: [
+          {
+            schema_version: 1,
+            angle_id: 'ang_11112222',
+            account_id: ACCOUNT,
+            reference_id: reference.reference_id,
+            statement: 'x',
+            audience: 'y',
+            locator: { kind: 'time', start_ms: 0, end_ms: 2000 },
+            rationale: 'r',
+            created_by: 'e',
+            created_at: '2026-03-01T00:00:00.000Z',
+            updated_at: '2026-03-01T00:00:00.000Z',
+          },
+        ],
+        references: [{ ...reference, segments: [] }],
+      }),
+    ).toEqual([]);
+
+    // 核查：证据为空 → missing_evidence。
+    const noEvidence = await engine.verify({
+      draft: { ...draft('x'), evidence: [] },
+      media: baseInput.ownMedia,
+      references: [reference],
+    });
+    expect(noEvidence[0]?.verdict).toBe('missing_evidence');
+
+    // 核查：无数字且无 speaker/action 声明 → fact ok。
+    const plain = await engine.verify({
+      draft: {
+        ...draft('plain'),
+        evidence: [
+          {
+            source_kind: 'own_media',
+            source_id: 'own_1',
+            quote: '一段没有数字的话',
+            shot_note: null,
+            speaker: null,
+            action_object: null,
+            time_range: { start_ms: 0, end_ms: 2000 },
+            locator_kind: 'transcript',
+            stale: false,
+          },
+        ],
+      },
+      media: baseInput.ownMedia,
+      references: [reference],
+    });
+    expect(plain[0]?.verdict).toBe('ok');
+
+    // 复审：标题重复 → duplicate；无重复 → 空。
+    const dup = await engine.review({ drafts: [draft('同名'), draft('同名')], findings: [] });
+    expect(dup.some((finding) => finding.kind === 'duplicate')).toBe(true);
+    expect(await engine.review({ drafts: [draft('唯一')], findings: [] })).toEqual([]);
+
+    // extractNumbers：去重；无数字返回空。
+    const { extractNumbers } = await import('../src/index.js');
+    expect(extractNumbers('卖了30份，另有20位，30份重复')).toEqual(['30', '20']);
+    expect(extractNumbers('没有数字')).toEqual([]);
+  });
 });

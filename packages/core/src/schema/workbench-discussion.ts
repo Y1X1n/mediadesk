@@ -11,6 +11,7 @@ export const ANGLE_ID_PATTERN = /^ang_[a-f0-9]{8}$/;
 export const PROPOSAL_ID_PATTERN = /^prp_[a-f0-9]{8}$/;
 export const ROUND_ID_PATTERN = /^rnd_[a-f0-9]{8}$/;
 export const EVIDENCE_ID_PATTERN = /^ev_[a-f0-9]{8}$/;
+export const DECISION_ID_PATTERN = /^dec_[a-f0-9]{8}$/;
 
 export const angleLocatorSchema = z
   .object({
@@ -168,6 +169,78 @@ export const reviewRoundSchema = z
 
 export const evidenceLocatorKindSchema = z.enum(['manual', 'transcript', 'estimated']);
 
+/** 补拍清单：待补素材时列出具体缺口（对应 proposal.gaps）。 */
+export const reshootItemSchema = z
+  .object({
+    kind: z.enum(['missing_shot', 'missing_fact', 'missing_time']),
+    note: z.string().min(1).max(300),
+  })
+  .strict();
+
+export const decisionOutcomeSchema = z.enum(['approve', 'needs_evidence', 'reject']);
+
+/**
+ * 人工裁决：主编对提案的最终决定。
+ * - approve：必须由主编确认核心事实（confirmed_facts 非空）；
+ * - needs_evidence：附补拍清单，提案回到 reviewing 可再次送审；
+ * - reject：保留原因与异议，终态不可直接改回（只能克隆新提案）。
+ */
+export const decisionSchema = z
+  .object({
+    schema_version: schemaVersionSchema,
+    decision_id: z
+      .string()
+      .regex(DECISION_ID_PATTERN, { message: 'decision_id 必须匹配 ^dec_[a-f0-9]{8}$' }),
+    account_id: accountIdSchema,
+    proposal_id: z
+      .string()
+      .regex(PROPOSAL_ID_PATTERN, { message: 'proposal_id 必须匹配 ^prp_[a-f0-9]{8}$' }),
+    decided_by: z.string().min(1).max(80),
+    outcome: decisionOutcomeSchema,
+    reason: z.string().min(1).max(1000),
+    /** 主编确认的核心事实（approve 时非空；AI 不得替代）。 */
+    confirmed_facts: z.array(z.string().min(1).max(500)).max(50).default([]),
+    /** 保留的异议（不静默删除）。 */
+    objections_kept: z
+      .array(
+        z
+          .object({
+            by: z.string().min(1).max(80),
+            reason: z.string().min(1).max(500),
+          })
+          .strict(),
+      )
+      .max(20)
+      .default([]),
+    /** 待补素材时的补拍清单；approve/reject 时为空。 */
+    reshoot_list: z.array(reshootItemSchema).max(20).default([]),
+    decided_at: isoUtcSchema,
+  })
+  .strict()
+  .superRefine((decision, ctx) => {
+    if (decision.outcome === 'approve' && decision.confirmed_facts.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: '立项必须由主编确认核心事实（confirmed_facts 非空）',
+        path: ['confirmed_facts'],
+      });
+    }
+    if (decision.outcome === 'needs_evidence' && decision.reshoot_list.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: '待补素材必须列出补拍清单',
+        path: ['reshoot_list'],
+      });
+    }
+    if (decision.outcome === 'reject' && decision.reshoot_list.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: '淘汰不应附补拍清单（可改选待补）',
+        path: ['reshoot_list'],
+      });
+    }
+  });
+
 export const evidenceTimeRangeSchema = z
   .object({
     start_ms: z.number().int().min(0),
@@ -214,6 +287,9 @@ export type ProposalGoal = z.infer<typeof proposalGoalSchema>;
 export type ReviewTask = z.infer<typeof reviewTaskSchema>;
 export type ReviewRound = z.infer<typeof reviewRoundSchema>;
 export type EvidenceLink = z.infer<typeof evidenceLinkSchema>;
+export type Decision = z.infer<typeof decisionSchema>;
+export type DecisionOutcome = z.infer<typeof decisionOutcomeSchema>;
+export type ReshootItem = z.infer<typeof reshootItemSchema>;
 
 export function parseAngle(value: unknown): Angle {
   return parseContract(angleSchema, value, 'angle');
@@ -226,4 +302,7 @@ export function parseReviewRound(value: unknown): ReviewRound {
 }
 export function parseEvidenceLink(value: unknown): EvidenceLink {
   return parseContract(evidenceLinkSchema, value, 'evidence_link');
+}
+export function parseDecision(value: unknown): Decision {
+  return parseContract(decisionSchema, value, 'decision');
 }
