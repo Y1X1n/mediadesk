@@ -2269,3 +2269,88 @@ kbd {
   color: var(--muted);
   font-size: 11px;
 }
+
+/* ===== 编导讨论（F03）三栏 ===== */
+.discussion-page {
+  display: grid;
+  gap: 12px;
+}
+
+.discussion-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+}
+
+.discussion-angle-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.discussion-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.discussion-col {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  min-width: 0;
+}
+
+.discussion-col h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.discussion-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.discussion-proposal {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 8px;
+  cursor: pointer;
+}
+
+.discussion-proposal.active {
+  border-color: var(--accent);
+}
+
+.finding-mismatch,
+.finding-missing_evidence {
+  border-left: 3px solid var(--danger);
+  padding-left: 8px;
+}
+
+.finding-ok {
+  border-left: 3px solid var(--success);
+  padding-left: 8px;
+}
+
+.radar-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

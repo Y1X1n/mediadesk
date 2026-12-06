@@ -148,6 +148,59 @@ export function RadarPanel({ accountId, accounts }: Props) {
     void loadTopics();
   }, [loadTopics]);
 
+  /** F02 留作参考：写入 reference_item 并进入角度提取（无转写时提示先拆解）。 */
+  const keepReference = async (item: RadarItemDto): Promise<void> => {
+    if (accountId === null) {
+      setMessage('请先选择账号');
+      return;
+    }
+    const response = await window.mdesk.director.keepReference({
+      accountId,
+      radarItemId: item.radarItemId,
+    });
+    if (!response.ok) {
+      setMessage(`${response.error.code}：${response.error.message}`);
+      return;
+    }
+    setMessage(`已留作参考：${response.data.referenceId}（可在编导讨论页提取角度）`);
+  };
+
+  /**
+   * F02 提取角度：先留作参考，再调用编导提取。
+   * 雷达条目没有转写时，服务端会明确返回“缺少可用段落”，不伪造时间轴。
+   */
+  const extractAngleFromItem = async (item: RadarItemDto): Promise<void> => {
+    if (accountId === null) {
+      setMessage('请先选择账号');
+      return;
+    }
+    const kept = await window.mdesk.director.keepReference({
+      accountId,
+      radarItemId: item.radarItemId,
+    });
+    if (!kept.ok) {
+      setMessage(`${kept.error.code}：${kept.error.message}`);
+      return;
+    }
+    const extracted = await window.mdesk.director.extractAngles({
+      accountId,
+      referenceId: kept.data.referenceId,
+    });
+    if (!extracted.ok) {
+      setMessage(
+        extracted.error.code === 'MD_DIRECTOR_INVALID'
+          ? '该参考暂无转写段落：请先在拆解中心生成转写，再提取角度（不伪造时间轴）'
+          : `${extracted.error.code}：${extracted.error.message}`,
+      );
+      return;
+    }
+    setMessage(
+      extracted.data.candidates.length === 0
+        ? '未提取到候选角度'
+        : `已生成 ${extracted.data.candidates.length} 个候选角度，可在编导讨论页确认保存`,
+    );
+  };
+
   const addTopic = async (item: RadarItemDto): Promise<void> => {
     if (accountId === null) {
       setMessage('请先选择账号');
@@ -468,9 +521,27 @@ export function RadarPanel({ accountId, accounts }: Props) {
                           <button type="button" className="text-button" onClick={() => setNoteFor(null)}>取消</button>
                         </div>
                       ) : (
-                        <button type="button" className="secondary-button" data-testid="radar-add-topic" onClick={() => setNoteFor(item.radarItemId)}>
-                          加入选题
-                        </button>
+                        <div className="radar-row-actions">
+                          <button type="button" className="secondary-button" data-testid="radar-add-topic" onClick={() => setNoteFor(item.radarItemId)}>
+                            加入选题
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            data-testid="radar-keep-reference"
+                            onClick={() => void keepReference(item)}
+                          >
+                            留作参考
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            data-testid="radar-extract-angle"
+                            onClick={() => void extractAngleFromItem(item)}
+                          >
+                            提取角度
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
