@@ -11,6 +11,15 @@ import {
   type PlatformCapabilityFlags,
 } from '@mediadesk/core';
 
+export {
+  CONNECTOR_SECRET_STORE_UNAVAILABLE,
+  SafeStorageSecretStore,
+  createElectronSafeStorageBackend,
+  secretFilePath,
+  type SafeStorageBackend,
+  type SafeStorageSecretStoreOptions,
+} from './secret-store.js';
+
 export const CONNECTOR_INVALID = 'MD_CONNECTOR_INVALID';
 export const CONNECTOR_PLATFORM_UNKNOWN = 'MD_CONNECTOR_PLATFORM_UNKNOWN';
 export const CONNECTOR_ACCOUNT_NOT_FOUND = 'MD_CONNECTOR_ACCOUNT_NOT_FOUND';
@@ -263,6 +272,10 @@ export class ConnectorStore {
   private readonly now: () => Date;
   private readonly secrets: SecretStore;
 
+  /**
+   * 凭据存储必须显式注入（桌面用 SafeStorageSecretStore，测试用 MemorySecretStore）。
+   * 不提供默认实现，避免生产误用内存存储导致重启丢失凭据。
+   */
   constructor(options: ConnectorStoreOptions & { secrets?: SecretStore } = {}) {
     this.appDir = options.appDir ?? resolveAppStateDir();
     this.now = options.now ?? (() => new Date());
