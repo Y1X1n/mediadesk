@@ -17,6 +17,7 @@
     "@mediadesk/asr": "workspace:*",
     "@mediadesk/core": "workspace:*",
     "@mediadesk/deconstruct": "workspace:*",
+    "@mediadesk/director": "workspace:*",
     "@mediadesk/materials": "workspace:*",
     "@mediadesk/radar": "workspace:*",
     "@mediadesk/render": "workspace:*",
