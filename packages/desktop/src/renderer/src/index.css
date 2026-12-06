@@ -2354,3 +2354,105 @@ kbd {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.decision-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.data-center-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.decision-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.decision-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.decision-col ul {
+  margin-bottom: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.data-center-totals {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.data-center-totals div {
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.data-center-totals strong {
+  font-size: 18px;
+}
+
+.data-center-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-center-table th,
+.data-center-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.data-center-trend,
+.data-center-works {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.decision-proposal-list {
+  display: grid;
+  gap: 6px;
+}
+
+.decision-col label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.decision-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.data-center-trend li,
+.data-center-works li {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}

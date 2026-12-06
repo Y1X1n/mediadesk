@@ -20,7 +20,39 @@ export const createSheetTaskSchema = z
   .strict();
 
 export const scriptTaskSchema = z
-  .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    /** 显式离线演示（fixture）；缺省走真实模型 providers.json。 */
+    offline: z.boolean().optional(),
+  })
+  .strict();
+
+export const scriptVersionRecordSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    content: z.string().min(1).max(20_000),
+    author: z.string().min(1).max(80),
+    factRefs: z.array(z.string().min(1).max(500)).max(50).optional(),
+  })
+  .strict();
+
+export const scriptVersionSelectSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    versionId: z.string().regex(/^sv_[a-f0-9]{8}$/),
+    confirmFacts: z.boolean().optional(),
+  })
+  .strict();
+
+export const scriptVersionTeleprompterSchema = z
+  .object({
+    accountId: accountIdSchema,
+    sheetId: sheetIdSchema,
+    versionId: z.string().regex(/^sv_[a-f0-9]{8}$/),
+  })
   .strict();
 
 export const selectTaskSchema = scriptTaskSchema
@@ -154,6 +186,14 @@ export const connectorAccountSchema = z
 
 export const connectorListSchema = z.object({ accountId: accountIdSchema.optional() }).strict();
 
+export const dataCenterSummarySchema = z
+  .object({ accountId: accountIdSchema, windowDays: z.union([z.literal(7), z.literal(14)]) })
+  .strict();
+
+export const metricsImportSchema = z
+  .object({ accountId: accountIdSchema, content: z.string().min(1).max(2_000_000) })
+  .strict();
+
 export const radarImportSchema = z
   .object({
     accountId: accountIdSchema,
@@ -186,6 +226,18 @@ export const directorExtractSchema = z
     segments: z.array(referenceSegmentSchema).max(500).optional(),
   })
   .strict();
+
+/** F02：从拆解报告段落提取角度（来源作品需已存在）。 */
+export const directorExtractFromReportSchema = z
+  .object({
+    accountId: accountIdSchema,
+    referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+    sheetId: sheetIdSchema,
+  })
+  .strict();
+
+/** F02：把拆解报告留作参考（幂等），返回 referenceId 供提取角度。 */
+export const directorKeepReportReferenceSchema = sheetInput;
 
 export const directorSaveAngleSchema = z
   .object({
@@ -240,5 +292,33 @@ export const directorKeepReferenceSchema = z
   .object({
     accountId: accountIdSchema,
     radarItemId: z.string().regex(/^r_[a-f0-9]{8}$/),
+  })
+  .strict();
+
+/** F04 裁决：proposalId + 主编裁决。 */
+export const directorProposalInputSchema = z
+  .object({
+    accountId: accountIdSchema,
+    proposalId: z.string().regex(/^prp_[a-f0-9]{8}$/),
+  })
+  .strict();
+
+export const directorDecideSchema = directorProposalInputSchema
+  .extend({
+    decidedBy: z.string().min(1).max(80),
+    outcome: z.enum(['approve', 'needs_evidence', 'reject']),
+    reason: z.string().min(1).max(1000),
+    confirmedFacts: z.array(z.string().min(1).max(500)).max(50).optional(),
+    reshootList: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['missing_shot', 'missing_fact', 'missing_time']),
+            note: z.string().min(1).max(300),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
   })
   .strict();

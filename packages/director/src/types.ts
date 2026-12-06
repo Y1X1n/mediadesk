@@ -1,6 +1,7 @@
 import type {
   Angle,
   AngleLocator,
+  Decision,
   EvidenceLink,
   Proposal,
   ProposalGoal,
@@ -8,7 +9,7 @@ import type {
   ReviewTask,
 } from '@mediadesk/core';
 
-export type { Angle, AngleLocator, EvidenceLink, Proposal, ProposalGoal, ReviewRound, ReviewTask };
+export type { Angle, AngleLocator, Decision, EvidenceLink, Proposal, ProposalGoal, ReviewRound, ReviewTask };
 
 export interface ReferenceSegment {
   start_ms: number;
@@ -94,6 +95,8 @@ export interface ProposalDraft {
   evidence: Array<Omit<EvidenceLink, 'schema_version' | 'evidence_id' | 'account_id' | 'created_at'>>;
   /** 引擎对每个判断给出的依据（必须指向具体来源）。 */
   basis: string[];
+  /** 引擎/编辑给出的反对意见（保留，不丢弃）。 */
+  objections?: Array<{ by: string; reason: string }>;
 }
 
 export interface VerifyFinding {
@@ -150,7 +153,32 @@ export interface ProposalRoundResult {
   emptyReason: string | null;
 }
 
+export interface DecideProposalInput {
+  accountId: string;
+  proposalId: string;
+  /** 裁决人（必须等于 chiefEditorId，否则拒绝）。 */
+  decidedBy: string;
+  /** 主编标识（配置/人员）；AI 不替代。 */
+  chiefEditorId: string;
+  outcome: 'approve' | 'needs_evidence' | 'reject';
+  reason: string;
+  /** approve 必填：主编确认的核心事实（非空）。 */
+  confirmedFacts?: string[];
+  /** needs_evidence：补拍清单；缺省沿用提案 gaps。 */
+  reshootList?: Array<{ kind: 'missing_shot' | 'missing_fact' | 'missing_time'; note: string }>;
+  now?: () => Date;
+}
+
+export interface DecisionResult {
+  decision: Decision;
+  proposal: Proposal;
+  /** 该提案全部裁决历史（append-only）。 */
+  history: Decision[];
+}
+
 export interface AngleExtractionResult {
   referenceId: string;
   candidates: ExtractedAngleCandidate[];
+  /** 定位无法解析到来源段落、被丢弃的候选（不编造；供 UI 提示）。 */
+  droppedCandidates?: Array<{ statement: string; reason: string }>;
 }

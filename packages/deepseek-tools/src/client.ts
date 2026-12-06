@@ -43,11 +43,21 @@ export interface DeepseekRequestInit {
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** json（默认）解析 JSON；binary 返回原始字节（TTS 音频）。 */
+  responseType?: 'json' | 'binary';
 }
 
 export interface DeepseekToolResponse<T = unknown> {
   status: number;
   data: T;
+  requestId?: string;
+}
+
+/** 二进制响应（TTS 音频）：字节 + Content-Type。 */
+export interface DeepseekBinaryResponse {
+  status: number;
+  bytes: Uint8Array;
+  contentType: string;
   requestId?: string;
 }
 
@@ -157,7 +167,7 @@ export class DeepseekToolsClient {
     request: DeepseekRequestInit,
     apiKey: string,
     timeoutMs: number,
-  ): Promise<{ status: number; text: string; timedOut: boolean }> {
+  ): Promise<{ status: number; text: string; bytes: Uint8Array; contentType: string; timedOut: boolean }> {
     const controller = new AbortController();
     const onExternalAbort = (): void => controller.abort(abortReason(request.signal as AbortSignal));
     request.signal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -189,11 +199,15 @@ export class DeepseekToolsClient {
         init.body = request.body as NonNullable<RequestInit['body']>;
       }
       const response = await fetchImpl(this.endpoint(request.path), init);
+      if (request.responseType === 'binary') {
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        return { status: response.status, text: '', bytes, contentType: response.headers.get('content-type') ?? '', timedOut };
+      }
       const text = await readText(response, controller.signal);
-      return { status: response.status, text, timedOut };
+      return { status: response.status, text, bytes: new Uint8Array(0), contentType: '', timedOut };
     } catch (error) {
       if (timedOut) {
-        return { status: 0, text: '', timedOut: true };
+        return { status: 0, text: '', bytes: new Uint8Array(0), contentType: '', timedOut: true };
       }
       if (isAbortError(error) || request.signal?.aborted === true) {
         throw dsToolsError(DS_TOOLS_TIMEOUT, 'DeepSeek 工具请求已取消或超时', {
@@ -223,7 +237,7 @@ export class DeepseekToolsClient {
     const maxRetries = this.options.maxRetries ?? DEFAULT_MAX_RETRIES;
     const sleep = this.options.sleep ?? defaultSleep;
     const retryDelay = this.options.retryDelayMs ?? 500;
-    let last: { status: number; text: string; timedOut: boolean } | undefined;
+    let last: { status: number; text: string; bytes: Uint8Array; contentType: string; timedOut: boolean } | undefined;
     for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const started = Date.now();
       last = await this.attempt(request, apiKey, timeoutMs);
@@ -244,7 +258,7 @@ export class DeepseekToolsClient {
       }
       await sleep(retryDelay * 2 ** attempt);
     }
-    const result = last as { status: number; text: string; timedOut: boolean };
+    const result = last as { status: number; text: string; bytes: Uint8Array; contentType: string; timedOut: boolean };
     const data = parseJsonSafe(result.text);
     const requestId = requestIdOf(data);
     if (result.status >= 200 && result.status < 300) {
@@ -259,6 +273,59 @@ export class DeepseekToolsClient {
       status: result.status,
       ...(requestId === undefined ? {} : { request_id: requestId }),
     };
+    if (result.status === 401 || result.status === 403) {
+      throw dsToolsError(DS_TOOLS_AUTH, 'DeepSeek 鉴权失败', {
+        remediation: '检查环境变量中的 API key 是否有效；不要把 key 写入配置',
+        details,
+      });
+    }
+    if (TIMEOUT_STATUS.has(result.status)) {
+      throw dsToolsError(DS_TOOLS_TIMEOUT, 'DeepSeek 工具处理超时', {
+        remediation: '缩短输入或稍后重试',
+        details,
+      });
+    }
+    if (result.status === 429) {
+      throw dsToolsError(DS_TOOLS_RATE_LIMIT, 'DeepSeek 工具并发/限流超限', {
+        remediation: '降低并发或稍后重试',
+        details,
+      });
+    }
+    throw dsToolsError(DS_TOOLS_FAILED, 'DeepSeek 工具调用失败', {
+      remediation: '检查请求参数；持续失败请改用其他通道',
+      details,
+    });
+  }
+
+  /**
+   * 发送请求并返回二进制响应（TTS 音频）。2xx 返回字节；错误按 JSON 语义映射稳定错误码。
+   */
+  async requestBinary(request: DeepseekRequestInit): Promise<DeepseekBinaryResponse> {
+    this.assertAvailable();
+    const apiKey = (this.options.env ?? process.env)[this.options.config.apiKeyEnv] as string;
+    const timeoutMs = request.timeoutMs ?? this.options.config.timeoutMs ?? DEFAULT_TOOLS_TIMEOUT_MS;
+    const maxRetries = this.options.maxRetries ?? DEFAULT_MAX_RETRIES;
+    const sleep = this.options.sleep ?? defaultSleep;
+    const retryDelay = this.options.retryDelayMs ?? 500;
+    let last: { status: number; text: string; bytes: Uint8Array; contentType: string; timedOut: boolean } | undefined;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+      last = await this.attempt({ ...request, responseType: 'binary' }, apiKey, timeoutMs);
+      if (last.timedOut) {
+        throw dsToolsError(DS_TOOLS_TIMEOUT, 'DeepSeek 工具请求超时', {
+          remediation: '缩短输入或提高 deepseek_tools.timeout_ms 后重试',
+          details: { path: request.path, timeout_ms: timeoutMs },
+        });
+      }
+      if (!RETRYABLE_STATUS.has(last.status) || attempt >= maxRetries) {
+        break;
+      }
+      await sleep(retryDelay * 2 ** attempt);
+    }
+    const result = last as { status: number; bytes: Uint8Array; contentType: string; timedOut: boolean };
+    if (result.status >= 200 && result.status < 300) {
+      return { status: result.status, bytes: result.bytes, contentType: result.contentType };
+    }
+    const details = { path: request.path, status: result.status };
     if (result.status === 401 || result.status === 403) {
       throw dsToolsError(DS_TOOLS_AUTH, 'DeepSeek 鉴权失败', {
         remediation: '检查环境变量中的 API key 是否有效；不要把 key 写入配置',

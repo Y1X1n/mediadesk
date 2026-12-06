@@ -40,6 +40,11 @@ export interface ImportReferencesOptions {
   source?: string;
   now?: () => Date;
   batchId?: string;
+  /**
+   * 已评审的源白名单（沿用 materials/radar 白名单语义）。
+   * 提供时，任何未登记源的整行失败（行号+原因），不静默入库。
+   */
+  allowedSources?: readonly string[];
 }
 
 interface ParsedRow {
@@ -319,6 +324,7 @@ export async function importReferences(options: ImportReferencesOptions): Promis
   const failed: ReferenceImportRowError[] = [];
   const seenInBatch = new Map<string, ReferenceItem>();
 
+  const allowed = options.allowedSources === undefined ? undefined : new Set(options.allowedSources);
   for (const row of rows) {
     let normalized: NormalizedRow;
     try {
@@ -329,6 +335,10 @@ export async function importReferences(options: ImportReferencesOptions): Promis
       });
     } catch (error) {
       failed.push({ line: row.line, reason: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
+    if (allowed !== undefined && !allowed.has(normalized.source)) {
+      failed.push({ line: row.line, reason: `未登记源: ${normalized.source}` });
       continue;
     }
     const key = dedupeKey(normalized, options.accountId);

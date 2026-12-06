@@ -184,24 +184,54 @@ file=@part-000.wav
 
 ## 4. TTS
 
-> 字段待官方核验（v2.3-3 先核验再实现）。以下为 MediaDesk 侧契约。
+> **官方核验（2026-12-07，来源 https://api-docs.deepseek.com/api/tts/ 与 /guides/tts/）**：
+> - `POST /v1/tools/tts`，JSON body：`text`（必填，≤10,000 **计费字符**，body ≤64 KiB）、
+>   `voice_id`（`stella` 女 / `tide` 男，默认 `stella`）、`format`（`wav` 默认 / `pcm` 为 24 kHz 16-bit 单声道裸流）、
+>   `filter_markdown`（默认 true）。无 language 参数（自动检测）。
+> - 响应：音频流（`audio/wav` / `audio/pcm`）；单请求 ≤30 分钟音频。
+> - 错误：400（无可读文本/内容审核）、429（并发，账号级 ≤50）、503（忙）、504（合成超时）。
+> - 计费：每 1 万字符 $0.45（限时 5 折 $0.225）；**中文按 2 计费字符，其他按 1**。
+> - 官方**不支持 mp3**，故 MediaDesk 侧 `tts.format` 取 `wav|pcm`（历史默认 `mp3` 需迁移）；`tts.voice` 取 `stella|tide`（`default` 映射为 `stella`）。
+> - 流式 WebSocket（`wss://`）与断点续传/变速**不在本 Issue 范围**。
 
 - 端点：`POST {base_url}/v1/tools/tts`；鉴权 `Bearer`。
-- 输入：`text`（≤ `tts.max_chars_per_request`）、`voice`、`format`；超长按标点切分，逐段合成后拼接（记录段数）。
+- 输入：`text`（≤ `tts.max_chars_per_request`，且 ≤官方 10,000 计费字符）、`voice_id`、`format`、`filter_markdown`；超长按标点切分（句末→逗号→硬切），逐段合成后拼接（记录段数）。
 - 输出：音频文件落 `sheets/{id}/prep/tts/{run}/`，`render_manifest.audio.voiceover` 引用相对路径。
 - 超时 120 s；429/5xx 退避重试 ≤2；400 不重试；并发 ≤2。
-- 计费：按字符数；失败不计费（以成功响应为准）；账本 `tts_chars`。
+- 计费：按**计费字符数**（中文×2）；失败不计费（以成功响应为准）；账本 `tts_chars`。
 - 降级：无 key/未启用 → 按钮禁用并提示"未配置 DeepSeek TTS"；不静默改用其他厂商。
 - 同意：首次上传文本前显式同意；日志只记字符数与哈希。
+- 实现：`packages/deepseek-tools/src/tts.ts`（`synthesizeSpeech` / `splitForTts` / `billedChars`）；CLI `mdesk tools tts`。
 
 ## 5. OCR / Search / Fetch
 
-> 字段待官方核验（v2.3-4 先核验再实现）。
+> **OCR 官方核验（2026-12-07，来源 https://api-docs.deepseek.com/api/ocr/ 与 /guides/ocr/）**：
+> - `POST /v1/tools/ocr`，`multipart/form-data`：`file`（二进制，带文件名）、`purpose`（`text_recognition` | `rich_layout_recognition`）；其他字段 → 400。
+> - 支持 PDF / Word(DOC/DOCX) / PowerPoint(PPT/PPTX) / 图片(PNG/JPEG/WebP/GIF/BMP/TIFF)；按实际内容识别格式。
+> - 上限：文件 ≤100 MiB（超 → 413）；≤1,000 页；上传 ≤120 s；总时长 ≤180 s（超 → 408/504）。
+> - 响应 JSON：`{id, object:"ocr.result", created, purpose, page_count, pages:[{index,text,finish_reason}], usage}`；识别页含 `<｜ref｜>`/`<｜box｜>` 坐标 token（0–1000 归一化）。
+> - 错误：400/402/408/413/429/500/503/504；识别已开始时状态 200，失败时 body 含 `error` 对象（须检查）。
+> - 计费：每 1,000 页 $0.225；按成功识别 `page_count` 计费，失败/超时不计费。
+> - **Search/Fetch 未在本 Issue 核验/实现**（v2.3-4）。
 
-- **OCR**：`POST /v1/tools/ocr`；输入本地图片/PDF（PDF 按页计费，先本地拆分并记录页数）；输出文本 + 置信度（若官方返回）；落 `public_pool/materials/ocr/{id}.json`；不覆盖原图。计费按页；失败不计费。
+- **OCR**：`POST /v1/tools/ocr`；输入本地图片/PDF/Office（PDF 先本地解析页数用于预算/上限预检，≤1000 页）；输出按页文本（`text` + `finish_reason`）；落 `public_pool/materials/ocr/{id}.json`；不覆盖原图。计费按成功页数；失败不计费。
 - **Search**：`POST /v1/tools/search`；输入 query + 条数上限；输出结果列表（标题/URL/摘要）；仅存元数据与链接，不存正文；成功才计费。作为雷达/拆解的辅助源，受 ADR-0012 白名单约束。
 - **Fetch**：`POST /v1/tools/fetch`；输入 URL；**只允许 `https`**，拒绝内网/回环/保留地址（`deny_private_hosts`）；只取公开可访问内容；不携带用户 Cookie；不绕过登录/付费墙/验证码；成功才计费。
 - 三者统一：超时 60 s；429/5xx 退避 ≤2；400 不重试；预算超限拒绝；日志不含正文与 URL 查询串中的敏感参数。
+- 实现：OCR 在 `packages/deepseek-tools/src/ocr.ts`（`recognizeDocument` / `buildOcrMultipart` / `estimatePdfPages`）；CLI `mdesk tools ocr`。
+> **Search/Fetch 官方核验（2026-12-07，来源 https://api-docs.deepseek.com/api/search/、/api/fetch/、/guides/search/）**：
+> - **Search** `POST /v1/tools/search`（JSON）：`query`（1–128 Unicode，非全空白，支持 `site:`/`-site:`/`"..."`/`lang:`/`after:`/`before:`）、`count`（1–50，默认 10）、`ori_question`（1–128，可选）、`localization`（IP，可选）、`need_content`（默认 false）。响应 `{results:[{rerank_score,title,url,snippet,summary,content,site_name,site_icon,date,authority}]}`；无匹配为空数组。
+> - **Fetch** `POST /v1/tools/fetch`（JSON）：`url`（1–8192 字符，HTTP/HTTPS 带 host，**不得含用户名/密码**）。响应 `{title,content}`（Markdown 正文）。
+> - 错误：400/401/402/403（Fetch 安全策略拒绝）/404（不可用/不可提取）/408/413/429/500/504。
+> - 计费：均每 1,000 次**成功**请求 $0.75；Search 空结果、Fetch 无内容/失败/超时**不计费**；`count` 不影响单价。
+> - QPS：账号级 Search 100、Fetch 25（Fetch 另有按域 QPS）。
+> - **OCR 见 §4 末（V23-3 已核验并实现）**。
+
+- **OCR**：`POST /v1/tools/ocr`；输入本地图片/PDF（PDF 按页计费，先本地拆分并记录页数）；输出文本 + 置信度（若官方返回）；落 `public_pool/materials/ocr/{id}.json`；不覆盖原图。计费按页；失败不计费。
+- **Search**：`POST /v1/tools/search`；输入 query + 条数上限；输出结果列表（标题/URL/摘要）；仅存元数据与链接，不存正文；成功才计费（空结果不计费）。作为雷达/拆解的辅助源，受 ADR-0012 白名单约束；雷达可选源默认关闭，无 key 降级为用户导入。
+- **Fetch**：`POST /v1/tools/fetch`；输入 URL；**只允许 `https`**，拒绝内网/回环/保留地址（`deny_private_hosts`，含 DNS 解析后 IP 检查，防 SSRF）；只取公开可访问内容；不携带用户 Cookie；不绕过登录/付费墙/验证码；成功才计费。
+- 三者统一：超时 60 s；429/5xx 退避 ≤2；400 不重试；预算超限拒绝；日志不含正文与 URL 查询串中的敏感参数。
+- 实现：`packages/deepseek-tools/src/search.ts`（`searchWeb`）、`fetch.ts`（`fetchPage` / `assertPublicHttpsUrl` / `isPrivateAddress`）；雷达可选源 `packages/radar/src/deepseek-search-adapter.ts`；CLI `mdesk tools search` / `mdesk tools fetch`。
 
 ## 6. 图像能力与封面降级
 
