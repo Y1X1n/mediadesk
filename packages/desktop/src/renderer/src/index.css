@@ -1818,3 +1818,334 @@ kbd {
   gap: 12px;
   font-size: 11px;
 }
+
+/* ===== v3.0 工作台外壳（自有品牌，纸感浅色） ===== */
+.shell {
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  background: var(--bg);
+  min-width: 0;
+}
+
+.shell.sidebar-collapsed {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.shell-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 10px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  min-height: 0;
+  overflow: auto;
+}
+
+.shell-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.shell-logo {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  flex: none;
+}
+
+.shell-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.shell-brand-text strong {
+  font-size: 13px;
+}
+
+.shell-brand-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.shell-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.shell-nav-group-label {
+  padding: 0 8px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.shell-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.shell-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 7px 8px;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.shell-nav-item:hover {
+  background: var(--surface-2);
+}
+
+.shell-nav-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.shell-nav-item.active {
+  background: var(--surface-2);
+  border-color: var(--line);
+  font-weight: 600;
+}
+
+.shell-nav-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  flex: none;
+}
+
+.shell-nav-item.active .shell-nav-dot {
+  background: var(--accent);
+}
+
+.shell-nav-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-sidebar-toggle {
+  margin-top: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  padding: 6px 8px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.shell-main {
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.shell-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.shell-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.crumb-workspace,
+.crumb-sep,
+.crumb-group {
+  color: var(--muted);
+}
+
+.crumb-current {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.shell-workspace-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.shell-workspace-name code {
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.shell-topbar-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shell-content {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  background: var(--bg);
+}
+
+.shell-content.fill {
+  overflow: hidden;
+}
+
+.shell-content-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px 20px;
+  max-width: 1480px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.shell-content.fill .shell-content-inner {
+  height: 100%;
+  min-height: 0;
+}
+
+.shell-page-header {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 4px;
+}
+
+.shell-page-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+
+.shell-page-eyebrow {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface-2);
+}
+
+.shell-page-context {
+  color: var(--accent);
+}
+
+.shell-page-title {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+
+.shell-page-description {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.panel-area {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-area .radar-page,
+.panel-area .rewrite-page,
+.panel-area .deconstruct-page {
+  margin: 0;
+  max-width: none;
+}
+
+.shell-content.fill .three-columns {
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.publish-placeholder {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.publish-placeholder h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.publish-placeholder p,
+.publish-placeholder ul {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.publish-placeholder ul {
+  padding-left: 18px;
+}
+
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .shell-brand-text,
+  .shell-nav-group-label,
+  .shell-nav-label {
+    display: none;
+  }
+}

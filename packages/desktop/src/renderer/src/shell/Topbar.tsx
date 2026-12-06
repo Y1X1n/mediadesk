@@ -4,13 +4,14 @@ import { routeGroup, routeTitle, type ShellRoute } from './routes';
 interface TopbarProps {
   route: ShellRoute;
   workspace: string;
+  version: string;
   fixture: boolean;
   onRefresh(): void;
   actions?: ReactNode;
 }
 
 /** 顶栏：面包屑（工作空间 / 分组 / 当前页）+ 离线徽标 + 刷新。 */
-export function Topbar({ route, workspace, fixture, onRefresh, actions }: TopbarProps) {
+export function Topbar({ route, workspace, version, fixture, onRefresh, actions }: TopbarProps) {
   return (
     <header className="shell-topbar" data-testid="topbar">
       <nav className="shell-breadcrumb" aria-label="面包屑">
@@ -30,6 +31,7 @@ export function Topbar({ route, workspace, fixture, onRefresh, actions }: Topbar
       </nav>
       <span className="shell-workspace-name" title={workspace}>
         <code>{workspace}</code>
+        <span className="version">v{version}</span>
       </span>
       {fixture && (
         <span className="fixture-badge" data-testid="fixture-badge">
