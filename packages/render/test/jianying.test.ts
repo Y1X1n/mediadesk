@@ -442,6 +442,16 @@ describe('剪映草稿导出（fixture 母版）', () => {
         draftExport: false,
         supportedVersions: [],
       });
+      expect(
+        (await catchMdesk(
+          disabled.exportDraft({
+            templateDir: workspace.templateDir,
+            draftName: 'disabled-draft',
+            manifest: parseRenderManifest(manifest()),
+          }),
+        )).code,
+      ).toBe('MD_JIANYING_VERSION_UNSUPPORTED');
+      expect(await exists(join(workspace.draftRoot, 'disabled-draft', 'draft_content.json'))).toBe(false);
       // 版本不在白名单：capabilities 返回 false，不写草稿。
       const unsupported = new JianyingAdapter({
         versions: parseJianyingVersions(versions({ jianying: { enabled: true, versions: [{ version: '1.0.0' }] } })),

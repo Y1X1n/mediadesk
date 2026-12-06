@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import type { RenderManifest } from '@mediadesk/core';
+import { JIANYING_VERSION_UNSUPPORTED, renderError } from '../errors.js';
 import { exportJianyingDraft, type JianyingExportResult } from './exporter.js';
 import { locateDraftRoot, type DraftLocatorOptions } from './draft-locator.js';
 import {
@@ -67,6 +68,12 @@ export class JianyingAdapter {
   }
 
   async exportDraft(request: JianyingExportRequest): Promise<JianyingExportResult> {
+    if (!this.enabled) {
+      throw renderError(JIANYING_VERSION_UNSUPPORTED, '剪映草稿导出未开启', {
+        remediation: '在 config/jianying_versions.json 设置 jianying.enabled=true 后再导出；否则仅输出 MP4',
+        details: { enabled: false, mp4_retained: true },
+      });
+    }
     const draftRoot = request.draftRoot ?? this.options.draftRoot ?? (await locateDraftRoot(this.options)).dir;
     return exportJianyingDraft({
       templateDir: request.templateDir,
