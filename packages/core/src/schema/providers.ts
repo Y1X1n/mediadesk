@@ -82,6 +82,12 @@ const budgetGuardSchema = z
     daily_api_limit_cny: z.number().int().min(0).max(100_000),
     max_images_per_sheet: z.number().int().min(0).max(20),
     daily_asr_minutes: z.number().int().min(0).max(1440).default(120),
+    // v3 工具分项（可选；缺省时由调用方继承既有上限）
+    daily_text_cny: z.number().int().min(0).max(10_000).optional(),
+    daily_tts_chars: z.number().int().min(0).max(1_000_000).default(20_000),
+    daily_ocr_pages: z.number().int().min(0).max(100_000).default(200),
+    daily_search_calls: z.number().int().min(0).max(100_000).default(200),
+    daily_fetch_calls: z.number().int().min(0).max(100_000).default(200),
   })
   .strict();
 
@@ -122,9 +128,90 @@ const materialsSettingsSchema = z
   })
   .strict();
 
+/** deepseek_tools：仅工具 API（ASR/TTS/OCR/Search/Fetch），不进入 task_routing。 */
+const deepseekAsrSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    timeout_ms: z.number().int().min(10_000).max(600_000).default(180_000),
+    max_upload_mb: z.number().int().min(1).max(8).default(8),
+    max_seconds: z.number().int().min(1).max(120).default(120),
+    slice_seconds: z.number().int().min(30).max(120).default(115),
+    overlap_ms: z.number().int().min(0).max(2_000).default(1_000),
+    concurrency: z.number().int().min(1).max(8).default(2),
+    retry: z.number().int().min(0).max(3).default(2),
+  })
+  .strict()
+  .superRefine((asr, ctx) => {
+    if (asr.slice_seconds > asr.max_seconds) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'slice_seconds 不得大于 max_seconds',
+        path: ['slice_seconds'],
+      });
+    }
+  });
+
+const deepseekTtsSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    voice: z.string().min(1).max(64).default('default'),
+    format: z.string().min(1).max(16).default('mp3'),
+    max_chars_per_request: z.number().int().min(1).max(5_000).default(2_000),
+  })
+  .strict();
+
+const deepseekOcrSchema = z.object({ enabled: z.boolean().default(false) }).strict();
+const deepseekSearchSchema = z.object({ enabled: z.boolean().default(false) }).strict();
+
+const deepseekFetchSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    allowed_schemes: z.array(z.literal('https')).min(1).default(['https']),
+    deny_private_hosts: z.boolean().default(true),
+  })
+  .strict();
+
+const deepseekToolsSchema = z
+  .object({
+    enabled: z.boolean().default(false),
+    base_url: httpUrlOrEnvSchema.default('https://api.deepseek.com'),
+    api_key_env: envNameSchema.default('DEEPSEEK_API_KEY'),
+    timeout_ms: z.number().int().min(5_000).max(600_000).default(120_000),
+    asr: deepseekAsrSchema.default({
+      enabled: false,
+      timeout_ms: 180_000,
+      max_upload_mb: 8,
+      max_seconds: 120,
+      slice_seconds: 115,
+      overlap_ms: 1_000,
+      concurrency: 2,
+      retry: 2,
+    }),
+    tts: deepseekTtsSchema.default({
+      enabled: false,
+      voice: 'default',
+      format: 'mp3',
+      max_chars_per_request: 2_000,
+    }),
+    ocr: deepseekOcrSchema.default({ enabled: false }),
+    search: deepseekSearchSchema.default({ enabled: false }),
+    fetch: deepseekFetchSchema.default({ enabled: false, allowed_schemes: ['https'], deny_private_hosts: true }),
+  })
+  .strict()
+  .superRefine((tools, ctx) => {
+    // 生产要求 https；允许 ${ENV} 占位（运行时再校验）。
+    if (!tools.base_url.startsWith('${') && !tools.base_url.startsWith('https://')) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'deepseek_tools.base_url 必须为 https',
+        path: ['base_url'],
+      });
+    }
+  });
+
 export const providersSchema = z
   .object({
-    schema_version: z.union([z.literal(1), z.literal(2)]).default(1),
+    schema_version: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
     auth_channels: z
       .record(z.string().regex(CHANNEL_ID_PATTERN), authChannelSchema)
       .refine((channels) => Object.keys(channels).length >= 1, {
@@ -134,6 +221,7 @@ export const providersSchema = z
     budget_guard: budgetGuardSchema,
     asr: asrSettingsSchema.optional(),
     materials: materialsSettingsSchema.optional(),
+    deepseek_tools: deepseekToolsSchema.optional(),
   })
   .strict()
   .superRefine((providers, ctx) => {
@@ -163,9 +251,34 @@ export type AuthChannel = z.infer<typeof authChannelSchema>;
 export type TaskRouting = z.infer<typeof taskRoutingSchema>;
 export type AsrSettings = z.infer<typeof asrSettingsSchema>;
 export type MaterialsSettings = z.infer<typeof materialsSettingsSchema>;
+export type DeepseekTools = z.infer<typeof deepseekToolsSchema>;
+export type DeepseekToolName = 'asr' | 'tts' | 'ocr' | 'search' | 'fetch';
+
+/** v1/v2 无 deepseek_tools 时的统一禁用视图；v3 缺省同样全部禁用。 */
+export interface DeepseekToolsStatus {
+  configured: boolean;
+  enabled: boolean;
+  apiKeyEnv: string;
+  tools: Record<DeepseekToolName, boolean>;
+}
+
+export function resolveDeepseekTools(providers: Providers): DeepseekToolsStatus {
+  const tools = providers.deepseek_tools;
+  const toolNames: DeepseekToolName[] = ['asr', 'tts', 'ocr', 'search', 'fetch'];
+  const flags = Object.fromEntries(
+    toolNames.map((name) => [name, tools?.enabled === true && tools[name].enabled]),
+  ) as Record<DeepseekToolName, boolean>;
+  return {
+    configured: tools !== undefined,
+    enabled: tools?.enabled === true,
+    apiKeyEnv: tools?.api_key_env ?? 'DEEPSEEK_API_KEY',
+    tools: flags,
+  };
+}
 
 /**
  * providers 专用解析：先扫字面密钥（MD_CFG_SECRET_LITERAL，退出 3），再走 Schema。
+ * v1/v2 文档补默认后照常可读；v3 新增 deepseek_tools 与工具预算分项。
  */
 export function parseProviders(value: unknown): Providers {
   assertNoSecretLiterals(value);
