@@ -1,6 +1,7 @@
 # Sprint 1 任务树与 Issue 清单
 
-- 状态：已建单（GitHub Issues + Milestone + Labels 已落地）
+- 状态：✅ 全部完成并验收（#1–#8 均 CLOSED；D1–D14 PASS）
+- 实时状态总览见 [`docs/STATUS.md`](STATUS.md)
 - 基线：`main` @ `616703e`（PRD 分析与开发规范）
 - **v2.1（Sprint 2–4）任务树见 [`docs/TASKS_v2.1.md`](TASKS_v2.1.md)。**
 - **v2.2（工作台功能对齐）任务树见 [`docs/TASKS_v2.2.md`](TASKS_v2.2.md)。**
