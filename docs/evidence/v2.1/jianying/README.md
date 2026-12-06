@@ -31,7 +31,14 @@
 - `pnpm --filter @mediadesk/render test`：7 个文件 / 48 测试通过。
 - `pnpm build`、`pnpm typecheck`、`pnpm lint`：通过。
 - `pnpm test`：全仓通过。
-- `pnpm test:coverage`：lines 83.36%、branches 75.29%（全局阈值 80/75 通过）。
+- `pnpm test:coverage`：lines 83.87%、branches 75.39%（全局阈值 80/75 通过；`exporter.ts` lines 96.87%/branches 88.63%）。
+
+## 修复轮（PR #72 blocking）
+
+- 副轨越界：`overlay.offset_ms + duration_ms` 超出所属片段时长 → `MD_JIANYING_EXPORT_INVALID`（exit 1），`details` 含 `segment_index/segment_duration_ms/overlay_offset_ms/overlay_duration_ms/overflow_ms`，不创建半成品草稿。
+- 边界测试：恰好到末尾（offset 400 + duration 600 = 段长 1000）合法；超出 1ms 拒绝。
+- 草稿名：额外拒绝 Windows 保留名（CON/NUL/COM1/LPT9，含带扩展名）与尾随空格/句点。
+- `jianyingCapabilities` 关闭/不支持时返回与 `JianyingAdapter.capabilities()` 一致的结构（不含 `version`）。
 
 ## 已知限制
 
