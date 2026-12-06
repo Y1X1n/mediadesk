@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MdeskError, parseRenderManifest } from '@mediadesk/core';
 import {
   assertSupportedVersion,
@@ -157,7 +158,7 @@ describe('剪映版本白名单', () => {
       expect((await catchMdesk(loadJianyingVersions(broken))).code).toBe('MD_JIANYING_EXPORT_INVALID');
 
       const example = new URL('../../../config/jianying_versions.example.json', import.meta.url);
-      const loaded = await loadJianyingVersions(example.pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+      const loaded = await loadJianyingVersions(fileURLToPath(example));
       expect(loaded.jianying.enabled).toBe(false);
       expect(loaded.jianying.versions.length).toBeGreaterThan(0);
     } finally {
