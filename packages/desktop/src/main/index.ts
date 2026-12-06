@@ -104,7 +104,8 @@ function createWindow(): BrowserWindow {
     const rendererUrl = process.env['ELECTRON_RENDERER_URL'] as string;
     void window.loadURL(rendererUrl);
   } else {
-    void window.loadFile(join(here, '../renderer/index.html'));
+    // 显式 #/board：避免 Chromium 恢复上次会话哈希导致首屏落到其他页面。
+    void window.loadFile(join(here, '../renderer/index.html'), { hash: '/board' });
   }
   return window;
 }

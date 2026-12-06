@@ -1823,7 +1823,7 @@ kbd {
 .shell {
   height: 100vh;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 208px minmax(0, 1fr);
   background: var(--bg);
   min-width: 0;
 }
@@ -2037,8 +2037,8 @@ kbd {
 .shell-content-inner {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px 20px;
+  gap: 12px;
+  padding: 12px 14px 14px;
   max-width: 1480px;
   margin: 0 auto;
   min-width: 0;
@@ -2148,4 +2148,43 @@ kbd {
   .shell-nav-label {
     display: none;
   }
+}
+
+/* 外壳内三列宽度收紧，保证 1440×900 六列完整可见（每列 ≥130px） */
+.shell .three-columns {
+  grid-template-columns: 148px minmax(0, 1fr) 224px;
+}
+
+.shell .board {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  overflow-x: hidden;
+}
+
+.shell .board-column {
+  min-width: 0;
+}
+
+.shell .column-header {
+  padding: 6px 7px;
+  gap: 4px;
+}
+
+.shell .column-title {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell .sheet-card {
+  padding: 6px 7px;
+}
+
+.shell .sheet-story {
+  font-size: 11px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
