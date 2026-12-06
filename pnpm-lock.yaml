@@ -325,6 +325,12 @@ importers:
       '@mediadesk/core':
         specifier: workspace:*
         version: link:../core
+      '@mediadesk/credits':
+        specifier: workspace:*
+        version: link:../credits
+      '@mediadesk/deconstruct':
+        specifier: workspace:*
+        version: link:../deconstruct
       '@mediadesk/radar':
         specifier: workspace:*
         version: link:../radar

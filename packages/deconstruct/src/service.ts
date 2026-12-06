@@ -1,12 +1,15 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   MdeskError,
+  atomicWriteFile,
   atomicWriteJson,
   isAccountId,
   isSheetId,
+  loadDeaiBlacklist,
   parseAsr,
+  parseHandbook,
   parseSheet,
   resolveAccountPath,
   resolveSheetPath,
@@ -24,6 +27,11 @@ import {
   DECONSTRUCT_SOURCE_UNAVAILABLE,
 } from './errors.js';
 import { buildAnalysisPrompt } from './prompt.js';
+import {
+  buildDeconstructVariants,
+  scoreDeconstructReport,
+  type DeconstructVariantFailure,
+} from './variants.js';
 import type {
   DeconstructEngine,
   DeconstructOptions,
@@ -33,6 +41,9 @@ import type {
 } from './types.js';
 
 export const DECONSTRUCT_REPORT_FILE = 'deconstruct_report.json';
+/** 与 #38 默认成本表 tasks.deconstruct 一致；调用方可注入覆盖。 */
+export const DECONSTRUCT_DEFAULT_CREDIT_UNITS = 2;
+export const DECONSTRUCT_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEGMENTS = 5000;
 const MAX_SOURCE_CHARS = 200_000;
 
@@ -327,7 +338,52 @@ export function reportPath(root: string, accountId: string, sheetId: string): st
   return resolveSheetPath(root, accountId, sheetId, DECONSTRUCT_REPORT_FILE, 'deconstruct_report');
 }
 
-/** 拆解：源 → 引擎分析 → 授权评论痛点 → 写报告（不写 sheet）；失败不落半成品。 */
+/** 3 版产物：variants/<id>_<style>.md + .json（复用 #18 目录约定）。 */
+export async function writeVariantArtifacts(
+  root: string,
+  accountId: string,
+  sheetId: string,
+  variants: NonNullable<DeconstructReport['variants']>,
+): Promise<string[]> {
+  if (variants.length === 0) {
+    return [];
+  }
+  const dir = resolveSheetPath(root, accountId, sheetId, 'variants', 'variants');
+  await mkdir(dir, { recursive: true });
+  const paths: string[] = [];
+  for (const variant of variants) {
+    const base = `${variant.variant_id}_${variant.style}`;
+    const markdown = [
+      `# ${variant.title}`,
+      '',
+      '## Hook',
+      '',
+      variant.hook,
+      '',
+      variant.body_markdown.trim(),
+      '',
+      '## CTA',
+      '',
+      variant.cta,
+      '',
+    ].join(String.fromCharCode(10));
+    await atomicWriteFile(
+      resolveSheetPath(root, accountId, sheetId, `variants/${base}.md`, 'variant_markdown'),
+      markdown,
+    );
+    await atomicWriteJson(
+      resolveSheetPath(root, accountId, sheetId, `variants/${base}.json`, 'variant_json'),
+      variant,
+    );
+    paths.push(`variants/${base}.md`);
+  }
+  return paths;
+}
+
+/**
+ * 拆解：源 → 引擎分析 → 授权评论痛点 → 3 版新稿 + 评分 → 写报告（不写 sheet）。
+ * 失败回滚积分、不覆盖旧报告；缓存命中免扣（7 天）。
+ */
 export async function deconstruct(options: DeconstructOptions): Promise<DeconstructResult> {
   const now = options.now ?? (() => new Date());
   const source = options.source ?? (await loadSourceFromSheet(options));
@@ -356,21 +412,26 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       } catch (error) {
         throw deconstructError(DECONSTRUCT_REPORT_INVALID, '缓存报告非法', { cause: error });
       }
-      const target = reportPath(options.root, source.accountId, source.sheetId);
-      await mkdir(dirname(target), { recursive: true });
-      await atomicWriteJson(target, report);
-      return { reportPath: target, report };
+      // 命中只返回，不落盘：避免 A→B→A 时用旧缓存覆盖磁盘上更新的报告与变体。
+      const cachedTarget = reportPath(options.root, source.accountId, source.sheetId);
+      return { reportPath: cachedTarget, report };
     }
   }
 
   const systemPrompt = options.systemPrompt ?? buildAnalysisPrompt();
+  const creditUnits = options.creditUnits ?? DECONSTRUCT_DEFAULT_CREDIT_UNITS;
+  const runNonce = randomBytes(4).toString('hex');
   const reservation =
     options.credits === undefined
       ? undefined
       : await options.credits.reserve({
-          taskId: `deconstruct_${source.accountId}_${source.sheetId}_${key.slice(0, 12)}`,
-          units: 1,
+          // 每次 run 唯一 nonce：失败重试与缓存过期重生成都真实扣费；同 run 内幂等不变。
+          taskId: `deconstruct_${source.accountId}_${source.sheetId}_${key.slice(0, 12)}_${runNonce}`,
+          units: creditUnits,
         });
+  const target = reportPath(options.root, source.accountId, source.sheetId);
+  const previousReport = await readFile(target, 'utf8').catch(() => undefined);
+  const previousVariants: Array<{ path: string; content: string | undefined }> = [];
   let committed = false;
   try {
     let analysis;
@@ -401,7 +462,7 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       text: segment.text,
       chars: Array.from(segment.text).length,
     }));
-    const report = parseDeconstructReport({
+    const baseReport = parseDeconstructReport({
       schema_version: 1,
       account_id: source.accountId,
       sheet_id: source.sheetId,
@@ -426,8 +487,92 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       created_at: now().toISOString(),
     });
 
-    const target = reportPath(options.root, source.accountId, source.sheetId);
+    let variants: NonNullable<DeconstructReport['variants']> = [];
+    let variantFailures: DeconstructVariantFailure[] = [];
+    if (options.variantEngine !== undefined) {
+      const blacklist = options.deaiBlacklist ?? (await loadDeaiBlacklist());
+      const handbook = parseHandbook(
+        JSON.parse(
+          await readFile(
+            resolveAccountPath(options.root, source.accountId, 'handbook.json', 'handbook'),
+            'utf8',
+          ),
+        ) as unknown,
+      );
+      const result = await buildDeconstructVariants({
+        report: baseReport,
+        engine: options.variantEngine,
+        persona: {
+          role: handbook.persona.role,
+          targetAudience: handbook.persona.target_audience,
+        },
+        ...(options.variantStyles === undefined ? {} : { styles: options.variantStyles }),
+        deai: {
+          blacklist,
+          catchphrases: handbook.persona.catchphrases ?? [],
+          systemPrompt: '去 AI 味：保留事实与数字，改得更口语、更短句。',
+        },
+        ...(options.variantMaxRetries === undefined
+          ? {}
+          : { maxRetries: options.variantMaxRetries }),
+        now,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+      variants = result.variants;
+      variantFailures = result.failures;
+      if (variants.length === 0) {
+        throw deconstructError(DECONSTRUCT_ENGINE_FAILED, '3 版新稿全部生成失败', {
+          remediation: '检查模型/通道后重试',
+          details: { failures: variantFailures },
+        });
+      }
+    }
+
+    const report = parseDeconstructReport({
+      ...baseReport,
+      ...(variants.length === 0 ? {} : { variants }),
+      ...(variantFailures.length === 0
+        ? {}
+        : {
+            variant_failures: variantFailures.map((failure) => ({
+              variant_id: failure.variantId,
+              style: failure.style,
+              code: failure.code,
+              message: failure.message,
+            })),
+          }),
+      score: scoreDeconstructReport(baseReport),
+      cache_expires_at: new Date(now().getTime() + DECONSTRUCT_CACHE_TTL_MS).toISOString(),
+    });
+
     await mkdir(dirname(target), { recursive: true });
+    // 先写 variants（可回滚），再原子写报告；失败时还原旧报告与旧变体。
+    if (variants.length > 0) {
+      const dir = resolveSheetPath(
+        options.root,
+        source.accountId,
+        source.sheetId,
+        'variants',
+        'variants',
+      );
+      await mkdir(dir, { recursive: true });
+      for (const variant of variants) {
+        for (const ext of ['md', 'json'] as const) {
+          const absolute = resolveSheetPath(
+            options.root,
+            source.accountId,
+            source.sheetId,
+            `variants/${variant.variant_id}_${variant.style}.${ext}`,
+            'variant',
+          );
+          previousVariants.push({
+            path: absolute,
+            content: await readFile(absolute, 'utf8').catch(() => undefined),
+          });
+        }
+      }
+      await writeVariantArtifacts(options.root, source.accountId, source.sheetId, variants);
+    }
     await atomicWriteJson(target, report);
     if (options.cache !== undefined) {
       await options.cache.set(key, { ...report, cache_hit: false });
@@ -437,6 +582,21 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       committed = true;
     }
     return { reportPath: target, report };
+  } catch (error) {
+    // 还原旧报告与变体：失败绝不覆盖旧产物。
+    if (previousReport === undefined) {
+      await rm(target, { force: true }).catch(() => undefined);
+    } else {
+      await atomicWriteFile(target, previousReport).catch(() => undefined);
+    }
+    for (const backup of previousVariants) {
+      if (backup.content === undefined) {
+        await rm(backup.path, { force: true }).catch(() => undefined);
+      } else {
+        await atomicWriteFile(backup.path, backup.content).catch(() => undefined);
+      }
+    }
+    throw error;
   } finally {
     if (!committed && options.credits !== undefined && reservation !== undefined) {
       await options.credits.rollback(reservation).catch(() => undefined);
