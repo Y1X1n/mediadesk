@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
+import { MdeskError } from '@mediadesk/core';
 import { coverError, COVER_TEMPLATE_INVALID } from './errors.js';
 import type { CoverPlan } from './template.js';
 
@@ -176,7 +177,24 @@ export async function renderCover(
       const renderer = await ffmpegRasterizer(plan, options);
       return renderer;
     })());
-  const bytes = await rasterize({ svgPath: paths.svgPath, pngPath: paths.pngPath, width: plan.width, height: plan.height });
+  let bytes: number;
+  try {
+    bytes = await rasterize({
+      svgPath: paths.svgPath,
+      pngPath: paths.pngPath,
+      width: plan.width,
+      height: plan.height,
+    });
+  } catch (error) {
+    if (error instanceof MdeskError) {
+      throw error;
+    }
+    throw coverError(COVER_TEMPLATE_INVALID, '封面 PNG 渲染失败', {
+      cause: error,
+      remediation: '检查渲染器/字体/磁盘；SVG 已落盘可单独使用',
+      details: { preset: plan.preset },
+    });
+  }
   return { svgPath: paths.svgPath, pngPath: paths.pngPath, bytes };
 }
 
