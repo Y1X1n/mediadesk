@@ -812,3 +812,51 @@ describe('fixture 引擎边界补充（分支覆盖）', () => {
     expect(await engine.review({ drafts: [plain], findings: [] })).toEqual([]);
   });
 });
+
+describe('fixture 引擎补充分支（speaker ok / shot_note / review 跳过）', () => {
+  const baseDraft = {
+    title: '题',
+    audience_reason: '受众',
+    angle_ids: ['ang_11112222'],
+    reference_ids: [reference.reference_id],
+    basis: ['依据'],
+  };
+
+  it('speaker 一致 → ok 并定位；shot_note 作为证据文本；review 跳过缺动作的草稿', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const consistent = await engine.verify({
+      draft: {
+        ...baseDraft,
+        evidence: [
+          {
+            source_kind: 'own_media',
+            source_id: 'own_1',
+            quote: null,
+            shot_note: '志愿者借出备用灯',
+            speaker: '志愿者',
+            action_object: '借出备用灯',
+            time_range: { start_ms: 0, end_ms: 2000 },
+            locator_kind: 'transcript',
+            stale: false,
+          },
+        ],
+      },
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '志愿者借出备用灯。', speaker: '志愿者', action_object: '借出备用灯' }],
+      references: [reference],
+    });
+    const ok = consistent.find((entry) => entry.kind === 'speaker');
+    expect(ok?.verdict).toBe('ok');
+    expect(ok?.locator).toMatchObject({ source_id: 'own_1' });
+
+    // review：草稿缺 action_object → 跳过（不产生分歧）。
+    const review = await engine.review({
+      drafts: [
+        { ...baseDraft, title: 'A', evidence: [{ source_kind: 'own_media', source_id: 'o', quote: 'x', shot_note: null, speaker: '甲', action_object: null, time_range: { start_ms: 0, end_ms: 1 }, locator_kind: 'transcript', stale: false }] },
+        { ...baseDraft, title: 'B', evidence: [{ source_kind: 'own_media', source_id: 'o', quote: 'x', shot_note: null, speaker: '乙', action_object: null, time_range: { start_ms: 0, end_ms: 1 }, locator_kind: 'transcript', stale: false }] },
+      ],
+      findings: [],
+    });
+    expect(review.filter((finding) => finding.kind === 'disagreement')).toEqual([]);
+  });
+});

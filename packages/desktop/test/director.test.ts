@@ -284,3 +284,92 @@ describe('桌面编导数据层（DirectorData）', () => {
     }
   });
 });
+
+describe('桌面编导数据层补充分支（locator 变体/缺失参考）', () => {
+  it('保存 sentence/manual 定位与 limitations；缺失参考提取报 NOT_FOUND', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      const referenceId = await seedReference(root);
+      const data = new DirectorData({ root, now: NOW });
+      const sentence = await data.saveAngle({
+        accountId: ACCOUNT,
+        referenceId,
+        statement: '用老客带新客证明复购',
+        audience: '本地餐饮',
+        locator: { kind: 'sentence', quote: '老客带了三个新客' },
+        limitations: '仅限有具体事实的段落',
+        rationale: '复购稳定',
+        createdBy: 'editor',
+      });
+      expect(sentence.locator.kind).toBe('sentence');
+      expect(sentence.locator.quote).toBe('老客带了三个新客');
+      expect(sentence.limitations).toBe('仅限有具体事实的段落');
+
+      const manual = await data.saveAngle({
+        accountId: ACCOUNT,
+        referenceId,
+        statement: '手动定位角度',
+        audience: '本地餐饮',
+        locator: { kind: 'manual', startMs: 0 },
+        rationale: '人工定位',
+        createdBy: 'editor',
+      });
+      expect(manual.locator).toMatchObject({ kind: 'manual', startMs: 0 });
+
+      await expect(
+        data.extractAngles({ accountId: ACCOUNT, referenceId: 'ref_00000000' }),
+      ).rejects.toThrow('MD_DIRECTOR_NOT_FOUND');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('讨论：未附参考段落时仍可运行（referenceSource 空段落）；finding 无 locator 映射为 null', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      const referenceId = await seedReference(root);
+      const data = new DirectorData({
+        root,
+        now: NOW,
+        discussionEngine: {
+          propose: async () => [
+            {
+              title: '无定位题',
+              audience_reason: '受众',
+              angle_ids: ['ang_11112222'],
+              reference_ids: [referenceId],
+              evidence: [
+                {
+                  source_kind: 'own_media',
+                  source_id: 'own_1',
+                  quote: '正文',
+                  shot_note: null,
+                  speaker: null,
+                  action_object: null,
+                  time_range: { start_ms: 0, end_ms: 2000 },
+                  locator_kind: 'transcript',
+                  stale: false,
+                },
+              ],
+              basis: ['依据'],
+            },
+          ],
+          verify: async () => [
+            { kind: 'fact', verdict: 'ok', detail: '一致', basis: '素材' },
+          ],
+          review: async () => [],
+        },
+      });
+      const round = await data.runDiscussion({
+        accountId: ACCOUNT,
+        goal: 'traffic',
+        angleIds: ['ang_11112222'],
+        referenceIds: [referenceId],
+        ownMedia: [{ mediaId: 'own_1', startMs: 0, endMs: 2000, text: '正文' }],
+      });
+      expect(round.proposals[0]?.verify[0]?.locator).toBeNull();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
