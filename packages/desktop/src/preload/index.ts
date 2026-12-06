@@ -1,6 +1,9 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AccountsDto,
+  AngleDto,
+  AngleExtractResultDto,
+  DiscussionRoundDto,
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
@@ -19,6 +22,7 @@ import type {
   SecureStatusDto,
   RadarConfigDto,
   RadarCsvDto,
+  RadarImportResultDto,
   RadarSearchDto,
   RadarTopicDto,
   SheetReadDto,
@@ -30,9 +34,31 @@ import type {
 } from '../shared/ipc.js';
 
 const api: MediaDeskApi = {
+  files: {
+    pathForFile: (file) => {
+      try {
+        const path = webUtils.getPathForFile(file);
+        return path.length > 0 ? path : null;
+      } catch {
+        return null;
+      }
+    },
+  },
   app: {
     info: () =>
       ipcRenderer.invoke('mdesk:app:info', {}) as Promise<UiResult<AppInfoDto>>,
+  },
+  director: {
+    extractAngles: (input) =>
+      ipcRenderer.invoke('mdesk:director:extract-angles', input) as Promise<UiResult<AngleExtractResultDto>>,
+    saveAngle: (input) =>
+      ipcRenderer.invoke('mdesk:director:save-angle', input) as Promise<UiResult<AngleDto>>,
+    listAngles: (input) =>
+      ipcRenderer.invoke('mdesk:director:list-angles', input) as Promise<UiResult<{ angles: AngleDto[] }>>,
+    runDiscussion: (input) =>
+      ipcRenderer.invoke('mdesk:director:run-discussion', input) as Promise<UiResult<DiscussionRoundDto>>,
+    keepReference: (input) =>
+      ipcRenderer.invoke('mdesk:director:keep-reference', input) as Promise<UiResult<{ referenceId: string }>>,
   },
   accounts: {
     list: () =>
@@ -145,6 +171,8 @@ const api: MediaDeskApi = {
     removeTopic: (input) =>
       ipcRenderer.invoke('mdesk:radar:topics:remove', input) as Promise<UiResult<{ topicId: string }>>,
     exportCsv: (input) => ipcRenderer.invoke('mdesk:radar:export-csv', input) as Promise<UiResult<RadarCsvDto>>,
+    importReferences: (input) =>
+      ipcRenderer.invoke('mdesk:radar:import', input) as Promise<UiResult<RadarImportResultDto>>,
   },
 };
 

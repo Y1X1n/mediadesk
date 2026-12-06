@@ -159,12 +159,32 @@ export function buildDraftContent(
         path: item.overlay.media,
         duration: us(item.overlay.duration_ms),
       });
+      // 副轨必须落在本段时间轴内：start + duration 不得超过段落结束。
+      const overlayStart = cursorUs + us(item.overlay.offset_ms);
+      const overlayDuration = us(item.overlay.duration_ms);
+      const segmentEnd = cursorUs + durationUs;
+      if (overlayStart + overlayDuration > segmentEnd) {
+        throw renderError(
+          JIANYING_EXPORT_INVALID,
+          `副轨超出段落时长：片段 ${String(index)} 的 overlay 结束于 ${String(
+            Math.round((overlayStart + overlayDuration) / 1000),
+          )}ms，段落结束于 ${String(Math.round(segmentEnd / 1000))}ms`,
+          {
+            details: {
+              segment_index: index,
+              overlay_start_ms: Math.round(overlayStart / 1000),
+              overlay_end_ms: Math.round((overlayStart + overlayDuration) / 1000),
+              segment_end_ms: Math.round(segmentEnd / 1000),
+            },
+          },
+        );
+      }
       overlayTrack.push({
         id: idFor('overlay-segment', index),
         material_id: overlayMaterial,
         target_timerange: {
-          start: cursorUs + us(item.overlay.offset_ms),
-          duration: us(item.overlay.duration_ms),
+          start: overlayStart,
+          duration: overlayDuration,
         },
       });
     }

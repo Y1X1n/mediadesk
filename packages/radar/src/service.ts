@@ -234,6 +234,11 @@ export class RadarService {
     });
   }
 
+  /** 读取单个雷达条目（供「留作参考」等复用）。 */
+  async get(radarItemId: string): Promise<import('@mediadesk/core').RadarItem> {
+    return this.store.get(radarItemId);
+  }
+
   async shortlist(options: ShortlistOptions): Promise<RadarTopic> {
     return this.store.shortlist({
       ...options,

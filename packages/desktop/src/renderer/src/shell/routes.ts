@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-export type ShellRoute = 'board' | 'radar' | 'deconstruct' | 'rewrite' | 'publish';
+export type ShellRoute = 'board' | 'radar' | 'deconstruct' | 'rewrite' | 'discuss' | 'publish';
 
 export interface ShellNavItem {
   route: ShellRoute;
@@ -32,6 +32,7 @@ export const SHELL_NAV: ShellNavGroup[] = [
   {
     label: '文案中心',
     items: [
+      { route: 'discuss', label: '编导讨论', testId: 'nav-discuss' },
       { route: 'rewrite', label: '短视频文案', testId: 'nav-rewrite' },
     ],
   },
@@ -48,10 +49,11 @@ export const ROUTE_LABELS: Record<ShellRoute, string> = {
   radar: '超爆选题',
   deconstruct: '超棒视频拆解',
   rewrite: '短视频文案',
+  discuss: '编导讨论',
   publish: '视频矩阵发布',
 };
 
-const ROUTES: ShellRoute[] = ['board', 'radar', 'deconstruct', 'rewrite', 'publish'];
+const ROUTES: ShellRoute[] = ['board', 'radar', 'deconstruct', 'rewrite', 'discuss', 'publish'];
 
 /** 解析 `#/route`；非法/未知返回 null（调用方回落看板）。 */
 export function parseShellHash(hash: string): ShellRoute | null {
@@ -127,6 +129,8 @@ export function routeEyebrow(route: ShellRoute): string {
       return '拆解复盘';
     case 'rewrite':
       return '改写与定稿';
+    case 'discuss':
+      return '提案与核查';
     case 'publish':
       return '发布与导出';
     default:
@@ -144,6 +148,8 @@ export function routeDescription(route: ShellRoute): string {
       return '对授权素材生成拆解报告、三版脚本与评分，再人工选择。';
     case 'rewrite':
       return '六点改写、过检、评分与标题；定稿后写入制片单。';
+    case 'discuss':
+      return '选择角度与素材，提案→核查→复审；候选题可展开依据，允许零产出。';
     case 'publish':
       return '发布框架规划中：默认只展示导出包与人工发布，不提供平台直发。';
     default:

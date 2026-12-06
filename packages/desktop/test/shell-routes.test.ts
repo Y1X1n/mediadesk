@@ -14,14 +14,21 @@ describe('工作台外壳路由与导航表', () => {
   it('四组导航覆盖 5 个页面且保留旧 testId', () => {
     expect(SHELL_NAV.map((group) => group.label)).toEqual(['数据中心', '拆解中心', '文案中心', '发布中心']);
     const items = SHELL_NAV.flatMap((group) => group.items);
-    expect(items.map((item) => item.route)).toEqual(['board', 'radar', 'deconstruct', 'rewrite', 'publish']);
+    expect(items.map((item) => item.route)).toEqual([
+      'board',
+      'radar',
+      'deconstruct',
+      'discuss',
+      'rewrite',
+      'publish',
+    ]);
     for (const legacy of ['nav-board', 'nav-radar', 'nav-deconstruct', 'nav-rewrite']) {
       expect(items.some((item) => item.testId === legacy)).toBe(true);
     }
   });
 
   it('哈希解析：合法/非法/未知', () => {
-    for (const route of ['board', 'radar', 'deconstruct', 'rewrite', 'publish'] as const) {
+    for (const route of ['board', 'radar', 'deconstruct', 'discuss', 'rewrite', 'publish'] as const) {
       expect(parseShellHash(routeToHash(route))).toBe(route);
       expect(routeToHash(route)).toBe(`#/${route}`);
     }

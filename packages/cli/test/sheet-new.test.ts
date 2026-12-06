@@ -218,7 +218,8 @@ describe('mdesk sheet new 集成', () => {
     }
   });
 
-  it('非法输入：idea/账号/framework/corpus', async () => {
+  // 6 次子进程调用在 Windows CI 上接近 5s 默认上限，显式放宽到 30s。
+  it('非法输入：idea/账号/framework/corpus', { timeout: 30_000 }, async () => {
     const root = await makeRoot();
     try {
       await setup(root);
