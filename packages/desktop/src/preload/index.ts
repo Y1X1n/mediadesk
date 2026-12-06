@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AccountsDto,
+  AngleDto,
+  AngleExtractResultDto,
+  DiscussionRoundDto,
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
@@ -44,6 +47,18 @@ const api: MediaDeskApi = {
   app: {
     info: () =>
       ipcRenderer.invoke('mdesk:app:info', {}) as Promise<UiResult<AppInfoDto>>,
+  },
+  director: {
+    extractAngles: (input) =>
+      ipcRenderer.invoke('mdesk:director:extract-angles', input) as Promise<UiResult<AngleExtractResultDto>>,
+    saveAngle: (input) =>
+      ipcRenderer.invoke('mdesk:director:save-angle', input) as Promise<UiResult<AngleDto>>,
+    listAngles: (input) =>
+      ipcRenderer.invoke('mdesk:director:list-angles', input) as Promise<UiResult<{ angles: AngleDto[] }>>,
+    runDiscussion: (input) =>
+      ipcRenderer.invoke('mdesk:director:run-discussion', input) as Promise<UiResult<DiscussionRoundDto>>,
+    keepReference: (input) =>
+      ipcRenderer.invoke('mdesk:director:keep-reference', input) as Promise<UiResult<{ referenceId: string }>>,
   },
   accounts: {
     list: () =>

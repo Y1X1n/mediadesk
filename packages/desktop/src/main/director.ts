@@ -1,0 +1,327 @@
+import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import {
+  atomicWriteJson,
+  parseAngle,
+  resolveWorkspacePath,
+  type Angle,
+} from '@mediadesk/core';
+import { readReference } from '@mediadesk/radar';
+import {
+  ANGLES_ROOT,
+  createFixtureAngleEngine,
+  createFixtureDiscussionEngine,
+  extractAngle,
+  runProposalRound,
+  saveAngle,
+  type AngleEngine,
+  type DiscussionEngine,
+  type OwnMediaSegment,
+  type ReferenceSource,
+} from '@mediadesk/director';
+import type {
+  AngleCandidateDto,
+  AngleDto,
+  AngleExtractResultDto,
+  DiscussionRoundDto,
+} from '../shared/ipc.js';
+
+export interface DirectorDataOptions {
+  root: string;
+  now?: () => Date;
+  angleEngine?: AngleEngine;
+  discussionEngine?: DiscussionEngine;
+}
+
+interface SegmentInput {
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  speaker?: string | undefined;
+}
+
+interface LocatorInput {
+  kind: 'time' | 'sentence' | 'manual';
+  startMs?: number | undefined;
+  endMs?: number | undefined;
+  quote?: string | undefined;
+}
+
+function toLocatorDto(locator: Angle['locator']): AngleCandidateDto['locator'] {
+  return {
+    kind: locator.kind,
+    ...(locator.start_ms === undefined ? {} : { startMs: locator.start_ms }),
+    ...(locator.end_ms === undefined ? {} : { endMs: locator.end_ms }),
+    ...(locator.quote === undefined ? {} : { quote: locator.quote }),
+  };
+}
+
+function toAngleDto(angle: Angle): AngleDto {
+  return {
+    angleId: angle.angle_id,
+    accountId: angle.account_id,
+    referenceId: angle.reference_id,
+    statement: angle.statement,
+    audience: angle.audience,
+    locator: toLocatorDto(angle.locator),
+    limitations: angle.limitations ?? null,
+    rationale: angle.rationale,
+    createdBy: angle.created_by,
+  };
+}
+
+/**
+ * 桌面编导数据层：角度提取/保存 + 讨论轮（离线 fixture 引擎，可注入）。
+ * 参考作品段落由调用方提供（来自拆解转写）；无段落时提取会明确拒绝，不编造。
+ */
+export class DirectorData {
+  private readonly options: DirectorDataOptions;
+  private readonly angleEngine: AngleEngine;
+  private readonly discussionEngine: DiscussionEngine;
+
+  constructor(options: DirectorDataOptions) {
+    this.options = options;
+    this.angleEngine = options.angleEngine ?? createFixtureAngleEngine();
+    this.discussionEngine = options.discussionEngine ?? createFixtureDiscussionEngine();
+  }
+
+  private now(): Date {
+    return this.options.now?.() ?? new Date();
+  }
+
+  private async referenceSource(
+    accountId: string,
+    referenceId: string,
+    segments: SegmentInput[] = [],
+  ): Promise<ReferenceSource> {
+    const item = await readReference(this.options.root, accountId, referenceId);
+    if (item === undefined) {
+      throw new Error('MD_DIRECTOR_NOT_FOUND');
+    }
+    return {
+      reference_id: item.reference_id,
+      account_id: accountId,
+      title: item.title,
+      author: item.author,
+      segments: segments.map((segment) => ({
+        start_ms: segment.start_ms,
+        end_ms: segment.end_ms,
+        text: segment.text,
+        ...(segment.speaker === undefined ? {} : { speaker: segment.speaker }),
+      })),
+    };
+  }
+
+  async extractAngles(input: {
+    accountId: string;
+    referenceId: string;
+    segments?: SegmentInput[] | undefined;
+  }): Promise<AngleExtractResultDto> {
+    const reference = await this.referenceSource(input.accountId, input.referenceId, input.segments);
+    const result = await extractAngle(this.angleEngine, {
+      accountId: input.accountId,
+      reference,
+      createdBy: 'editor',
+      now: this.now(),
+    });
+    return {
+      referenceId: result.referenceId,
+      candidates: result.candidates.map((candidate) => ({
+        statement: candidate.statement,
+        audience: candidate.audience,
+        locator: toLocatorDto({
+          kind: candidate.locator.kind,
+          ...(candidate.locator.start_ms === undefined ? {} : { start_ms: candidate.locator.start_ms }),
+          ...(candidate.locator.end_ms === undefined ? {} : { end_ms: candidate.locator.end_ms }),
+          ...(candidate.locator.quote === undefined ? {} : { quote: candidate.locator.quote }),
+        }),
+        limitations: candidate.limitations ?? null,
+        rationale: candidate.rationale,
+      })),
+    };
+  }
+
+  async saveAngle(input: {
+    accountId: string;
+    referenceId: string;
+    statement: string;
+    audience: string;
+    locator: LocatorInput;
+    limitations?: string | undefined;
+    rationale: string;
+    createdBy: string;
+  }): Promise<AngleDto> {
+    const reference = await this.referenceSource(input.accountId, input.referenceId);
+    const angle = await saveAngle(
+      this.options.root,
+      {
+        accountId: input.accountId,
+        referenceId: input.referenceId,
+        statement: input.statement,
+        audience: input.audience,
+        locator: {
+          kind: input.locator.kind,
+          ...(input.locator.startMs === undefined ? {} : { start_ms: input.locator.startMs }),
+          ...(input.locator.endMs === undefined ? {} : { end_ms: input.locator.endMs }),
+          ...(input.locator.quote === undefined ? {} : { quote: input.locator.quote }),
+        },
+        ...(input.limitations === undefined ? {} : { limitations: input.limitations }),
+        rationale: input.rationale,
+        createdBy: input.createdBy,
+        now: () => this.now(),
+      },
+      new Map([[reference.reference_id, reference]]),
+    );
+    return toAngleDto(angle);
+  }
+
+  async listAngles(accountId: string): Promise<AngleDto[]> {
+    const dir = resolveWorkspacePath(this.options.root, `${ANGLES_ROOT}${accountId}`, 'angles');
+    let entries;
+    try {
+      entries = await readdir(dir);
+    } catch {
+      return [];
+    }
+    const angles: AngleDto[] = [];
+    for (const entry of entries.sort()) {
+      if (!/^ang_[a-f0-9]{8}\.json$/.test(entry)) {
+        continue;
+      }
+      try {
+        const angle = parseAngle(JSON.parse(await readFile(join(dir, entry), 'utf8')) as unknown);
+        if (angle.account_id === accountId) {
+          angles.push(toAngleDto(angle));
+        }
+      } catch {
+        // 损坏跳过
+      }
+    }
+    return angles;
+  }
+
+  async runDiscussion(input: {
+    accountId: string;
+    goal: 'traffic' | 'persona' | 'conversion';
+    angleIds: string[];
+    referenceIds: string[];
+    ownMedia?:
+      | Array<{
+          mediaId: string;
+          startMs: number;
+          endMs: number;
+          text?: string | undefined;
+          shotNote?: string | undefined;
+          speaker?: string | undefined;
+          actionObject?: string | undefined;
+        }>
+      | undefined;
+  }): Promise<DiscussionRoundDto> {
+    const angles = (await this.listAngles(input.accountId)).filter((angle) =>
+      input.angleIds.includes(angle.angleId),
+    );
+    const references: ReferenceSource[] = [];
+    for (const referenceId of input.referenceIds) {
+      references.push(await this.referenceSource(input.accountId, referenceId));
+    }
+    const ownMedia: OwnMediaSegment[] = (input.ownMedia ?? []).map((segment) => ({
+      media_id: segment.mediaId,
+      start_ms: segment.startMs,
+      end_ms: segment.endMs,
+      ...(segment.text === undefined ? {} : { text: segment.text }),
+      ...(segment.shotNote === undefined ? {} : { shot_note: segment.shotNote }),
+      ...(segment.speaker === undefined ? {} : { speaker: segment.speaker }),
+      ...(segment.actionObject === undefined ? {} : { action_object: segment.actionObject }),
+    }));
+    const stamp = this.now().toISOString();
+    const result = await runProposalRound({
+      accountId: input.accountId,
+      goal: input.goal,
+      angleIds: input.angleIds,
+      referenceIds: input.referenceIds,
+      ownMedia,
+      references,
+      angles: angles.map((angle) => ({
+        schema_version: 1 as const,
+        angle_id: angle.angleId,
+        account_id: angle.accountId,
+        reference_id: angle.referenceId,
+        statement: angle.statement,
+        audience: angle.audience,
+        locator: {
+          kind: angle.locator.kind,
+          ...(angle.locator.startMs === undefined ? {} : { start_ms: angle.locator.startMs }),
+          ...(angle.locator.endMs === undefined ? {} : { end_ms: angle.locator.endMs }),
+          ...(angle.locator.quote === undefined ? {} : { quote: angle.locator.quote }),
+        },
+        ...(angle.limitations === null ? {} : { limitations: angle.limitations }),
+        rationale: angle.rationale,
+        created_by: angle.createdBy,
+        created_at: stamp,
+        updated_at: stamp,
+      })),
+      engine: this.discussionEngine,
+      now: () => this.now(),
+    });
+    const roundPath = resolveWorkspacePath(
+      this.options.root,
+      `public_pool/director/rounds/${result.round.account_id}/${result.round.round_id}.json`,
+      'review_round',
+    );
+    await mkdir(dirname(roundPath), { recursive: true });
+    await atomicWriteJson(roundPath, result.round);
+    return {
+      roundId: result.round.round_id,
+      tasks: result.round.tasks.map((task) => ({
+        kind: task.kind,
+        status: task.status,
+        outputRef: task.output_ref,
+      })),
+      proposals: result.proposals.map((entry) => ({
+        proposalId: entry.proposal.proposal_id,
+        title: entry.proposal.title,
+        audienceReason: entry.proposal.audience_reason,
+        status: entry.proposal.status,
+        angleIds: entry.proposal.angle_ids,
+        referenceIds: entry.proposal.reference_ids,
+        evidence: entry.evidence.map((evidence) => ({
+          evidenceId: evidence.evidence_id,
+          sourceKind: evidence.source_kind,
+          sourceId: evidence.source_id,
+          quote: evidence.quote,
+          shotNote: evidence.shot_note,
+          speaker: evidence.speaker,
+          actionObject: evidence.action_object,
+          startMs: evidence.time_range.start_ms,
+          endMs: evidence.time_range.end_ms,
+          locatorKind: evidence.locator_kind,
+        })),
+        basis: entry.basis,
+        verify: entry.verify.map((finding) => ({
+          kind: finding.kind,
+          verdict: finding.verdict,
+          detail: finding.detail,
+          basis: finding.basis,
+          locator:
+            finding.locator === undefined
+              ? null
+              : {
+                  sourceKind: finding.locator.source_kind,
+                  sourceId: finding.locator.source_id,
+                  startMs: finding.locator.start_ms,
+                  endMs: finding.locator.end_ms,
+                },
+        })),
+        review: entry.review.map((finding) => ({
+          kind: finding.kind,
+          detail: finding.detail,
+          basis: finding.basis,
+        })),
+        gaps: entry.proposal.gaps.map((gap) => ({ kind: gap.kind, note: gap.note })),
+      })),
+      emptyReason: result.emptyReason,
+      startedAt: result.round.started_at,
+      finishedAt: result.round.finished_at,
+    };
+  }
+}

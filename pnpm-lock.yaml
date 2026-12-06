@@ -378,6 +378,9 @@ importers:
       '@mediadesk/deconstruct':
         specifier: workspace:*
         version: link:../deconstruct
+      '@mediadesk/director':
+        specifier: workspace:*
+        version: link:../director
       '@mediadesk/radar':
         specifier: workspace:*
         version: link:../radar
