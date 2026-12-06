@@ -118,4 +118,68 @@ describe('桌面编导数据层（DirectorData）', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('异议经 DTO 保留；角色对调可定位原片（注入引擎）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      const referenceId = await seedReference(root);
+      const data = new DirectorData({
+        root,
+        now: NOW,
+        discussionEngine: {
+          propose: async () => [
+            {
+              title: '借灯题',
+              audience_reason: '面向社区维修受众',
+              angle_ids: ['ang_11112222'],
+              reference_ids: [referenceId],
+              evidence: [
+                {
+                  source_kind: 'own_media',
+                  source_id: 'own_1',
+                  quote: null,
+                  shot_note: '志愿者把备用灯借给居民',
+                  speaker: '居民',
+                  action_object: '借出备用灯',
+                  time_range: { start_ms: 0, end_ms: 2000 },
+                  locator_kind: 'transcript',
+                  stale: false,
+                },
+              ],
+              basis: ['依据 0:00–0:02 镜头说明'],
+              objections: [{ by: 'reviewer_b', reason: '角色疑似对调，需核实' }],
+            },
+          ],
+          verify: async () => [
+            {
+              kind: 'speaker',
+              verdict: 'mismatch',
+              detail: '角色对调：原片由“志愿者”借出备用灯，提案写成“居民”',
+              locator: { source_kind: 'own_media', source_id: 'own_1', start_ms: 0, end_ms: 2000 },
+              basis: '素材 0:00–0:02：志愿者借出备用灯',
+            },
+          ],
+          review: async () => [],
+        },
+      });
+      const round = await data.runDiscussion({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: ['ang_11112222'],
+        referenceIds: [referenceId],
+        ownMedia: [
+          { mediaId: 'own_1', startMs: 0, endMs: 2000, text: '志愿者把备用灯借给居民。', speaker: '志愿者', actionObject: '借出备用灯' },
+        ],
+      });
+      const entry = round.proposals[0]!;
+      expect(entry.objections).toHaveLength(1);
+      expect(entry.objections[0]).toMatchObject({ by: 'reviewer_b', reason: '角色疑似对调，需核实' });
+      const finding = entry.verify.find((item) => item.kind === 'speaker');
+      expect(finding?.verdict).toBe('mismatch');
+      expect(finding?.locator).toMatchObject({ sourceKind: 'own_media', sourceId: 'own_1', startMs: 0, endMs: 2000 });
+      expect(entry.status).toBe('needs_evidence');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
