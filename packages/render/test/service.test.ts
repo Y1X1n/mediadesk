@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
@@ -91,6 +91,29 @@ async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
   }
   throw new Error('预期抛出 MdeskError，但未抛出');
 }
+
+describe('视频能力默认禁用（v3.0）', () => {
+  it('默认 capabilities 关闭：runSheetRender 抛 MD_CAPABILITY_DISABLED，且不写 render 目录', async () => {
+    const { root, sheetDir } = await makeWorkspace();
+    try {
+      await writeSheet(sheetDir);
+      let error: unknown;
+      try {
+        await runSheetRender({ root, accountId: ACCOUNT, sheetId: SHEET, runId: 'run_off1' });
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(MdeskError);
+      const mdesk = error as MdeskError;
+      expect(mdesk.code).toBe('MD_CAPABILITY_DISABLED');
+      expect(mdesk.exitCode).toBe(2);
+      expect(mdesk.message).toContain('MEDIADESK_VIDEO_ENABLED=1');
+      await expect(stat(join(sheetDir, 'render'))).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
 
 describe('loadSheetRenderManifest：edit_plan → manifest 与服务层校验', () => {
   it('按账号+sheet 定位；edit_plan 转换；自动探测 asr.ass', async () => {

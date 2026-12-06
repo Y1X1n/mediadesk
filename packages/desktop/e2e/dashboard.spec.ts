@@ -176,6 +176,11 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expect(page.getByTestId('waiting-badge').first()).toBeVisible();
     await expect(page.getByTestId('stepper')).toBeVisible();
     await expect(page.getByTestId('step-item')).toHaveCount(6);
+    // v3.0：视频能力默认禁用，入口不可见、仅显示禁用说明。
+    await expect(page.getByTestId('video-capability-disabled')).toBeVisible();
+    await expect(page.getByTestId('video-capability-disabled')).toContainText('不生成视频');
+    await expect(page.getByTestId('video-disabled-step4-5')).toBeVisible();
+    await expect(page.getByRole('button', { name: /渲染|剪映|成片/ })).toHaveCount(0);
     await expect(page.getByTestId('agent-placeholder')).toContainText('Agent 未接入（Sprint 2）');
     await expect(page.getByTestId('agent-placeholder').locator('textarea')).toBeDisabled();
 
