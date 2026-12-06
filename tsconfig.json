@@ -3,6 +3,7 @@
   "files": [],
   "references": [
     { "path": "packages/core" },
+    { "path": "packages/deepseek-tools" },
     { "path": "packages/deconstruct" },
     { "path": "packages/subtitle" },
     { "path": "packages/cli" },
