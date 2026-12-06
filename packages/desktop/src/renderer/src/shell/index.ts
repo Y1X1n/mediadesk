@@ -6,6 +6,7 @@ export { Topbar } from './Topbar';
 export {
   ROUTE_LABELS,
   SHELL_NAV,
+  parseShellHash,
   routeDescription,
   routeEyebrow,
   routeGroup,

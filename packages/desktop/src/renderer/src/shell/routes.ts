@@ -53,7 +53,8 @@ export const ROUTE_LABELS: Record<ShellRoute, string> = {
 
 const ROUTES: ShellRoute[] = ['board', 'radar', 'deconstruct', 'rewrite', 'publish'];
 
-function parseHash(hash: string): ShellRoute | null {
+/** 解析 `#/route`；非法/未知返回 null（调用方回落看板）。 */
+export function parseShellHash(hash: string): ShellRoute | null {
   const match = /^#\/([a-z]+)$/.exec(hash);
   if (match === null) {
     return null;
@@ -80,7 +81,7 @@ export function useShellRoute(initial: ShellRoute = 'board'): UseShellRouteResul
     if (typeof window === 'undefined') {
       return initial;
     }
-    return parseHash(window.location.hash) ?? initial;
+    return parseShellHash(window.location.hash) ?? initial;
   });
 
   useEffect(() => {
@@ -88,10 +89,10 @@ export function useShellRoute(initial: ShellRoute = 'board'): UseShellRouteResul
       return undefined;
     }
     const onHashChange = (): void => {
-      setRoute(parseHash(window.location.hash) ?? 'board');
+      setRoute(parseShellHash(window.location.hash) ?? 'board');
     };
     window.addEventListener('hashchange', onHashChange);
-    if (parseHash(window.location.hash) === null && window.location.hash === '') {
+    if (parseShellHash(window.location.hash) === null && window.location.hash === '') {
       window.location.replace(routeToHash(initial));
     }
     return () => window.removeEventListener('hashchange', onHashChange);
