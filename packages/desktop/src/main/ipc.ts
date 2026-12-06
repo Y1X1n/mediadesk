@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { z } from 'zod';
-import { resolveAppStateDir, toMdeskError } from '@mediadesk/core';
+import { loadCapabilities, resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
   CreateSheetTaskInput,
   ScriptTaskInput,
@@ -13,13 +13,21 @@ import type {
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
+import { ConnectorData } from './connectors.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
+import { OnboardingStore } from './onboarding.js';
+import { SecureStore } from './secure.js';
+import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
+import { writeDiagnostics } from './diagnostics.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
   accountInput,
   artifactPreviewInputSchema,
+  connectorAccountSchema,
+  connectorConnectSchema,
+  connectorListSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
   deconstructCreateSheetSchema,
@@ -36,6 +44,9 @@ import {
   radarRemoveTopicSchema,
   rewriteFinalizeSchema,
   rewriteRunSchema,
+  onboardingUpdateSchema,
+  secureSetSchema,
+  secureRemoveSchema,
 } from './ipc-schemas.js';
 
 function stripUndefined<T extends Record<string, unknown>>(value: T): T {
@@ -94,17 +105,29 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   await queue.init();
   const radar = await RadarData.create({ root: context.root, appDir });
   const rewrite = new RewriteData({ root: context.root, appDir });
+  const onboarding = new OnboardingStore({ appDir });
+  const secure = new SecureStore({ appDir, backend: createElectronSafeStorageBackend() });
+  // E2E 专用：仅 fixture 模式下暴露给 Playwright 主进程断言真实 safeStorage 往返。
+  if (process.env['MEDESK_E2E_FIXTURE'] === '1') {
+    (globalThis as unknown as { __mdeskSecureForE2e?: SecureStore }).__mdeskSecureForE2e = secure;
+  }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
+  const connectors = new ConnectorData({ appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       const fixture = process.env['MEDESK_E2E_FIXTURE'] === '1';
+      const capabilities = await loadCapabilities(context.root, process.env);
       return {
         version: context.version,
         // 渲染进程只需要显示名；真实绝对 root 仅保留在 main 进程。
         root: basename(context.root) || '<root>',
         offline: true as const,
         fixture,
+        capabilities: {
+          videoRender: capabilities.video_render,
+          jianyingExport: capabilities.jianying_export,
+        },
       };
     });
   });
@@ -224,6 +247,81 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  // E2E 默认视为已完成，避免向导遮挡既有用例；MEDESK_E2E_ONBOARDING=1 时保留真实未完成态。
+  const e2eSkipOnboarding =
+    process.env['MEDESK_E2E_FIXTURE'] === '1' && process.env['MEDESK_E2E_ONBOARDING'] !== '1';
+
+  ipcMain.handle('mdesk:onboarding:get', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      const view = await onboarding.read();
+      if (e2eSkipOnboarding) {
+        return {
+          ...toOnboardingDto(view),
+          state: { ...toOnboardingDto(view).state, skipped: true, completedAt: view.state.completed_at },
+          complete: true,
+        };
+      }
+      return toOnboardingDto(view);
+    });
+  });
+
+  ipcMain.handle('mdesk:onboarding:update', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(onboardingUpdateSchema, payload);
+      return toOnboardingDto(await onboarding.update(input));
+    });
+  });
+
+  ipcMain.handle('mdesk:secure:status', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return secure.status();
+    });
+  });
+
+  ipcMain.handle('mdesk:secure:set', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(secureSetSchema, payload);
+      await secure.set(input.name, input.value);
+      return secure.status();
+    });
+  });
+
+  ipcMain.handle('mdesk:secure:remove', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(secureRemoveSchema, payload);
+      await secure.delete(input.name);
+      return secure.status();
+    });
+  });
+
+  ipcMain.handle('mdesk:diagnostics:export', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      const secureStatus = await secure.status();
+      return writeDiagnostics({
+        appDir,
+        version: context.version,
+        root: context.root,
+        platform: process.platform,
+        arch: process.arch,
+        safeStorage: {
+          available: secureStatus.available,
+          backend: secureStatus.backend,
+          insecure: secureStatus.insecure,
+        },
+      });
+    });
+  });
+
+  ipcMain.handle('mdesk:about', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return onboarding.about(context.version);
+    });
+  });
+
   ipcMain.handle('mdesk:rewrite:read', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(sheetInput, payload);
@@ -314,4 +412,65 @@ export async function registerIpc(context: IpcContext): Promise<void> {
       return radar.exportCsv(stripUndefined(filter));
     });
   });
+
+
+  ipcMain.handle('mdesk:connectors:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorListSchema, payload ?? {});
+      return { accounts: await connectors.list(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:connect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorConnectSchema, payload);
+      return connectors.connect(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:verify', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.verify(input.platformAccountId, input.accountId);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:disconnect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.disconnect(input.platformAccountId);
+    });
+  });
+}
+
+function toOnboardingDto(view: Awaited<ReturnType<OnboardingStore['read']>>): {
+  state: {
+    root: string | null;
+    accountId: string | null;
+    providersConfigured: boolean;
+    asrMode: 'cloud' | 'local' | null;
+    cloudConsent: boolean;
+    complianceAccepted: boolean;
+    skipped: boolean;
+    completedAt: string | null;
+  };
+  steps: Array<{ key: string; label: string; done: boolean; required: boolean }>;
+  complete: boolean;
+  needsConsent: boolean;
+} {
+  return {
+    state: {
+      root: view.state.root,
+      accountId: view.state.accountId,
+      providersConfigured: view.state.providersConfigured,
+      asrMode: view.state.asrMode,
+      cloudConsent: view.state.cloudConsent,
+      complianceAccepted: view.state.complianceAccepted,
+      skipped: view.state.skipped,
+      completedAt: view.state.completed_at,
+    },
+    steps: view.steps,
+    complete: view.complete,
+    needsConsent: view.needsConsent,
+  };
 }

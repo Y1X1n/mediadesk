@@ -2,11 +2,29 @@
   "extends": "./tsconfig.base.json",
   "files": [],
   "references": [
-    { "path": "packages/core" },
-    { "path": "packages/deconstruct" },
-    { "path": "packages/subtitle" },
-    { "path": "packages/cli" },
-    { "path": "packages/pi-extension" },
-    { "path": "packages/desktop" }
+    {
+      "path": "packages/core"
+    },
+    {
+      "path": "packages/deconstruct"
+    },
+    {
+      "path": "packages/subtitle"
+    },
+    {
+      "path": "packages/connectors"
+    },
+    {
+      "path": "packages/wechat"
+    },
+    {
+      "path": "packages/cli"
+    },
+    {
+      "path": "packages/pi-extension"
+    },
+    {
+      "path": "packages/desktop"
+    }
   ]
 }
