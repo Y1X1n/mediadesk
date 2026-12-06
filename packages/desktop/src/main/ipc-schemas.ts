@@ -187,6 +187,18 @@ export const directorExtractSchema = z
   })
   .strict();
 
+/** F02：从拆解报告段落提取角度（来源作品需已存在）。 */
+export const directorExtractFromReportSchema = z
+  .object({
+    accountId: accountIdSchema,
+    referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+    sheetId: sheetIdSchema,
+  })
+  .strict();
+
+/** F02：把拆解报告留作参考（幂等），返回 referenceId 供提取角度。 */
+export const directorKeepReportReferenceSchema = sheetInput;
+
 export const directorSaveAngleSchema = z
   .object({
     accountId: accountIdSchema,

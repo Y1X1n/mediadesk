@@ -30,8 +30,10 @@ import {
   connectorConnectSchema,
   connectorListSchema,
   directorDiscussionSchema,
+  directorExtractFromReportSchema,
   directorExtractSchema,
   directorKeepReferenceSchema,
+  directorKeepReportReferenceSchema,
   directorSaveAngleSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
@@ -424,6 +426,20 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(directorExtractSchema, payload);
       return director.extractAngles(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:extract-angles-from-report', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorExtractFromReportSchema, payload);
+      return director.extractAnglesFromReport(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:keep-report-reference', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorKeepReportReferenceSchema, payload);
+      return director.keepReportReference(input);
     });
   });
 

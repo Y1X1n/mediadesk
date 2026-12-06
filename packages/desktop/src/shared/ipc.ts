@@ -668,6 +668,8 @@ export interface AngleCandidateDto {
 export interface AngleExtractResultDto {
   referenceId: string;
   candidates: AngleCandidateDto[];
+  /** 定位无法解析到来源段落、被丢弃的候选（不编造；UI 需提示）。 */
+  dropped: Array<{ statement: string; reason: string }>;
 }
 
 export interface DiscussionFindingDto {
@@ -818,6 +820,14 @@ export interface MediaDeskApi {
         | Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>
         | undefined;
     }): Promise<UiResult<AngleExtractResultDto>>;
+    /** F02：从拆解报告段落提取角度（来源作品需已存在）。 */
+    extractAnglesFromReport(input: {
+      accountId: string;
+      referenceId: string;
+      sheetId: string;
+    }): Promise<UiResult<AngleExtractResultDto>>;
+    /** F02：把拆解报告留作参考（幂等），返回 referenceId。 */
+    keepReportReference(input: { accountId: string; sheetId: string }): Promise<UiResult<{ referenceId: string }>>;
     saveAngle(input: {
       accountId: string;
       referenceId: string;
