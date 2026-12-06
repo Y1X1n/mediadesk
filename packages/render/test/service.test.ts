@@ -196,6 +196,7 @@ describe('loadSheetRenderManifest：edit_plan → manifest 与服务层校验', 
         sheetId: SHEET,
         runId: 'run_svc1',
         retries: 0,
+        capabilities: { video_render: true, jianying_export: true },
       });
       expect(result.specPassed).toBe(true);
       expect(result.subtitleUsed).toBe(false);
