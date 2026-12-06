@@ -118,6 +118,13 @@ export const ERROR_CODES = {
   // 字幕断句（S3-3）
   MD_SUBTITLE_INVALID: 1,
   MD_SUBTITLE_OUTPUT: 6,
+  // 公众号（V22-WX）
+  MD_WECHAT_INVALID: 1,
+  MD_WECHAT_IMPORT: 1,
+  MD_WECHAT_LIMIT: 1,
+  MD_WECHAT_IMAGE: 1,
+  MD_WECHAT_ENGINE_FAILED: 6,
+  MD_WECHAT_ARTICLE_INVALID: 1,
 } as const;
 
 export interface MdeskErrorOptions {
