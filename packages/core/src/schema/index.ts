@@ -15,8 +15,12 @@ export {
 export {
   providersSchema,
   parseProviders,
+  resolveDeepseekTools,
   type AsrSettings,
   type AuthChannel,
+  type DeepseekToolName,
+  type DeepseekTools,
+  type DeepseekToolsStatus,
   type MaterialsSettings,
   type Providers,
   type TaskRouting,
