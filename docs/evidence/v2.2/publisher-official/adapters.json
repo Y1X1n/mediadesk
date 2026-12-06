@@ -1,0 +1,21 @@
+{
+  "verified_at": "2026-12-07",
+  "adr": "ADR-0011",
+  "idempotency_example": "youtube_684158cb08c5feba",
+  "youtube": {
+    "ok": "yt-123",
+    "quota": {
+      "code": "MD_PUBLISH_QUOTA_EXCEEDED"
+    }
+  },
+  "x": {
+    "ok": "t1",
+    "billing": "per_call"
+  },
+  "douyin": {
+    "code": "MD_PUBLISH_PLATFORM_UNAVAILABLE"
+  },
+  "bilibili": {
+    "code": "MD_PUBLISH_PLATFORM_UNAVAILABLE"
+  }
+}

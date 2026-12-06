@@ -153,4 +153,6 @@ export interface ProposalRoundResult {
 export interface AngleExtractionResult {
   referenceId: string;
   candidates: ExtractedAngleCandidate[];
+  /** 定位无法解析到来源段落、被丢弃的候选（不编造；供 UI 提示）。 */
+  droppedCandidates?: Array<{ statement: string; reason: string }>;
 }
