@@ -1,4 +1,9 @@
 export {
+  JianyingAdapter,
+  type JianyingAdapterOptions,
+  type JianyingExportRequest,
+} from './adapter.js';
+export {
   JIANYING_TIME_UNIT,
   buildDraftContent,
   ensureDraftRoot,
