@@ -32,6 +32,7 @@ import {
   connectorConnectSchema,
   connectorListSchema,
   directorDecideSchema,
+  directorAdoptSchema,
   dataCenterSummarySchema,
   metricsImportSchema,
   directorDiscussionSchema,
@@ -505,6 +506,13 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(directorProposalInputSchema, payload);
       return director.resubmit(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:adopt', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorAdoptSchema, payload);
+      return director.adopt(input);
     });
   });
 

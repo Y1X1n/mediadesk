@@ -303,6 +303,17 @@ export const directorProposalInputSchema = z
   })
   .strict();
 
+export const directorAdoptSchema = directorProposalInputSchema
+  .extend({
+    coreStory: z.string().min(1).max(2000).optional(),
+    ownMediaIds: z.array(z.string().min(1).max(100)).max(50).optional(),
+    timeRange: z
+      .object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(1) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const directorDecideSchema = directorProposalInputSchema
   .extend({
     decidedBy: z.string().min(1).max(80),
