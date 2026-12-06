@@ -269,6 +269,9 @@ describe('桌面编导数据层（DirectorData）', () => {
       ).rejects.toThrow('MD_DIRECTOR_NOT_FOUND');
     } finally {
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('从拆解报告提取角度：留作参考（幂等）→ 预填段落提取；无报告拒绝；跨账号隔离', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
     const appDir = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-app-'));
