@@ -411,7 +411,7 @@ export class LocalWhisperAdapter implements AsrAdapter {
         details: { exit_code: code },
       });
     }
-    if (cancelled || input.signal?.aborted === true) {
+    if (cancelled) {
       throw asrError(ASR_LOCAL_CANCELLED, '本地 ASR 已取消', { details: { exit_code: code } });
     }
     if (protocolError !== undefined) {
