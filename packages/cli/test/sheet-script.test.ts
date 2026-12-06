@@ -20,7 +20,8 @@ function runCli(args: string[], env: NodeJS.ProcessEnv = {}) {
 }
 
 describe('mdesk sheet script / select（S2-2 fixture）', () => {
-  it('并行生成 3 版、JSON 单行、select 推进 2_scripted', async () => {
+  // 3 次子进程调用在 Windows CI 上接近 5s 默认上限，显式放宽到 30s。
+  it('并行生成 3 版、JSON 单行、select 推进 2_scripted', { timeout: 30_000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-script-cli-'));
     try {
       let result = runCli([
