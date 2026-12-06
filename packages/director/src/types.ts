@@ -94,6 +94,8 @@ export interface ProposalDraft {
   evidence: Array<Omit<EvidenceLink, 'schema_version' | 'evidence_id' | 'account_id' | 'created_at'>>;
   /** 引擎对每个判断给出的依据（必须指向具体来源）。 */
   basis: string[];
+  /** 引擎/编辑给出的反对意见（保留，不丢弃）。 */
+  objections?: Array<{ by: string; reason: string }>;
 }
 
 export interface VerifyFinding {
