@@ -299,3 +299,94 @@ describe('持久化与损坏文件', () => {
     }
   });
 });
+
+describe('补充分支：缺失凭据元数据/路径/手工删除', () => {
+  it('credential 记录被删除时 verify=unverified、disconnect 不抛错、credentialRecord=undefined', async () => {
+    const { appDir, store, secrets } = await makeStore();
+    try {
+      const { account, credentialRef } = await store.create({
+        platform: 'wechat_mp',
+        displayName: '公众号',
+        authKind: 'appid_secret',
+        credential: { fields: { app_id: 'id', app_secret: 'secret-12345678' } },
+      });
+      // 模拟凭据元数据丢失
+      await rm(join(appDir, 'connectors', 'credentials', `${credentialRef as string}.json`), { force: true });
+      const verified = await store.verify(account.platform_account_id);
+      expect(verified.status).toBe('unverified');
+      expect(await store.credentialRecord(account.platform_account_id)).toBeUndefined();
+      const disconnected = await store.disconnect(account.platform_account_id);
+      expect(disconnected.credential_ref).toBeNull();
+      expect(await secrets.has(`${credentialRef as string}:app_id`)).toBe(true);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('凭据记录存在但 secret store 无值 → expired；环境变量缺失 → expired', async () => {
+    const { appDir, store } = await makeStore();
+    try {
+      const { account } = await store.create({
+        platform: 'x',
+        displayName: 'X',
+        authKind: 'api_key',
+        credential: { fields: {}, envKeys: ['X_MISSING_ENV'] },
+      });
+      const expired = await store.verify(account.platform_account_id);
+      expect(expired.status).toBe('expired');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('手工账号删除不触发 disconnect；路径工具返回 secrets.json 同级', async () => {
+    const { appDir, store } = await makeStore();
+    try {
+      const { account } = await store.create({
+        platform: 'wechat_channels',
+        displayName: '视频号手工',
+        authKind: 'manual_import',
+      });
+      const removed = await store.remove(account.platform_account_id);
+      expect(removed.removed).toBe(account.platform_account_id);
+      const { secretsFilePath, credentialDirPath } = await import('../src/index.js');
+      expect(secretsFilePath(appDir)).toBe(join(appDir, 'secrets.json'));
+      expect(credentialDirPath(appDir)).toBe(join(appDir, 'connectors', 'credentials'));
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('schema：非手工账号无 ref 且 status=connected 拒绝；manual 状态用于 manual_import', async () => {
+    const { parsePlatformAccount } = await import('@mediadesk/core');
+    const base = {
+      schema_version: 1,
+      platform_account_id: 'pa_12345678',
+      platform: 'youtube',
+      display_name: 'YT',
+      auth_kind: 'oauth2',
+      credential_ref: null,
+      external_id: null,
+      capabilities: {
+        publish: 'official_api',
+        metrics: true,
+        requires_qualification: false,
+        requires_oauth: true,
+        export_only: false,
+      },
+      status: 'connected',
+      last_sync_at: null,
+      created_at: '2026-01-09T00:00:00.000Z',
+      updated_at: '2026-01-09T00:00:00.000Z',
+    };
+    expect(() => parsePlatformAccount(base)).toThrow();
+    expect(() => parsePlatformAccount({ ...base, status: 'manual' })).toThrow();
+    const manual = parsePlatformAccount({
+      ...base,
+      platform: 'xiaohongshu',
+      auth_kind: 'manual_import',
+      status: 'manual',
+    });
+    expect(manual.status).toBe('manual');
+  });
+});
