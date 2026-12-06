@@ -20,6 +20,7 @@ import type {
   UiError,
 } from '../../shared/ipc';
 import { NewSheetModal } from './components/NewSheetModal';
+import { OnboardingModal } from './components/OnboardingModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
@@ -171,6 +172,7 @@ export default function App() {
   const [agentInfo, setAgentInfo] = useState<AgentInfoDto | null>(null);
   const [agentError, setAgentError] = useState<UiError | null>(null);
   const [showNewSheet, setShowNewSheet] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
   const [view, setView] = useState<'board' | 'radar' | 'rewrite' | 'deconstruct'>('board');
@@ -297,6 +299,18 @@ export default function App() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // 首启：向导未完成（或跳过未记录）时自动打开；可重入。
+  useEffect(() => {
+    if (loading || fatalError !== null) {
+      return;
+    }
+    void window.mdesk.onboarding.get().then((result) => {
+      if (result.ok && !result.data.complete) {
+        setShowOnboarding(true);
+      }
+    });
+  }, [loading, fatalError]);
 
   useEffect(() => {
     selectedAccountRef.current = selectedAccountId;
@@ -529,6 +543,14 @@ export default function App() {
             onClick={() => void loadAll()}
           >
             刷新 <kbd>Ctrl+R</kbd>
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="onboarding-button"
+            onClick={() => setShowOnboarding(true)}
+          >
+            设置向导
           </button>
           <button
             type="button"
@@ -870,6 +892,15 @@ export default function App() {
             />
           </aside>
         </main>
+      )}
+      {showOnboarding && (
+        <OnboardingModal
+          onClose={() => setShowOnboarding(false)}
+          onFinished={() => {
+            setShowOnboarding(false);
+            void loadAll();
+          }}
+        />
       )}
       {showNewSheet && (
         <NewSheetModal

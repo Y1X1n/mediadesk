@@ -1,0 +1,45 @@
+appId: com.mediadesk.desktop
+productName: MediaDesk
+copyright: Internal build (not signed)
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+asar: true
+asarUnpack:
+  - resources/bin/**
+extraResources:
+  # 平台二进制由 scripts/prepare-render-resources.mjs 复制；运行期 resourcesPath/bin/{platform-arch}/ffmpeg(.exe)
+  - from: ../../resources/bin
+    to: bin
+  # ASR sidecar 脚本（#23 合入后提供；当前缺失时 doctor 会告警，不伪造）
+  - from: ../../resources/asr-sidecar
+    to: asr-sidecar
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: MediaDesk-${version}-setup.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MediaDesk
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  installerLanguages:
+    - zh_CN
+  language: '2052'
+linux:
+  target:
+    - dir
+  category: AudioVideo
+mac:
+  target:
+    - dir

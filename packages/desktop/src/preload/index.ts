@@ -10,6 +10,11 @@ import type {
   RewriteDeconstructSourceDto,
   RewriteFinalizeResultDto,
   RewriteReportDto,
+  AboutDto,
+  DiagnosticsResultDto,
+  OnboardingDto,
+  OnboardingUpdateInput,
+  SecureStatusDto,
   RadarConfigDto,
   RadarCsvDto,
   RadarSearchDto,
@@ -77,6 +82,23 @@ const api: MediaDeskApi = {
     write: (input) =>
       ipcRenderer.invoke('mdesk:clipboard:write', input) as Promise<UiResult<{ copied: true }>>,
   },
+  onboarding: {
+    get: () => ipcRenderer.invoke('mdesk:onboarding:get', {}) as Promise<UiResult<OnboardingDto>>,
+    update: (input: OnboardingUpdateInput) =>
+      ipcRenderer.invoke('mdesk:onboarding:update', input) as Promise<UiResult<OnboardingDto>>,
+  },
+  secure: {
+    status: () => ipcRenderer.invoke('mdesk:secure:status', {}) as Promise<UiResult<SecureStatusDto>>,
+    set: (input) =>
+      ipcRenderer.invoke('mdesk:secure:set', input) as Promise<UiResult<SecureStatusDto>>,
+    remove: (input) =>
+      ipcRenderer.invoke('mdesk:secure:remove', input) as Promise<UiResult<SecureStatusDto>>,
+  },
+  diagnostics: {
+    export: () =>
+      ipcRenderer.invoke('mdesk:diagnostics:export', {}) as Promise<UiResult<DiagnosticsResultDto>>,
+  },
+  about: () => ipcRenderer.invoke('mdesk:about', {}) as Promise<UiResult<AboutDto>>,
   rewrite: {
     read: (input) =>
       ipcRenderer.invoke('mdesk:rewrite:read', input) as Promise<UiResult<RewriteReportDto>>,

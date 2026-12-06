@@ -307,14 +307,17 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     expect(security.moduleType).toBe('undefined');
     expect(security.fsType).toBe('undefined');
     expect(security.apiKeys).toEqual([
+      'about',
       'accounts',
       'agent',
       'app',
       'clipboard',
+      'deconstruct',
+      'diagnostics',
+      'onboarding',
       'radar',
       'rewrite',
-      'deconstruct',
-      'radar',
+      'secure',
       'sheet',
       'sheets',
       'tasks',
@@ -675,5 +678,58 @@ test('视频拆解：报告 → 3 版 → 评分 → 复制 → 加入选题；1
     await expect(page.getByTestId('board')).toBeVisible();
   } finally {
     await app.close();
+  }
+});
+
+test('首启向导：根目录/账号/ASR/同意/合规；未勾选合规不可完成；可跳过；诊断导出', async () => {
+  const root = join(fileURLToPath(new URL('../../../', import.meta.url)), 'sandbox', 'e2e-onboarding');
+  await rm(root, { recursive: true, force: true });
+  const { app, page } = await launch(root, { MEDESK_E2E_ONBOARDING: '1' });
+  try {
+    await expect(page.getByTestId('onboarding-modal')).toBeVisible();
+    await expect(page.getByTestId('onboarding-step')).toHaveCount(6);
+    await expect(page.getByTestId('onboarding-finish')).toBeDisabled();
+
+    await page.getByTestId('onboarding-root').fill(root);
+    await page.getByTestId('onboarding-save-root').click();
+    await expect(page.getByTestId('onboarding-step').filter({ hasText: '工作区根目录' })).toContainText('');
+
+    await page.getByTestId('onboarding-account').fill('acc_onboard');
+    await page.getByTestId('onboarding-save-account').click();
+    await page.getByTestId('onboarding-asr').selectOption('local');
+
+    // 受控 checkbox 异步回写：用 click + 等待 checked，避免 check() 的即时状态断言。
+    await page.getByTestId('onboarding-compliance').click();
+    await expect(page.getByTestId('onboarding-compliance')).toBeChecked();
+    await expect(page.getByTestId('onboarding-finish')).toBeEnabled();
+    await page.getByTestId('onboarding-finish').click();
+    await expect(page.getByTestId('onboarding-modal')).toHaveCount(0);
+
+    const view = await page.evaluate(() => window.mdesk.onboarding.get());
+    expect(view.ok).toBe(true);
+    if (!view.ok) {
+      throw new Error(`onboarding 读取失败：${view.error.code}`);
+    }
+    expect(view.data.complete).toBe(true);
+    expect(view.data.state.complianceAccepted).toBe(true);
+    expect(view.data.state.root).toBe(root);
+
+    const secure = await page.evaluate(() => window.mdesk.secure.status());
+    expect(secure.ok).toBe(true);
+    if (secure.ok) {
+      expect(typeof secure.data.available).toBe('boolean');
+    }
+
+    const diagnostics = await page.evaluate(() => window.mdesk.diagnostics.export());
+    expect(diagnostics.ok).toBe(true);
+
+    // 可重入：从顶栏再次打开，不自动关闭
+    await page.getByTestId('onboarding-button').click();
+    await expect(page.getByTestId('onboarding-modal')).toBeVisible();
+    await page.getByTestId('onboarding-skip').click();
+    await expect(page.getByTestId('onboarding-modal')).toHaveCount(0);
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
   }
 });

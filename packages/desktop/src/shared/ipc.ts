@@ -19,6 +19,60 @@ export interface AppInfoDto {
   fixture: boolean;
 }
 
+export interface OnboardingStepDto {
+  key: 'root' | 'account' | 'providers' | 'asr' | 'consent' | 'compliance';
+  label: string;
+  done: boolean;
+  required: boolean;
+}
+
+export interface OnboardingStateDto {
+  root: string | null;
+  accountId: string | null;
+  providersConfigured: boolean;
+  asrMode: 'cloud' | 'local' | null;
+  cloudConsent: boolean;
+  complianceAccepted: boolean;
+  skipped: boolean;
+  completedAt: string | null;
+}
+
+export interface OnboardingDto {
+  state: OnboardingStateDto;
+  steps: OnboardingStepDto[];
+  complete: boolean;
+  needsConsent: boolean;
+}
+
+export interface OnboardingUpdateInput {
+  root?: string | null;
+  accountId?: string | null;
+  providersConfigured?: boolean;
+  asrMode?: 'cloud' | 'local' | null;
+  cloudConsent?: boolean;
+  complianceAccepted?: boolean;
+  skipped?: boolean;
+}
+
+export interface SecureStatusDto {
+  available: boolean;
+  backend: 'safeStorage' | 'basic_text' | 'unavailable';
+  insecure: boolean;
+  warning: string | null;
+  entries: string[];
+}
+
+export interface AboutDto {
+  name: string;
+  version: string;
+  licenses: Array<{ component: string; license: string; note: string }>;
+}
+
+export interface DiagnosticsResultDto {
+  file: string;
+  bytes: number;
+}
+
 export interface AccountDto {
   id: string;
   displayName: string;
@@ -570,6 +624,19 @@ export interface MediaDeskApi {
   clipboard: {
     write(input: { text: string }): Promise<UiResult<{ copied: true }>>;
   };
+  onboarding: {
+    get(): Promise<UiResult<OnboardingDto>>;
+    update(input: OnboardingUpdateInput): Promise<UiResult<OnboardingDto>>;
+  };
+  secure: {
+    status(): Promise<UiResult<SecureStatusDto>>;
+    set(input: { name: string; value: string }): Promise<UiResult<SecureStatusDto>>;
+    remove(input: { name: string }): Promise<UiResult<SecureStatusDto>>;
+  };
+  diagnostics: {
+    export(): Promise<UiResult<DiagnosticsResultDto>>;
+  };
+  about(): Promise<UiResult<AboutDto>>;
   rewrite: {
     read(input: { accountId: string; sheetId: string }): Promise<UiResult<RewriteReportDto>>;
     run(input: RewriteRunInput): Promise<UiResult<RewriteReportDto>>;
