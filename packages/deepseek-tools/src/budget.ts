@@ -24,6 +24,8 @@ export interface ToolBudgetReservation {
   kind: ToolBudgetKind;
   amount: number;
   created_at: string;
+  /** 脱敏调用标签（工具名/模型），用于结算用量记录。 */
+  label: string;
 }
 
 export interface ToolBudgetUsageEntry {
@@ -301,6 +303,7 @@ export async function reserveToolBudget(
       kind,
       amount: rounded,
       created_at: now.toISOString(),
+      label,
     };
     await atomicWriteJson(toolsBudgetLedgerPath(options), {
       ...ledger,
@@ -314,7 +317,8 @@ export async function reserveToolBudget(
 
 export interface ToolBudgetCommitInput {
   amount: number;
-  label: string;
+  /** 缺省沿用预留时的标签。 */
+  label?: string;
   /** 可选：本次实际成本，缺省按单价估算。 */
   costCny?: number;
 }
@@ -345,7 +349,7 @@ export async function commitToolBudget(
       reservations: ledger.reservations.filter((entry) => entry.reservation_id !== found.reservation_id),
       usage: [
         ...ledger.usage,
-        { at: (options.now?.() ?? new Date()).toISOString(), kind: found.kind, amount, label: input.label },
+        { at: (options.now?.() ?? new Date()).toISOString(), kind: found.kind, amount, label: input.label ?? found.label },
       ],
     };
     await atomicWriteJson(toolsBudgetLedgerPath(options), next);
