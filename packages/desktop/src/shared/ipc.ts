@@ -17,6 +17,65 @@ export interface AppInfoDto {
   root: string;
   offline: true;
   fixture: boolean;
+  /** v3.0 能力开关：默认关闭，UI 据此隐藏视频/剪映入口并标注禁用。 */
+  capabilities: {
+    videoRender: boolean;
+    jianyingExport: boolean;
+  };
+}
+
+export interface OnboardingStepDto {
+  key: 'root' | 'account' | 'providers' | 'asr' | 'consent' | 'compliance';
+  label: string;
+  done: boolean;
+  required: boolean;
+}
+
+export interface OnboardingStateDto {
+  root: string | null;
+  accountId: string | null;
+  providersConfigured: boolean;
+  asrMode: 'cloud' | 'local' | null;
+  cloudConsent: boolean;
+  complianceAccepted: boolean;
+  skipped: boolean;
+  completedAt: string | null;
+}
+
+export interface OnboardingDto {
+  state: OnboardingStateDto;
+  steps: OnboardingStepDto[];
+  complete: boolean;
+  needsConsent: boolean;
+}
+
+export interface OnboardingUpdateInput {
+  root?: string | null;
+  accountId?: string | null;
+  providersConfigured?: boolean;
+  asrMode?: 'cloud' | 'local' | null;
+  cloudConsent?: boolean;
+  complianceAccepted?: boolean;
+  skipped?: boolean;
+}
+
+export interface SecureStatusDto {
+  available: boolean;
+  backend: 'safeStorage' | 'basic_text' | 'unavailable';
+  insecure: boolean;
+  warning: string | null;
+  entries: string[];
+}
+
+export interface AboutDto {
+  name: string;
+  version: string;
+  licenses: Array<{ component: string; license: string; note: string }>;
+}
+
+export interface DiagnosticsResultDto {
+  file: string;
+  bytes: number;
 }
 
 export interface AccountDto {
@@ -534,9 +593,54 @@ export interface DeconstructCreateSheetResult {
   accountId: string;
 }
 
+export interface ConnectorCapabilityFlagsDto {
+  publish: 'official_api' | 'export_package' | 'none';
+  metrics: boolean;
+  requires_qualification: boolean;
+  requires_oauth: boolean;
+  export_only: boolean;
+}
+
+export interface ConnectorAccountDto {
+  platformAccountId: string;
+  platform: string;
+  displayName: string;
+  authKind: string;
+  credentialRef: string | null;
+  externalId: string | null;
+  status: string;
+  capabilities: ConnectorCapabilityFlagsDto;
+  accountId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectorVerifyResultDto {
+  account: ConnectorAccountDto;
+}
+
+export interface ConnectorConnectInput {
+  platform: string;
+  displayName: string;
+  authKind: string;
+  accountId?: string | undefined;
+  externalId?: string | undefined;
+  fields?: Record<string, string> | undefined;
+  envKeys?: string[] | undefined;
+}
+
 export interface MediaDeskApi {
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
+  };
+  connectors: {
+    list(input?: { accountId?: string | undefined }): Promise<UiResult<{ accounts: ConnectorAccountDto[] }>>;
+    connect(input: ConnectorConnectInput): Promise<UiResult<ConnectorAccountDto>>;
+    verify(input: {
+      platformAccountId: string;
+      accountId?: string | undefined;
+    }): Promise<UiResult<ConnectorVerifyResultDto>>;
+    disconnect(input: { platformAccountId: string }): Promise<UiResult<ConnectorAccountDto>>;
   };
   accounts: {
     list(): Promise<UiResult<AccountsDto>>;
@@ -570,6 +674,19 @@ export interface MediaDeskApi {
   clipboard: {
     write(input: { text: string }): Promise<UiResult<{ copied: true }>>;
   };
+  onboarding: {
+    get(): Promise<UiResult<OnboardingDto>>;
+    update(input: OnboardingUpdateInput): Promise<UiResult<OnboardingDto>>;
+  };
+  secure: {
+    status(): Promise<UiResult<SecureStatusDto>>;
+    set(input: { name: string; value: string }): Promise<UiResult<SecureStatusDto>>;
+    remove(input: { name: string }): Promise<UiResult<SecureStatusDto>>;
+  };
+  diagnostics: {
+    export(): Promise<UiResult<DiagnosticsResultDto>>;
+  };
+  about(): Promise<UiResult<AboutDto>>;
   rewrite: {
     read(input: { accountId: string; sheetId: string }): Promise<UiResult<RewriteReportDto>>;
     run(input: RewriteRunInput): Promise<UiResult<RewriteReportDto>>;

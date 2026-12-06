@@ -25,6 +25,9 @@ const REWRITE_EVIDENCE = fileURLToPath(
 const DECONSTRUCT_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.2/deconstruct-ui', import.meta.url),
 );
+const VIDEO_DISABLED_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v3.0/disable-video', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -42,6 +45,7 @@ test.beforeAll(async () => {
   await mkdir(RADAR_EVIDENCE, { recursive: true });
   await mkdir(REWRITE_EVIDENCE, { recursive: true });
   await mkdir(DECONSTRUCT_EVIDENCE, { recursive: true });
+  await mkdir(VIDEO_DISABLED_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -62,6 +66,7 @@ async function launch(root: string, env: NodeJS.ProcessEnv = {}): Promise<Launch
     env: {
       ...process.env,
       ...FIXTURE_ENV,
+      MEDESK_E2E: '1',
       MEDESK_E2E_APP_DIR: join(root, '.task-state'),
       ...env,
     },
@@ -176,6 +181,11 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expect(page.getByTestId('waiting-badge').first()).toBeVisible();
     await expect(page.getByTestId('stepper')).toBeVisible();
     await expect(page.getByTestId('step-item')).toHaveCount(6);
+    // v3.0：视频能力默认禁用，入口不可见、仅显示禁用说明。
+    await expect(page.getByTestId('video-capability-disabled')).toBeVisible();
+    await expect(page.getByTestId('video-capability-disabled')).toContainText('不生成视频');
+    await expect(page.getByTestId('video-disabled-step4-5')).toBeVisible();
+    await expect(page.getByRole('button', { name: /渲染|剪映|成片/ })).toHaveCount(0);
     await expect(page.getByTestId('agent-placeholder')).toContainText('Agent 未接入（Sprint 2）');
     await expect(page.getByTestId('agent-placeholder').locator('textarea')).toBeDisabled();
 
@@ -183,6 +193,12 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expectSixColumnsFullyVisible(page);
     await page.screenshot({
       path: join(EVIDENCE, 'desktop-populated-1440x900.png'),
+      fullPage: false,
+    });
+    // 视频禁用说明可见即证据（入口不存在已在上面断言）。
+    await page.getByTestId('video-capability-disabled').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(VIDEO_DISABLED_EVIDENCE, 'desktop-video-disabled-1440x900.png'),
       fullPage: false,
     });
 
@@ -307,6 +323,7 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     expect(security.moduleType).toBe('undefined');
     expect(security.fsType).toBe('undefined');
     expect(security.apiKeys).toEqual([
+      'about',
       'accounts',
       'agent',
       'app',
@@ -314,6 +331,11 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
       'deconstruct',
       'radar',
       'rewrite',
+      'diagnostics',
+      'onboarding',
+      'radar',
+      'rewrite',
+      'secure',
       'sheet',
       'sheets',
       'tasks',
@@ -674,5 +696,58 @@ test('视频拆解：报告 → 3 版 → 评分 → 复制 → 加入选题；1
     await expect(page.getByTestId('board')).toBeVisible();
   } finally {
     await app.close();
+  }
+});
+
+test('首启向导：根目录/账号/ASR/同意/合规；未勾选合规不可完成；可跳过；诊断导出', async () => {
+  const root = join(fileURLToPath(new URL('../../../', import.meta.url)), 'sandbox', 'e2e-onboarding');
+  await rm(root, { recursive: true, force: true });
+  const { app, page } = await launch(root, { MEDESK_E2E_ONBOARDING: '1' });
+  try {
+    await expect(page.getByTestId('onboarding-modal')).toBeVisible();
+    await expect(page.getByTestId('onboarding-step')).toHaveCount(6);
+    await expect(page.getByTestId('onboarding-finish')).toBeDisabled();
+
+    await page.getByTestId('onboarding-root').fill(root);
+    await page.getByTestId('onboarding-save-root').click();
+    await expect(page.getByTestId('onboarding-step').filter({ hasText: '工作区根目录' })).toContainText('');
+
+    await page.getByTestId('onboarding-account').fill('acc_onboard');
+    await page.getByTestId('onboarding-save-account').click();
+    await page.getByTestId('onboarding-asr').selectOption('local');
+
+    // 受控 checkbox 异步回写：用 click + 等待 checked，避免 check() 的即时状态断言。
+    await page.getByTestId('onboarding-compliance').click();
+    await expect(page.getByTestId('onboarding-compliance')).toBeChecked();
+    await expect(page.getByTestId('onboarding-finish')).toBeEnabled();
+    await page.getByTestId('onboarding-finish').click();
+    await expect(page.getByTestId('onboarding-modal')).toHaveCount(0);
+
+    const view = await page.evaluate(() => window.mdesk.onboarding.get());
+    expect(view.ok).toBe(true);
+    if (!view.ok) {
+      throw new Error(`onboarding 读取失败：${view.error.code}`);
+    }
+    expect(view.data.complete).toBe(true);
+    expect(view.data.state.complianceAccepted).toBe(true);
+    expect(view.data.state.root).toBe(root);
+
+    const secure = await page.evaluate(() => window.mdesk.secure.status());
+    expect(secure.ok).toBe(true);
+    if (secure.ok) {
+      expect(typeof secure.data.available).toBe('boolean');
+    }
+
+    const diagnostics = await page.evaluate(() => window.mdesk.diagnostics.export());
+    expect(diagnostics.ok).toBe(true);
+
+    // 可重入：从顶栏再次打开，不自动关闭
+    await page.getByTestId('onboarding-button').click();
+    await expect(page.getByTestId('onboarding-modal')).toBeVisible();
+    await page.getByTestId('onboarding-skip').click();
+    await expect(page.getByTestId('onboarding-modal')).toHaveCount(0);
+  } finally {
+    await app.close();
+    await rm(root, { recursive: true, force: true });
   }
 });

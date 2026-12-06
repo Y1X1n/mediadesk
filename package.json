@@ -17,7 +17,8 @@
     "e2e:desktop": "pnpm build && pnpm --filter @mediadesk/desktop e2e:desktop",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "render:resources": "node scripts/prepare-render-resources.mjs"
+    "render:resources": "node scripts/prepare-render-resources.mjs",
+    "icon:generate": "node scripts/generate-icon.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

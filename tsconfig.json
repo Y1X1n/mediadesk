@@ -12,6 +12,12 @@
       "path": "packages/subtitle"
     },
     {
+      "path": "packages/connectors"
+    },
+    {
+      "path": "packages/wechat"
+    },
+    {
       "path": "packages/publisher"
     },
     {
