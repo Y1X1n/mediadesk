@@ -733,3 +733,82 @@ describe('离线 fixture 引擎（确定性）', () => {
     }
   });
 });
+
+describe('fixture 引擎边界补充（分支覆盖）', () => {
+  it('propose：缺角度/参考/段落 → 空；有角度+参考 → 1 条含证据', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const angle = {
+      schema_version: 1 as const,
+      angle_id: 'ang_11112222',
+      account_id: ACCOUNT,
+      reference_id: reference.reference_id,
+      statement: '用数字建立可信度',
+      audience: '本地餐饮',
+      locator: { kind: 'time' as const, start_ms: 0, end_ms: 2000 },
+      rationale: '数字更有说服力',
+      created_by: 'editor',
+      created_at: '2026-03-01T00:00:00.000Z',
+      updated_at: '2026-03-01T00:00:00.000Z',
+    };
+    const base = {
+      accountId: ACCOUNT,
+      goal: 'traffic' as const,
+      angleIds: ['ang_11112222'],
+      referenceIds: [reference.reference_id],
+      ownMedia: [],
+      references: [reference],
+      angles: [angle],
+    };
+    expect(await engine.propose({ ...base, angles: [] })).toEqual([]);
+    expect(await engine.propose({ ...base, references: [] })).toEqual([]);
+    expect(await engine.propose({ ...base, references: [{ ...reference, segments: [] }] })).toEqual([]);
+    const drafts = await engine.propose(base);
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]?.evidence[0]?.source_kind).toBe('reference');
+
+    // 无证据 → fact missing_evidence。
+    const noEvidence = await engine.verify({ draft: { ...drafts[0]!, evidence: [] }, media: [], references: [reference] });
+    expect(noEvidence[0]?.verdict).toBe('missing_evidence');
+  });
+
+  it('verify：无 speaker/action 声明时仅核对数字或 fact ok；review：无分歧返回空', async () => {
+    const { createFixtureDiscussionEngine } = await import('../src/index.js');
+    const engine = createFixtureDiscussionEngine();
+    const plain = {
+      title: '普通题',
+      audience_reason: '受众',
+      angle_ids: ['ang_11112222'],
+      reference_ids: [reference.reference_id],
+      evidence: [
+        {
+          source_kind: 'own_media' as const,
+          source_id: 'own_1',
+          quote: '今天卖了30份',
+          shot_note: null,
+          speaker: null,
+          action_object: null,
+          time_range: { start_ms: 0, end_ms: 2000 },
+          locator_kind: 'transcript' as const,
+          stale: false,
+        },
+      ],
+      basis: ['依据'],
+    };
+    const ok = await engine.verify({
+      draft: plain,
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天卖了30份' }],
+      references: [reference],
+    });
+    expect(ok.find((entry) => entry.kind === 'number')?.verdict).toBe('ok');
+
+    const noAction = await engine.verify({
+      draft: plain,
+      media: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '没有数字' }],
+      references: [reference],
+    });
+    expect(noAction.find((entry) => entry.kind === 'number')?.verdict).toBe('mismatch');
+
+    expect(await engine.review({ drafts: [plain], findings: [] })).toEqual([]);
+  });
+});
