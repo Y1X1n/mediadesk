@@ -2,7 +2,7 @@
 
 - 状态：开发基线（可直接拆 Issue）
 - 适用：`E:/mediadesk` 仓库，main 分支
-- 前置：`docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/adr/ADR-0001..0014`
+- 前置：`docs/PRD_v2.0.md`、`docs/PRD_ANALYSIS.md`、`docs/adr/ADR-0001..0015`
 - 核验日期：2026-12-05（pi / npm / Electron 版本均以当日 registry 与官方文档为准）
 
 ## 0. 结论与硬约束

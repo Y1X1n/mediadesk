@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "auth_channels": {
     "openai_main": {
       "type": "oauth_local",
@@ -34,7 +34,12 @@
   "budget_guard": {
     "daily_api_limit_cny": 50,
     "max_images_per_sheet": 4,
-    "daily_asr_minutes": 120
+    "daily_asr_minutes": 120,
+    "daily_text_cny": 50,
+    "daily_tts_chars": 20000,
+    "daily_ocr_pages": 200,
+    "daily_search_calls": 200,
+    "daily_fetch_calls": 200
   },
   "asr": {
     "mode": "cloud_first",
@@ -44,12 +49,39 @@
       "model": "whisper-1",
       "timeout_ms": 120000,
       "max_upload_mb": 20
+    }
+  },
+  "deepseek_tools": {
+    "enabled": false,
+    "base_url": "https://api.deepseek.com",
+    "api_key_env": "DEEPSEEK_API_KEY",
+    "timeout_ms": 120000,
+    "asr": {
+      "enabled": false,
+      "timeout_ms": 180000,
+      "max_upload_mb": 8,
+      "max_seconds": 120,
+      "slice_seconds": 115,
+      "overlap_ms": 1000,
+      "concurrency": 2,
+      "retry": 2
     },
-    "local": {
-      "python": "python",
-      "model": "small",
-      "device": "cpu",
-      "compute_type": "int8"
+    "tts": {
+      "enabled": false,
+      "voice": "default",
+      "format": "mp3",
+      "max_chars_per_request": 2000
+    },
+    "ocr": {
+      "enabled": false
+    },
+    "search": {
+      "enabled": false
+    },
+    "fetch": {
+      "enabled": false,
+      "allowed_schemes": ["https"],
+      "deny_private_hosts": true
     }
   }
 }

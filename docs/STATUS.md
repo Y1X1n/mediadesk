@@ -1,7 +1,7 @@
 # MediaDesk 交付状态总览
 
 - 更新日期：2026-12-06
-- 基线：`main` @ `b0df574`
+- 基线：`main` @ `b0df574`（v2.3 规范基线；工作区文档提交见文末）
 - 说明：本文件是**唯一实时状态源**；`TASKS*.md` 保留任务拆解与验收映射，状态以本文与 GitHub 为准。
 
 ## 1. 里程碑进度
@@ -10,9 +10,10 @@
 | :--- | :--- | :--- |
 | Sprint 1 | monorepo/契约/CLI/只读看板 | ✅ 完成并验收（D1–D14 PASS） |
 | Sprint 2 | AI 引擎/素材/写稿/桌面 Step1–3 | ✅ 完成 |
-| Sprint 3 | ASR/字幕/渲染/成片/桌面 Step4–5 | 🟡 主体完成（#23 本地 ASR、#27 剪映、#28 桌面 Step4–5 未完成） |
+| Sprint 3 | ASR/字幕/渲染/成片/桌面 Step4–5 | 🟡 主体完成（#23 改派 #74 DeepSeek ASR、#27 剪映、#28 桌面 Step4–5 未完成） |
 | Sprint 4 | 完整 6 步/打包/恢复 | 🟡 #30 打包待评审；#29/#31 未开始 |
 | v2.2 Parity | 明日之星工作台对齐 | 🟡 11/16 完成（#46/#49 待评审；#37 待评审） |
+| v2.3 DeepSeek Tools | ASR/TTS/OCR/Search/Fetch、providers v3、封面降级 | 🆕 已建单（#73–#77，Epic #78），未开始 |
 
 ## 2. 已合并（main）
 
@@ -56,9 +57,9 @@
 
 | Issue | 内容 | 阻塞原因 |
 | :--- | :--- | :--- |
-| #23 | 本地 faster-whisper sidecar | 开发中（已重派） |
+| #23 | 本地 faster-whisper sidecar | **已取消**，改派 DeepSeek ASR（#74）；本单保留追溯 |
 | #27 | 剪映草稿导出 | 开发中（已重派） |
-| #28 | 桌面 Step 4–5 集成 | 依赖 #23/#27 |
+| #28 | 桌面 Step 4–5 集成 | 依赖 #74/#27（ASR 改派后） |
 | #29 | 完整 6 步工作流与失败恢复 | 依赖 #28 |
 | #31 | 崩溃恢复/诊断包/License 预留 | 依赖 #30 |
 | #39 | 数据中心（指标/趋势/同步） | 依赖 #37 + 平台授权 |
@@ -84,3 +85,11 @@
 - 每个功能点：独立 Issue + worktree + PR + 独立评审 + 双平台 CI（ubuntu/windows）+ Team Leader 合并。
 - 覆盖率门槛：lines ≥80%、branches ≥75%；`path-guard`/`state/transitions` 100%。
 - 已闭环的典型阻塞：CLI envelope/脱敏、悬空 junction、跨账号串号、数字/事实守卫（中文数词归一）、字幕短 cue 合并、渲染假成功、扣费单位/nonce、定稿锁。
+
+## 7. v2.3 变更
+
+- 新增 `docs/DEV_SPEC_v2.3.md`、`docs/adr/ADR-0015-deepseek-tool-apis.md`、`docs/TASKS_v2.3.md`。
+- `providers` 升 v3：新增 `deepseek_tools`（ASR/TTS/OCR/Search/Fetch）与工具预算分项；LLM `task_routing` 不变。
+- 本地 faster-whisper 取消；DeepSeek ASR 无时间戳，采用 `timing_mode: "estimated"`（分片偏移 + 字符权重），精确时间轴仅剪映字幕。
+- 无 DeepSeek 图像生成：默认本地 SVG 封面模板（2.35:1 / 3:4 / 16:9）。
+- `config/providers.example.json` 已升 schema v3；在 #73 合并前当前 Schema 会判非法，`doctor` 暂不可用 v3 示例。
