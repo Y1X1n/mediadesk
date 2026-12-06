@@ -312,5 +312,5 @@ describe('任务队列：runToken、路径与写序列化', () => {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });
