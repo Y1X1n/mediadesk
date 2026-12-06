@@ -154,6 +154,14 @@ export const connectorAccountSchema = z
 
 export const connectorListSchema = z.object({ accountId: accountIdSchema.optional() }).strict();
 
+export const dataCenterSummarySchema = z
+  .object({ accountId: accountIdSchema, windowDays: z.union([z.literal(7), z.literal(14)]) })
+  .strict();
+
+export const metricsImportSchema = z
+  .object({ accountId: accountIdSchema, content: z.string().min(1).max(2_000_000) })
+  .strict();
+
 export const radarImportSchema = z
   .object({
     accountId: accountIdSchema,

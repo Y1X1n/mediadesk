@@ -14,6 +14,7 @@ import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } 
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
 import { ConnectorData } from './connectors.js';
+import { DataCenterData } from './data-center.js';
 import { DirectorData } from './director.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
@@ -29,6 +30,8 @@ import {
   connectorAccountSchema,
   connectorConnectSchema,
   connectorListSchema,
+  dataCenterSummarySchema,
+  metricsImportSchema,
   directorDiscussionSchema,
   directorExtractSchema,
   directorKeepReferenceSchema,
@@ -119,6 +122,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
   const connectors = new ConnectorData({ appDir });
+  const dataCenter = new DataCenterData(context.root, connectors);
   const director = new DirectorData({ root: context.root });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
@@ -466,6 +470,20 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(connectorListSchema, payload ?? {});
       return { accounts: await connectors.list(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:data-center:summary', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(dataCenterSummarySchema, payload);
+      return dataCenter.summary(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:data-center:import-metrics', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(metricsImportSchema, payload);
+      return dataCenter.importMetrics(input);
     });
   });
 
