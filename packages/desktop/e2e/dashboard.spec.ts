@@ -62,6 +62,7 @@ async function launch(root: string, env: NodeJS.ProcessEnv = {}): Promise<Launch
     env: {
       ...process.env,
       ...FIXTURE_ENV,
+      MEDESK_E2E: '1',
       MEDESK_E2E_APP_DIR: join(root, '.task-state'),
       ...env,
     },
