@@ -17,6 +17,11 @@ export interface AppInfoDto {
   root: string;
   offline: true;
   fixture: boolean;
+  /** v3.0 能力开关：默认关闭，UI 据此隐藏视频/剪映入口并标注禁用。 */
+  capabilities: {
+    videoRender: boolean;
+    jianyingExport: boolean;
+  };
 }
 
 export interface AccountDto {
