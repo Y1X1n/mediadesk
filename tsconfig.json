@@ -6,6 +6,9 @@
       "path": "packages/core"
     },
     {
+      "path": "packages/publisher"
+    },
+    {
       "path": "packages/deconstruct"
     },
     {
@@ -18,7 +21,7 @@
       "path": "packages/wechat"
     },
     {
-      "path": "packages/publisher"
+      "path": "packages/cover"
     },
     {
       "path": "packages/cli"
