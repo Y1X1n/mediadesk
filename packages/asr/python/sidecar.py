@@ -120,14 +120,16 @@ def transcribe(request: dict[str, Any]) -> int:
         )
 
     model_path = Path(model_dir) / model_name
+    local_files_only = bool(request.get("local_files_only", True))
+    model_ref = str(model_path) if model_path.exists() or local_files_only else model_name
     try:
         _log(f"loading model={model_name} device={device} compute_type={compute_type}")
         model = WhisperModel(
-            str(model_path),
+            model_ref,
             device=device,
             compute_type=compute_type,
             download_root=model_dir,
-            local_files_only=True,
+            local_files_only=local_files_only,
         )
     except Exception as error:  # noqa: BLE001
         return _emit_error(
