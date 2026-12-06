@@ -449,3 +449,81 @@ export async function listReferences(filter: ReferenceListFilter): Promise<Refer
   }
   return items.sort((left, right) => right.item.observed_at.localeCompare(left.item.observed_at));
 }
+
+/** 读取单个参考条目（按账号隔离）；不存在返回 undefined。 */
+export async function readReference(
+  root: string,
+  accountId: string,
+  referenceId: string,
+): Promise<ReferenceItem | undefined> {
+  if (!/^ref_[a-f0-9]{8}$/.test(referenceId)) {
+    throw radarError(RADAR_STORE_INVALID, 'reference_id 非法', {
+      details: { field: 'reference_id' },
+    });
+  }
+  const all = await readExisting(root);
+  for (const item of all.values()) {
+    if (item.reference_id === referenceId && (item.account_id ?? '') === accountId) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+export interface SaveReferenceInput {
+  root: string;
+  accountId: string;
+  source: string;
+  sourceItemId?: string;
+  canonicalUrl?: string;
+  author: string;
+  title: string;
+  publishedAt?: string | null;
+  metrics?: { followers?: number | null; likes?: number | null; saves?: number | null; plays?: number | null };
+  license: ReferenceLicense;
+  usageScope: ReferenceUsageScope;
+  now?: () => Date;
+}
+
+/** 从雷达条目「留作参考」：写入 reference_item（幂等键：账号+来源+ID/URL）。 */
+export async function saveReference(input: SaveReferenceInput): Promise<ReferenceItem> {
+  const now = input.now?.() ?? new Date();
+  const content = [
+    'source,source_item_id,canonical_url,author,title,published_at,observed_at,followers,likes,saves,plays,license,usage_scope',
+    [
+      input.source,
+      input.sourceItemId ?? '',
+      input.canonicalUrl ?? '',
+      input.author,
+      input.title,
+      input.publishedAt ?? '',
+      now.toISOString(),
+      input.metrics?.followers ?? '',
+      input.metrics?.likes ?? '',
+      input.metrics?.saves ?? '',
+      input.metrics?.plays ?? '',
+      input.license,
+      input.usageScope,
+    ].join(','),
+  ].join(String.fromCharCode(10));
+  const result = await importReferences({
+    root: input.root,
+    content,
+    accountId: input.accountId,
+    now: () => now,
+  });
+  if (result.failed.length > 0) {
+    throw radarError(RADAR_STORE_INVALID, '参考保存失败', {
+      details: { line: result.failed[0]?.line, reason: result.failed[0]?.reason },
+    });
+  }
+  const key = input.sourceItemId
+    ? `${input.accountId}#${input.source}#id:${input.sourceItemId}`
+    : `${input.accountId}#${input.source}#url:${input.canonicalUrl ?? ''}`;
+  const all = await readExisting(input.root);
+  const item = all.get(key);
+  if (item === undefined) {
+    throw radarError(RADAR_STORE_INVALID, '参考保存后未找到条目', { details: { key } });
+  }
+  return item;
+}
