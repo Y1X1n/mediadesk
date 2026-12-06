@@ -14,6 +14,7 @@ import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } 
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
 import { ConnectorData } from './connectors.js';
+import { DirectorData } from './director.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { OnboardingStore } from './onboarding.js';
@@ -28,6 +29,10 @@ import {
   connectorAccountSchema,
   connectorConnectSchema,
   connectorListSchema,
+  directorDiscussionSchema,
+  directorExtractSchema,
+  directorKeepReferenceSchema,
+  directorSaveAngleSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
   deconstructCreateSheetSchema,
@@ -114,6 +119,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
   const connectors = new ConnectorData({ appDir });
+  const director = new DirectorData({ root: context.root });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -414,6 +420,40 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  ipcMain.handle('mdesk:director:extract-angles', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorExtractSchema, payload);
+      return director.extractAngles(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:save-angle', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorSaveAngleSchema, payload);
+      return director.saveAngle(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:list-angles', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return { angles: await director.listAngles(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:director:run-discussion', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorDiscussionSchema, payload);
+      return director.runDiscussion(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:keep-reference', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorKeepReferenceSchema, payload);
+      return radar.keepReference(input);
+    });
+  });
   ipcMain.handle('mdesk:radar:import', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(radarImportSchema, payload);

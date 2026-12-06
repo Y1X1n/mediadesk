@@ -27,6 +27,7 @@ import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
 import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
+import { DiscussionPanel } from './components/DiscussionPanel';
 import { AppShell, useShellRoute, type ShellRoute } from './shell';
 
 const COLUMNS = [
@@ -539,6 +540,10 @@ export default function App() {
       ) : view === 'radar' ? (
         <div className="panel-area">
           <RadarPanel accountId={selectedAccountId} accounts={accounts} />
+        </div>
+      ) : view === 'discuss' ? (
+        <div className="panel-area">
+          <DiscussionPanel accountId={selectedAccountId} accounts={accounts} />
         </div>
       ) : view === 'rewrite' ? (
         <div className="panel-area">

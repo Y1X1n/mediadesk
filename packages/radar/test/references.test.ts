@@ -3,7 +3,14 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError, parseReferenceItem } from '@mediadesk/core';
-import { REFERENCES_ROOT, importReferences, listReferences, parseReferenceCsv } from '../src/index.js';
+import {
+  REFERENCES_ROOT,
+  importReferences,
+  listReferences,
+  parseReferenceCsv,
+  readReference,
+  saveReference,
+} from '../src/index.js';
 
 const NOW = () => new Date('2026-02-01T00:00:00.000Z');
 const ACCOUNT = 'acc_ref';
@@ -263,5 +270,44 @@ describe('参考入库（F01）', () => {
     expect(parsed[1]?.value['title']).toBe(`他说${quoted}你好${quoted}`);
     expect(parsed[0]?.line).toBe(2);
     expect(REFERENCES_ROOT).toBe('public_pool/radar/references/');
+  });
+
+  it('留作参考（saveReference）幂等；readReference 按账号隔离', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const saved = await saveReference({
+        root,
+        accountId: ACCOUNT,
+        source: 'user_import',
+        canonicalUrl: 'https://example.com/keep',
+        author: '小王',
+        title: '留作参考的条目',
+        metrics: { followers: 1200, likes: 90 },
+        license: 'user_authorized',
+        usageScope: 'internal_reference',
+        now: NOW,
+      });
+      expect(saved.title).toBe('留作参考的条目');
+      expect(saved.metrics.followers).toBe(1200);
+      const again = await saveReference({
+        root,
+        accountId: ACCOUNT,
+        source: 'user_import',
+        canonicalUrl: 'https://example.com/keep',
+        author: '小王',
+        title: '留作参考的条目',
+        metrics: { followers: 1200, likes: 90 },
+        license: 'user_authorized',
+        usageScope: 'internal_reference',
+        now: NOW,
+      });
+      expect(again.reference_id).toBe(saved.reference_id);
+      expect(await readReference(root, ACCOUNT, saved.reference_id)).toMatchObject({
+        reference_id: saved.reference_id,
+      });
+      expect(await readReference(root, 'acc_other', saved.reference_id)).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
