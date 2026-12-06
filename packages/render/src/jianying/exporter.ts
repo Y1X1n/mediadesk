@@ -2,7 +2,13 @@ import { cp, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { atomicWriteJson, isPathStrictlyInside, parseRenderManifest, resolveSheetPath, type RenderManifest } from '@mediadesk/core';
 import { JIANYING_EXPORT_INVALID, renderError } from '../errors.js';
-import { assertSupportedVersion, detectDraftVersion, type JianyingVersionEntry, type JianyingVersionsFile } from './version.js';
+import {
+  assertSupportedVersion,
+  detectDraftVersion,
+  type JianyingCapabilities,
+  type JianyingVersionEntry,
+  type JianyingVersionsFile,
+} from './version.js';
 
 /** 剪映草稿 JSON 以微秒计时。 */
 export const JIANYING_TIME_UNIT = 1000;
@@ -62,6 +68,8 @@ export interface JianyingExportResult {
 
 // 允许中文草稿名；拒绝路径分隔符、控制字符、空白开头和 . / ..。
 const DRAFT_NAME_PATTERN = /^[^\s./\\:*?"<>|][^/\\:*?"<>|]{0,79}$/u;
+/** Windows 保留设备名（含带扩展名，如 CON.txt）。 */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 
 function assertDraftName(name: string): void {
   // 显式拒绝控制字符（U+0000–U+001F），避免 no-control-regex 与路径注入。
@@ -69,9 +77,20 @@ function assertDraftName(name: string): void {
     const code = char.codePointAt(0) ?? 0;
     return code < 0x20;
   });
-  if (!DRAFT_NAME_PATTERN.test(name) || hasControl || name === '.' || name === '..' || name.trim() === '') {
+  const baseName = name.split('.')[0] ?? '';
+  const trailing = /[ .]$/.test(name);
+  if (
+    !DRAFT_NAME_PATTERN.test(name) ||
+    hasControl ||
+    name === '.' ||
+    name === '..' ||
+    name.trim() === '' ||
+    trailing ||
+    WINDOWS_RESERVED.test(baseName)
+  ) {
     throw renderError(JIANYING_EXPORT_INVALID, '草稿目录名非法', {
-      remediation: '使用不含路径分隔符/控制字符的名称（≤80 字符），且不以空白开头',
+      remediation:
+        '使用不含路径分隔符/控制字符的名称（≤80 字符），不以空白开头、不以空格/句点结尾，且避开 Windows 保留名（CON/NUL/COM1 等）',
       details: { draft_name: name },
     });
   }
@@ -151,6 +170,23 @@ export function buildDraftContent(
       });
     }
     if (item.overlay !== undefined) {
+      // 副轨必须落在本段时长内：offset + duration ≤ 段落时长；越界拒绝而非静默夹取。
+      const segmentMs = item.end_ms - item.start_ms;
+      const overlayEndMs = item.overlay.offset_ms + item.overlay.duration_ms;
+      if (overlayEndMs > segmentMs) {
+        throw renderError(JIANYING_EXPORT_INVALID, '配图副轨超出片段时长', {
+          remediation: '缩短 offset_ms/duration_ms，或延长该片段后再导出',
+          details: {
+            segment_index: index + 1,
+            segment_start_ms: item.start_ms,
+            segment_end_ms: item.end_ms,
+            segment_duration_ms: segmentMs,
+            overlay_offset_ms: item.overlay.offset_ms,
+            overlay_duration_ms: item.overlay.duration_ms,
+            overflow_ms: overlayEndMs - segmentMs,
+          },
+        });
+      }
       const overlayMaterial = idFor('overlay', index);
       videos.push({
         id: overlayMaterial,
@@ -281,17 +317,18 @@ export async function exportJianyingDraft(options: JianyingExportOptions): Promi
 export async function jianyingCapabilities(
   templateDir: string,
   versions: JianyingVersionsFile,
-): Promise<{ draftExport: boolean; version: string; supportedVersions: string[] }> {
+): Promise<JianyingCapabilities> {
   const supportedVersions = versions.jianying.versions.map((entry) => entry.version);
   if (!versions.jianying.enabled) {
-    return { draftExport: false, version: 'unknown', supportedVersions };
+    // 与 JianyingAdapter.capabilities() 一致：关闭时不含 version。
+    return { draftExport: false, supportedVersions };
   }
   try {
     const info = await detectDraftVersion(join(templateDir, 'draft_content.json'));
     assertSupportedVersion(info, versions);
     return { draftExport: true, version: info.version, supportedVersions };
   } catch {
-    return { draftExport: false, version: 'unsupported', supportedVersions };
+    return { draftExport: false, supportedVersions };
   }
 }
 

@@ -37,6 +37,8 @@ export interface JianyingVersionInfo {
 
 export interface JianyingCapabilities {
   draftExport: boolean;
+  /** 仅 draftExport=true 时提供（与 adapter.capabilities() 一致）。 */
+  version?: string;
   supportedVersions: string[];
 }
 

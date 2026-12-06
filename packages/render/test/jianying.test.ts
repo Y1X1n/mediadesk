@@ -370,6 +370,99 @@ describe('剪映草稿导出（fixture 母版）', () => {
     }
   });
 
+  it('副轨越界拒绝：恰好到末尾合法；超出 1ms → MD_JIANYING_EXPORT_INVALID', async () => {
+    const workspace = await makeWorkspace();
+    try {
+      const parsedVersions = parseJianyingVersions(versions());
+      const baseManifest = manifest();
+      const timeline = baseManifest['timeline'] as Array<Record<string, unknown>>;
+      // 末段 1000–2000ms（时长 1000ms）。
+      const last = timeline[2] as Record<string, unknown>;
+      last['start_ms'] = 1000;
+      last['end_ms'] = 2000;
+
+      const atEnd = structuredClone(baseManifest);
+      ((atEnd['timeline'] as Array<Record<string, unknown>>)[2] as Record<string, unknown>)['overlay'] = {
+        media: 'sticker',
+        offset_ms: 400,
+        duration_ms: 600,
+        motion: 'none',
+      };
+      const ok = await exportJianyingDraft({
+        templateDir: workspace.templateDir,
+        draftRoot: workspace.draftRoot,
+        draftName: 'overlay-exact-end',
+        versions: parsedVersions,
+        manifest: parseRenderManifest(atEnd),
+        now: () => new Date('2026-02-02T00:00:00.000Z'),
+      });
+      const okContent = await readDraftContent(ok.draftDir);
+      const okTracks = okContent['tracks'] as Array<{ type: string; segments: Array<Record<string, unknown>> }>;
+      // 副轨有两段：第 2 段自带 overlay（1200+200=1400ms），末段新增 overlay（2500+400=2900ms）。
+      const overlays = okTracks[2]?.segments as Array<{
+        target_timerange: { start: number; duration: number };
+      }>;
+      expect(overlays).toHaveLength(2);
+      expect(overlays[1]?.target_timerange).toEqual({ start: 2_900_000, duration: 600_000 });
+
+      const overflow = structuredClone(baseManifest);
+      ((overflow['timeline'] as Array<Record<string, unknown>>)[2] as Record<string, unknown>)['overlay'] = {
+        media: 'sticker',
+        offset_ms: 400,
+        duration_ms: 601,
+        motion: 'none',
+      };
+      const error = await catchMdesk(
+        exportJianyingDraft({
+          templateDir: workspace.templateDir,
+          draftRoot: workspace.draftRoot,
+          draftName: 'overlay-overflow',
+          versions: parsedVersions,
+          manifest: parseRenderManifest(overflow),
+        }),
+      );
+      expect(error.code).toBe('MD_JIANYING_EXPORT_INVALID');
+      expect(error.exitCode).toBe(1);
+      expect(error.message).toContain('配图副轨');
+      expect(error.details).toMatchObject({
+        segment_index: 3,
+        segment_duration_ms: 1000,
+        overlay_offset_ms: 400,
+        overlay_duration_ms: 601,
+        overflow_ms: 1,
+      });
+      // 拒绝时不得创建半成品草稿。
+      await expect(
+        readFile(join(workspace.draftRoot, 'overlay-overflow', 'draft_content.json'), 'utf8'),
+      ).rejects.toThrow();
+    } finally {
+      await rm(workspace.root, { recursive: true, force: true });
+    }
+  });
+
+  it('草稿名拒绝 Windows 保留名与尾随空格/句点；合法中文名可用', async () => {
+    const workspace = await makeWorkspace();
+    try {
+      const parsedVersions = parseJianyingVersions(versions());
+      const parsedManifest = parseRenderManifest(manifest());
+      const base = {
+        templateDir: workspace.templateDir,
+        draftRoot: workspace.draftRoot,
+        versions: parsedVersions,
+        manifest: parsedManifest,
+      };
+      for (const draftName of ['CON', 'con.txt', 'NUL', 'COM1', 'LPT9', 'trailing ', 'trailing.', 'aux.md']) {
+        expect((await catchMdesk(exportJianyingDraft({ ...base, draftName }))).code).toBe(
+          'MD_JIANYING_EXPORT_INVALID',
+        );
+      }
+      const ok = await exportJianyingDraft({ ...base, draftName: '正常草稿名 v2' });
+      expect(ok.draftName).toBe('正常草稿名 v2');
+    } finally {
+      await rm(workspace.root, { recursive: true, force: true });
+    }
+  });
+
   it('写入失败回滚半成品并保留母版', async () => {
     const workspace = await makeWorkspace();
     try {
@@ -405,7 +498,11 @@ describe('剪映草稿导出（fixture 母版）', () => {
         supportedVersions: ['5.9.0'],
       });
       const disabled = parseJianyingVersions(versions({ jianying: { enabled: false, versions: [] } }));
-      expect((await jianyingCapabilities(workspace.templateDir, disabled)).draftExport).toBe(false);
+      // 与 adapter.capabilities() 一致：关闭时不含 version 字段。
+      expect(await jianyingCapabilities(workspace.templateDir, disabled)).toEqual({
+        draftExport: false,
+        supportedVersions: [],
+      });
       expect((await jianyingCapabilities(join(workspace.root, 'missing'), enabled)).draftExport).toBe(false);
     } finally {
       await rm(workspace.root, { recursive: true, force: true });
