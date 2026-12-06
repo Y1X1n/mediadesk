@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AccountsDto,
   AgentInfoDto,
@@ -19,6 +19,7 @@ import type {
   SecureStatusDto,
   RadarConfigDto,
   RadarCsvDto,
+  RadarImportResultDto,
   RadarSearchDto,
   RadarTopicDto,
   SheetReadDto,
@@ -30,6 +31,16 @@ import type {
 } from '../shared/ipc.js';
 
 const api: MediaDeskApi = {
+  files: {
+    pathForFile: (file) => {
+      try {
+        const path = webUtils.getPathForFile(file);
+        return path.length > 0 ? path : null;
+      } catch {
+        return null;
+      }
+    },
+  },
   app: {
     info: () =>
       ipcRenderer.invoke('mdesk:app:info', {}) as Promise<UiResult<AppInfoDto>>,
@@ -145,6 +156,8 @@ const api: MediaDeskApi = {
     removeTopic: (input) =>
       ipcRenderer.invoke('mdesk:radar:topics:remove', input) as Promise<UiResult<{ topicId: string }>>,
     exportCsv: (input) => ipcRenderer.invoke('mdesk:radar:export-csv', input) as Promise<UiResult<RadarCsvDto>>,
+    importReferences: (input) =>
+      ipcRenderer.invoke('mdesk:radar:import', input) as Promise<UiResult<RadarImportResultDto>>,
   },
 };
 

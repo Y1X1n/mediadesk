@@ -2261,3 +2261,11 @@ kbd {
   padding: 6px 8px;
   background: color-mix(in srgb, var(--warning, #b7791f) 10%, transparent);
 }
+
+.fans-unknown {
+  border: 1px dashed var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+}

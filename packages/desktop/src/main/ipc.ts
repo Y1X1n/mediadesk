@@ -41,6 +41,7 @@ import {
   taskIdSchema,
   radarAddTopicSchema,
   radarFilterSchema,
+  radarImportSchema,
   radarRemoveTopicSchema,
   rewriteFinalizeSchema,
   rewriteRunSchema,
@@ -410,6 +411,13 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const filter = parseInput(radarFilterSchema, payload ?? {});
       return radar.exportCsv(stripUndefined(filter));
+    });
+  });
+
+  ipcMain.handle('mdesk:radar:import', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(radarImportSchema, payload);
+      return radar.importReferences(input);
     });
   });
 

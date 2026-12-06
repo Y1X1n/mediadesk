@@ -4,6 +4,7 @@ import type {
   RadarConfigDto,
   RadarFilterInput,
   RadarItemDto,
+  RadarImportResultDto,
   RadarSearchDto,
   RadarSort,
   RadarTopicDto,
@@ -62,6 +63,8 @@ export function RadarPanel({ accountId, accounts }: Props) {
   const [todayOnly, setTodayOnly] = useState(false);
   const [sort, setSort] = useState<RadarSort>('imported_at_desc');
   const [page, setPage] = useState(1);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<RadarImportResultDto | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState('');
 
@@ -183,6 +186,34 @@ export function RadarPanel({ accountId, accounts }: Props) {
     await loadSearch();
   };
 
+  /** F01 参考入库：桌面选择文件后经 main 读取并逐行导入。 */
+  const importReferences = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file === undefined || accountId === null) {
+      return;
+    }
+    setImporting(true);
+    setImportResult(null);
+    try {
+      // Electron renderer 不暴露绝对路径：用 preload 的 webUtils 取路径（见 env.d.ts）。
+      const filePath = window.mdesk.files.pathForFile(file);
+      if (filePath === null) {
+        setError({ code: 'MD_PATH_INVALID', message: '无法读取所选文件路径' });
+        return;
+      }
+      const response = await window.mdesk.radar.importReferences({ accountId, filePath });
+      if (!response.ok) {
+        setError(response.error);
+        return;
+      }
+      setImportResult(response.data);
+      await loadSearch();
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const exportCsv = async (): Promise<void> => {
     const response = await window.mdesk.radar.exportCsv(filter);
     if (!response.ok) {
@@ -225,6 +256,17 @@ export function RadarPanel({ accountId, accounts }: Props) {
           <button type="button" className="secondary-button" data-testid="radar-refresh" onClick={() => void loadSearch()}>
             刷新
           </button>
+          <label className="secondary-button" data-testid="radar-import-label">
+            导入参考
+            <input
+              type="file"
+              accept=".csv,.json,application/json,text/csv"
+              data-testid="radar-import"
+              disabled={accountId === null || importing}
+              onChange={(event) => void importReferences(event)}
+              hidden
+            />
+          </label>
           <button type="button" className="secondary-button" data-testid="radar-export-csv" onClick={() => void exportCsv()}>
             导出 CSV
           </button>
@@ -338,6 +380,22 @@ export function RadarPanel({ accountId, accounts }: Props) {
       </form>
 
       {message !== null && <p className="form-hint" data-testid="radar-message">{message}</p>}
+      {importResult !== null && (
+        <div className="radar-note" data-testid="radar-import-result">
+          导入完成：新增 {importResult.added} · 更新 {importResult.updated} · 重复{' '}
+          {importResult.duplicate} · 失败 {importResult.failed.length} · 共 {importResult.total} 行（批次{' '}
+          {importResult.batchId}）
+          {importResult.failed.length > 0 && (
+            <ul data-testid="radar-import-errors">
+              {importResult.failed.map((entry) => (
+                <li key={`${entry.line}-${entry.reason}`}>
+                  第 {entry.line} 行：{entry.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {error !== null && (
         <div className="error-panel" data-testid="radar-error" role="alert">
           <code className="error-code">{error.code}</code>
@@ -381,7 +439,13 @@ export function RadarPanel({ accountId, accounts }: Props) {
                     </td>
                     <td>{item.source}</td>
                     <td>{item.form ?? 'N/A'}</td>
-                    <td data-testid="radar-followers">{formatNumber(item.followers)}</td>
+                    <td data-testid="radar-followers">
+                      {item.fansUnknown ? (
+                        <span className="fans-unknown" title="粉丝数未知，不参与低粉/赞粉比筛选">未知</span>
+                      ) : (
+                        formatNumber(item.followers)
+                      )}
+                    </td>
                     <td>{formatNumber(item.likes)}</td>
                     <td>{formatNumber(item.saves)}</td>
                     <td>{formatNumber(item.plays)}</td>
