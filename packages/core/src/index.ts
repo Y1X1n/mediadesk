@@ -148,6 +148,7 @@ export {
   type EvaluateDedupResult,
 } from './services/script/dedup.js';
 export {
+  REWRITE_DEFAULT_CREDIT_UNITS,
   REWRITE_REPORT_FILE,
   REWRITE_STYLE_LABELS,
   REWRITE_STYLES,

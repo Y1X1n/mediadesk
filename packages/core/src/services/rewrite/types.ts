@@ -104,6 +104,8 @@ export interface RunRewriteOptions {
   signal?: AbortSignal;
   /** 模型/通道版本，参与缓存键；更换模型不会串用旧缓存。 */
   modelVersion?: string;
+  /** 预扣单位；缺省 REWRITE_DEFAULT_CREDIT_UNITS（2，与 #38 成本表一致）。 */
+  creditUnits?: number;
 }
 
 export interface RunRewriteResult {
@@ -118,6 +120,8 @@ export interface FinalizeRewriteOptions {
   style: RewriteStyle;
   /** 标题下标（report.titles）。默认 0。 */
   titleIndex?: number;
+  /** 已推进（非 1_brief）后覆盖已存在的不同定稿需显式 force。 */
+  force?: boolean;
   now?: () => Date;
 }
 

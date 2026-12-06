@@ -13,6 +13,7 @@ export interface DesktopFixtures {
   radar: string;
   radarEmpty: string;
   deconstruct: string;
+  rewrite: string;
 }
 
 const STATUS_ORDER = [
@@ -230,7 +231,10 @@ export async function createDesktopFixtures(): Promise<DesktopFixtures> {
   const deconstruct = join(SANDBOX, 'deconstruct');
   await seedDeconstruct(deconstruct);
 
-  return { populated, empty, emptySheets, radar, radarEmpty, deconstruct };
+  const rewrite = join(SANDBOX, 'rewrite');
+  await seedRewrite(rewrite);
+
+  return { populated, empty, emptySheets, radar, radarEmpty, deconstruct, rewrite };
 }
 
 function radarItem(
@@ -379,6 +383,38 @@ async function seedDeconstruct(root: string): Promise<void> {
         { start_ms: 2500, end_ms: 5000, text: '老客带新客排队，后厨人手不够。' },
         { start_ms: 5000, end_ms: 8000, text: '把备料拆成三段，先做能立刻出餐的。' },
       ],
+    }),
+    'utf8',
+  );
+}
+
+async function seedRewrite(root: string): Promise<void> {
+  await initAccount({
+    root,
+    id: 'acc_rw',
+    mode: 1,
+    name: '改写演示号',
+    role: '店主',
+    audience: '本地顾客',
+  });
+  const sheetId = '20260104_090000_ab12';
+  const sheetDir = join(root, 'workspaces', 'acc_rw', 'sheets', sheetId);
+  await mkdir(sheetDir, { recursive: true });
+  await writeFile(
+    join(sheetDir, 'sheet.json'),
+    JSON.stringify({
+      schema_version: 1,
+      sheet_id: sheetId,
+      account_id: 'acc_rw',
+      status: '1_brief',
+      created_at: '2026-01-04T09:00:00.000Z',
+      updated_at: '2026-01-04T09:00:00.000Z',
+      status_history: [{ from: null, to: '1_brief', at: '2026-01-04T09:00:00.000Z' }],
+      step1_brief: {
+        core_story: '三小时卖出三十份，我却差点关门。老客带新客排队，后厨人手不够。',
+        goal_type: 'traffic',
+        confirmed_at: '2026-01-04T09:10:00.000Z',
+      },
     }),
     'utf8',
   );

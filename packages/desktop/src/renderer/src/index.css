@@ -1494,6 +1494,176 @@ kbd {
   min-width: 0;
 }
 
+/* 文案改写页（V22-RWD2） */
+.rewrite-page {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  overflow: auto;
+}
+
+.rewrite-form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rewrite-source {
+  width: 100%;
+  min-height: 84px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.rewrite-report {
+  display: grid;
+  gap: 10px;
+}
+
+.rewrite-six-point {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rewrite-point {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.rewrite-point p {
+  margin: 0;
+  word-break: break-word;
+}
+
+.rewrite-review {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.rewrite-review.has-risk {
+  border-left: 3px solid #b4451f;
+  padding-left: 8px;
+}
+
+.rewrite-risks {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 3px;
+}
+
+.rewrite-risks li {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.rewrite-risk-badge {
+  border-radius: 999px;
+  background: #fdece5;
+  color: #a03a15;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.rewrite-variants {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.rewrite-variant {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+  background: var(--surface);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.rewrite-variant.selected {
+  border-color: #2b5c7a;
+  box-shadow: 0 0 0 1px #2b5c7a inset;
+}
+
+.rewrite-variant header {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.rewrite-variant-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.rewrite-titles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.rewrite-title-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rewrite-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.topic-chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 2px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.topic-chip.selected {
+  border-color: #2b5c7a;
+  background: #e8f1f7;
+}
+
+.rewrite-credit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.rewrite-credit-list li {
+  display: grid;
+  grid-template-columns: 80px 50px 100px 1fr;
+  gap: 8px;
+}
+
 /* 视频拆解页（V22-DEC2） */
 .deconstruct-page {
   display: grid;

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   MdeskError,
+  REWRITE_DEFAULT_CREDIT_UNITS,
   parseRewriteReport,
   parseSheet,
   runRewrite,
@@ -271,7 +272,7 @@ describe('授权评论、缓存、积分、失败与定稿', () => {
     try {
       const ok = ledger();
       await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), credits: ok, now: NOW });
-      expect(ok.events).toEqual(['reserve:1', 'commit:1']);
+      expect(ok.events).toEqual(['reserve:2', 'commit:2']);
 
       const failing = ledger();
       const failingEngine = engine({
@@ -282,7 +283,67 @@ describe('授权评论、缓存、积分、失败与定稿', () => {
       await expect(
         runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: failingEngine, credits: failing, now: NOW }),
       ).rejects.toMatchObject({ code: 'MD_REWRITE_ENGINE_FAILED' });
-      expect(failing.events).toEqual(['reserve:1', 'rollback:1']);
+      expect(failing.events).toEqual(['reserve:2', 'rollback:2']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('creditUnits 可覆盖；默认 2 与 #38 成本表一致', async () => {
+    const root = await makeRoot();
+    try {
+      const custom = ledger();
+      await runRewrite({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), credits: custom, creditUnits: 5, now: NOW,
+      });
+      expect(custom.events).toEqual(['reserve:5', 'commit:5']);
+      expect(REWRITE_DEFAULT_CREDIT_UNITS).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('缓存过期后重跑真实扣费：day0 扣 2、day8 再扣 2；同 run 内 taskId 唯一', async () => {
+    const root = await makeRoot();
+    const store = new Map<string, unknown>();
+    const cache = {
+      async get(key: string) {
+        return store.get(key);
+      },
+      async set(key: string, value: unknown) {
+        store.set(key, value);
+      },
+    };
+    const seenTaskIds = new Set<string>();
+    const events: string[] = [];
+    const credits = {
+      async reserve(input: { taskId: string; units: number }) {
+        seenTaskIds.add(input.taskId);
+        events.push(`reserve:${String(input.units)}`);
+        return { id: input.taskId, units: input.units };
+      },
+      async commit(value: { id: string; units: number }) {
+        events.push(`commit:${String(value.units)}`);
+      },
+      async rollback(value: { id: string; units: number }) {
+        events.push(`rollback:${String(value.units)}`);
+      },
+    };
+    try {
+      const day0 = () => new Date('2026-01-01T00:00:00.000Z');
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), cache, credits, now: day0 });
+      expect(events).toEqual(['reserve:2', 'commit:2']);
+
+      // 同一天命中缓存：不再预扣。
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), cache, credits, now: day0 });
+      expect(events).toEqual(['reserve:2', 'commit:2']);
+
+      // 第 8 天缓存过期：重新生成必须真实再扣 2（taskId 含 run nonce，不被去重为 0）。
+      store.clear();
+      const day8 = () => new Date('2026-01-09T00:00:00.000Z');
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), cache, credits, now: day8 });
+      expect(events).toEqual(['reserve:2', 'commit:2', 'reserve:2', 'commit:2']);
+      expect(seenTaskIds.size).toBe(2);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -316,6 +377,42 @@ describe('授权评论、缓存、积分、失败与定稿', () => {
       ).rejects.toMatchObject({ code: 'MD_REWRITE_INVALID' });
       const preserved = await readFile(result.scriptFinalPath, 'utf8');
       expect(preserved).toBe(script);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('已推进（2_scripted）后定稿不同版本默认拒绝；force 才覆盖', async () => {
+    const root = await makeRoot();
+    try {
+      const sheetPath = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'sheet.json');
+      const raw = JSON.parse(await readFile(sheetPath, 'utf8')) as Record<string, unknown>;
+      raw['status'] = '2_scripted';
+      await writeFile(sheetPath, JSON.stringify(raw), 'utf8');
+
+      await runRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), now: NOW });
+      const first = await finalizeRewrite({
+        root, accountId: ACCOUNT, sheetId: SHEET, style: 'oral', now: NOW,
+      });
+      const original = await readFile(first.scriptFinalPath, 'utf8');
+
+      // 不同版本（story）在已推进状态再定稿：默认拒绝，旧稿不变。
+      await expect(
+        finalizeRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, style: 'story', now: NOW }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_FINALIZE_LOCKED' });
+      expect(await readFile(first.scriptFinalPath, 'utf8')).toBe(original);
+
+      // force 允许覆盖，且内容改变。
+      const forced = await finalizeRewrite({
+        root, accountId: ACCOUNT, sheetId: SHEET, style: 'story', force: true, now: NOW,
+      });
+      expect(forced.status).toBe('2_scripted');
+      expect(await readFile(first.scriptFinalPath, 'utf8')).not.toBe(original);
+
+      // 同版本再定稿（内容相同）不触发锁定。
+      await expect(
+        finalizeRewrite({ root, accountId: ACCOUNT, sheetId: SHEET, style: 'story', now: NOW }),
+      ).resolves.toMatchObject({ style: 'story' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -710,8 +807,8 @@ describe('复审 B1-B4：事实基线、缓存隔离、报告归属与损坏', (
         modelVersion: 'model-b',
         now: NOW,
       });
-      expect(first.events).toEqual(['reserve:1', 'commit:1']);
-      expect(second.events).toEqual(['reserve:1', 'commit:1']);
+      expect(first.events).toEqual(['reserve:2', 'commit:2']);
+      expect(second.events).toEqual(['reserve:2', 'commit:2']);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
