@@ -1,10 +1,17 @@
 import type { Logger } from '@mediadesk/core';
 import type { AsrBudgetOptions } from './budget.js';
 
+/**
+ * ASR 通道：
+ * - cloud-whisper：OpenAI 兼容 Whisper（精确时间戳）
+ * - deepseek-asr：DeepSeek 云端 ASR（无时间戳，估算时间轴）
+ * - local-faster-whisper：已取消（Issue #23 改派 DeepSeek 云端；PR #79 关闭），
+ *   仅保留类型用于读取旧 asr.json；不得再注册适配器。
+ * - local-whisper-cpp：预留接口位，未实现。
+ */
 export type AsrProvider =
   | 'cloud-whisper'
   | 'deepseek-asr'
-  /** 已取消：本地 faster-whisper（Issue #23 改派 DeepSeek 云端）；保留类型仅为兼容旧数据。 */
   | 'local-faster-whisper'
   | 'local-whisper-cpp';
 

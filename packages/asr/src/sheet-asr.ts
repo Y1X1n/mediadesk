@@ -193,7 +193,7 @@ export async function runSheetAsr(options: RunSheetAsrOptions): Promise<RunSheet
   const providers = options.providers ?? (await loadWorkspaceProviders(options.root, env, options.providersPath));
   if (providers?.asr?.mode === 'local_only') {
     throw asrError(ASR_PROVIDER_UNAVAILABLE, 'providers.json 已强制本地 ASR', {
-      remediation: '将 asr.mode 改为 cloud_first/cloud_only，或等待本地 sidecar',
+      remediation: '本地 faster-whisper 已取消；将 asr.mode 改为 cloud_first/cloud_only（云端 Whisper 或 DeepSeek ASR）',
       details: { mode: providers.asr.mode },
     });
   }
