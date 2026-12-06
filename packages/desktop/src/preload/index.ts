@@ -4,6 +4,8 @@ import type {
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
+  DeconstructCreateSheetResult,
+  DeconstructReportDto,
   MediaDeskApi,
   RadarConfigDto,
   RadarCsvDto,
@@ -67,6 +69,20 @@ const api: MediaDeskApi = {
   },
   agent: {
     info: () => ipcRenderer.invoke('mdesk:agent:info', {}) as Promise<UiResult<AgentInfoDto>>,
+  },
+  clipboard: {
+    write: (input) =>
+      ipcRenderer.invoke('mdesk:clipboard:write', input) as Promise<UiResult<{ copied: true }>>,
+  },
+  deconstruct: {
+    read: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:read', input) as Promise<UiResult<DeconstructReportDto>>,
+    run: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:run', input) as Promise<UiResult<DeconstructReportDto>>,
+    createSheet: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:create-sheet', input) as Promise<
+        UiResult<DeconstructCreateSheetResult>
+      >,
   },
   radar: {
     config: () => ipcRenderer.invoke('mdesk:radar:config', {}) as Promise<UiResult<RadarConfigDto>>,

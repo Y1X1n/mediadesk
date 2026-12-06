@@ -9,14 +9,15 @@ import {
   MdeskError,
   type Providers,
 } from '@mediadesk/core';
-import type { AgentInfoDto, TaskDto } from '../shared/ipc.js';
+import type { AgentInfoDto, TaskDto, TaskType } from '../shared/ipc.js';
 
-const TOOL_BY_TASK = {
+const TOOL_BY_TASK: Record<TaskType, string> = {
   sheet_new: 'mdesk_sheet_new',
   script_generate: 'mdesk_script_generate',
   sheet_select: 'mdesk_script_select',
   prep_generate: 'mdesk_prep_generate',
-} as const;
+  deconstruct: 'mdesk_deconstruct_submit',
+};
 
 export async function readAgentInfo(
   root: string,

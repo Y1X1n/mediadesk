@@ -65,6 +65,69 @@ const painPointSchema = z
   })
   .strict();
 
+export const DECONSTRUCT_VARIANT_STYLES = ['oral', 'insight', 'story'] as const;
+export const DECONSTRUCT_VARIANT_LABELS: Record<(typeof DECONSTRUCT_VARIANT_STYLES)[number], string> = {
+  oral: '口语',
+  insight: '干货',
+  story: '故事',
+};
+
+const deconstructVariantDeaiSchema = z
+  .object({
+    passed: z.boolean(),
+    blacklist_hits: z.array(z.string()),
+    rewrites: z.array(z.string()),
+    checked_at: isoUtcSchema,
+  })
+  .strict();
+
+export const deconstructVariantSchema = z
+  .object({
+    variant_id: z.enum(['v1', 'v2', 'v3']),
+    style: z.enum(DECONSTRUCT_VARIANT_STYLES),
+    title: z.string().min(1).max(200),
+    hook: z.string().min(1).max(1000),
+    body_markdown: z.string().min(1).max(20_000),
+    cta: z.string().min(1).max(500),
+    estimated_duration_sec: z.number().int().min(5).max(600),
+    deai: deconstructVariantDeaiSchema.optional(),
+  })
+  .strict();
+
+export const DECONSTRUCT_SCORE_KEYS = ['hook', 'structure', 'reuse', 'speakability'] as const;
+export const DECONSTRUCT_SCORE_DISCLAIMER =
+  '本地可解释评分，仅基于授权输入与规则，不代表平台官方流量预测或爆款承诺。';
+
+const deconstructScoreItemSchema = z
+  .object({
+    key: z.enum(DECONSTRUCT_SCORE_KEYS),
+    score: z.number().int().min(0).max(25),
+    reason: z.string().min(1).max(300),
+  })
+  .strict();
+
+export const deconstructScoreSchema = z
+  .object({
+    total: z.number().int().min(0).max(100),
+    items: z.array(deconstructScoreItemSchema).length(4),
+    disclaimer: z.string().min(1).max(300),
+  })
+  .strict()
+  .superRefine((score, ctx) => {
+    const sum = score.items.reduce((total, item) => total + item.score, 0);
+    if (sum !== score.total) {
+      ctx.addIssue({ code: 'custom', message: 'total 必须等于四项之和', path: ['total'] });
+    }
+    const keys = new Set(score.items.map((item) => item.key));
+    if (keys.size !== 4) {
+      ctx.addIssue({
+        code: 'custom',
+        message: '评分必须覆盖 hook/structure/reuse/speakability',
+        path: ['items'],
+      });
+    }
+  });
+
 export const deconstructReportSchema = z
   .object({
     schema_version: schemaVersionSchema,
@@ -99,9 +162,29 @@ export const deconstructReportSchema = z
     comments_used: z.number().int().min(0).max(50),
     pain_points: z.array(painPointSchema).max(20),
     reuse_suggestions: z.array(z.string().min(1).max(300)).min(1).max(10),
+    /** 3 版新稿；旧报告（DEC1）可缺省。 */
+    variants: z.array(deconstructVariantSchema).max(3).optional(),
+    /** 生成失败隔离：部分版本失败时记录，不阻断其余版本。 */
+    variant_failures: z
+      .array(
+        z
+          .object({
+            variant_id: z.enum(['v1', 'v2', 'v3']),
+            style: z.enum(DECONSTRUCT_VARIANT_STYLES),
+            code: z.string().min(1).max(100),
+            message: z.string().min(1).max(500),
+          })
+          .strict(),
+      )
+      .max(3)
+      .optional(),
+    /** 可解释评分（钩子/结构/复用/口播），非平台官方。 */
+    score: deconstructScoreSchema.optional(),
     disclaimer: z.string().min(1).max(300),
     cache_hit: z.boolean(),
     created_at: isoUtcSchema,
+    /** 缓存过期时间（7 天）；未走缓存时缺省。 */
+    cache_expires_at: isoUtcSchema.optional(),
   })
   .strict()
   .superRefine((report, ctx) => {
@@ -156,6 +239,10 @@ export type AuthorizedComment = z.infer<typeof authorizedCommentSchema>;
 export type DeconstructSourceKind = (typeof DECONSTRUCT_SOURCE_KINDS)[number];
 export type DeconstructTranscriptSegment = z.infer<typeof transcriptSegmentSchema>;
 export type DeconstructReport = z.infer<typeof deconstructReportSchema>;
+export type DeconstructVariant = z.infer<typeof deconstructVariantSchema>;
+export type DeconstructVariantStyle = (typeof DECONSTRUCT_VARIANT_STYLES)[number];
+export type DeconstructScore = z.infer<typeof deconstructScoreSchema>;
+export type DeconstructScoreItem = z.infer<typeof deconstructScoreItemSchema>;
 
 export function parseDeconstructReport(value: unknown): DeconstructReport {
   return parseContract(deconstructReportSchema, value, 'deconstruct_report');
