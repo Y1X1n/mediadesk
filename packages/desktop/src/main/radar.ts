@@ -1,16 +1,20 @@
 import { access } from 'node:fs/promises';
 import type { RadarItem } from '@mediadesk/core';
+import { readFile } from 'node:fs/promises';
 import {
   RadarService,
   defaultRadarConfigPath,
+  importReferences,
   loadRadarSourcesFile,
   radarItemsToCsv,
+  type ImportReferencesResult,
   type RadarConfig,
   type RadarFilter,
   type RadarSourceConfig,
 } from '@mediadesk/radar';
 import type {
   RadarConfigDto,
+  RadarImportResultDto,
   RadarFilterInput,
   RadarItemDto,
   RadarSearchDto,
@@ -139,12 +143,14 @@ export class RadarData {
   private readonly service: RadarService;
   private readonly config: RadarConfig;
   private readonly configError: { code: string; message: string } | null;
+  private readonly options: RadarDataOptions;
 
   private constructor(
     options: RadarDataOptions,
     config: RadarConfig,
     configError: { code: string; message: string } | null,
   ) {
+    this.options = options;
     this.config = config;
     this.configError = configError;
     this.service = new RadarService({
@@ -211,6 +217,21 @@ export class RadarData {
 
   async removeTopic(accountId: string, topicId: string): Promise<{ topicId: string }> {
     return this.service.removeTopic(accountId, topicId);
+  }
+
+  /** F01 参考入库：读取用户选择文件（main 侧）并逐行导入。 */
+  async importReferences(input: {
+    accountId: string;
+    filePath: string;
+  }): Promise<RadarImportResultDto> {
+    const content = await readFile(input.filePath, 'utf8');
+    const result: ImportReferencesResult = await importReferences({
+      root: this.options.root,
+      content,
+      accountId: input.accountId,
+      ...(this.options.now === undefined ? {} : { now: this.options.now }),
+    });
+    return result;
   }
 
   async exportCsv(

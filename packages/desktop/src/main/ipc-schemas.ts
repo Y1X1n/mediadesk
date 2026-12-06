@@ -153,3 +153,10 @@ export const connectorAccountSchema = z
   .strict();
 
 export const connectorListSchema = z.object({ accountId: accountIdSchema.optional() }).strict();
+
+export const radarImportSchema = z
+  .object({
+    accountId: accountIdSchema,
+    filePath: z.string().min(1).max(4096),
+  })
+  .strict();

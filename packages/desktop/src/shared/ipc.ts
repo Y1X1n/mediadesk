@@ -352,6 +352,20 @@ export interface RadarFilterInput {
   todayOnly?: boolean | undefined;
 }
 
+export interface RadarImportRowErrorDto {
+  line: number;
+  reason: string;
+}
+
+export interface RadarImportResultDto {
+  added: number;
+  updated: number;
+  duplicate: number;
+  failed: RadarImportRowErrorDto[];
+  total: number;
+  batchId: string;
+}
+
 export interface RadarCsvDto {
   filename: string;
   content: string;
@@ -632,6 +646,10 @@ export interface ConnectorConnectInput {
 }
 
 export interface MediaDeskApi {
+  files: {
+    /** 仅用于把用户显式选择的文件转成绝对路径（Electron webUtils.getPathForFile）。 */
+    pathForFile(file: File): string | null;
+  };
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
   };
@@ -714,5 +732,6 @@ export interface MediaDeskApi {
     }): Promise<UiResult<RadarTopicDto>>;
     removeTopic(input: { accountId: string; topicId: string }): Promise<UiResult<{ topicId: string }>>;
     exportCsv(input: RadarFilterInput): Promise<UiResult<RadarCsvDto>>;
+    importReferences(input: { accountId: string; filePath: string }): Promise<UiResult<RadarImportResultDto>>;
   };
 }
