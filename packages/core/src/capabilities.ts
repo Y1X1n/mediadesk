@@ -70,8 +70,12 @@ export function assertCapability(capabilities: Capabilities, name: CapabilityNam
   if (capabilities[name]) {
     return;
   }
-  throw new MdeskError('MD_CAPABILITY_DISABLED', `${CAPABILITY_LABELS[name]}能力已禁用`, {
-    remediation: `v3.0 不生成视频、不拆分视频；如需开启请设 ${CAPABILITY_ENV}=1（并完成 ADR-0017 复审与真实验收）`,
-    details: { capability: name, enabled: false, env: CAPABILITY_ENV },
-  });
+  throw new MdeskError(
+    'MD_CAPABILITY_DISABLED',
+    `${CAPABILITY_LABELS[name]}能力已禁用；如需开启请设 ${CAPABILITY_ENV}=1`,
+    {
+      remediation: 'v3.0 不生成视频、不拆分视频；恢复需配置 + ADR-0017 复审 + 真实验收，不得仅改开关上线',
+      details: { capability: name, enabled: false, env: CAPABILITY_ENV },
+    },
+  );
 }
