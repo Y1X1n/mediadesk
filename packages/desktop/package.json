@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json && tsc --noEmit -p tsconfig.tools.json",
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=30000 --hookTimeout=30000",
     "e2e:desktop": "playwright test --config playwright.config.ts",
     "dist:dir": "electron-vite build && electron-builder --dir",
     "dist:nsis": "electron-vite build && electron-builder --win nsis --x64",

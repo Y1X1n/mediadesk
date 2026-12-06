@@ -454,7 +454,6 @@ export async function registerIpc(context: IpcContext): Promise<void> {
       return radar.keepReference(input);
     });
   });
-
   ipcMain.handle('mdesk:radar:import', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(radarImportSchema, payload);

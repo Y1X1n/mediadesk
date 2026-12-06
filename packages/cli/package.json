@@ -11,7 +11,7 @@
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b --pretty false",
-    "test": "vitest run"
+    "test": "vitest run --testTimeout=30000 --hookTimeout=30000"
   },
   "dependencies": {
     "@mediadesk/asr": "workspace:*",

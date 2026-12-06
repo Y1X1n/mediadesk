@@ -13,10 +13,20 @@ export {
   type SchemaIssue,
 } from './common.js';
 export {
+  CAPABILITY_NAMES,
+  capabilitiesFileSchema,
+  parseCapabilitiesFile,
+  type CapabilitiesFileInput,
+} from './capabilities.js';
+export {
   providersSchema,
   parseProviders,
+  resolveDeepseekTools,
   type AsrSettings,
   type AuthChannel,
+  type DeepseekToolName,
+  type DeepseekTools,
+  type DeepseekToolsStatus,
   type MaterialsSettings,
   type Providers,
   type TaskRouting,
@@ -185,7 +195,23 @@ export {
   type RewriteVariant,
 } from './rewrite.js';
 export {
-
+  PUBLISH_ADAPTER_KINDS,
+  PUBLISH_CONTENT_HASH_PATTERN,
+  PUBLISH_DEFAULT_TITLE_LIMITS,
+  PUBLISH_IDEMPOTENCY_PATTERN,
+  PUBLISH_PLATFORMS,
+  PUBLISH_PLATFORM_LABELS,
+  PUBLISH_STATUSES,
+  PUBLISH_TASK_ID_PATTERN,
+  parsePublishTask,
+  publishTaskSchema,
+  type PublishAdapterKind,
+  type PublishPlatform,
+  type PublishStatus,
+  type PublishTask,
+  type PublishTaskError,
+} from './publish.js';
+export {
   WECHAT_AUTHOR_MAX,
   WECHAT_CONTENT_MAX_BYTES,
   WECHAT_CONTENT_MAX_CHARS,

@@ -2,10 +2,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   MdeskError,
-  assertCapability,
   isAccountId,
   isSheetId,
-  loadCapabilities,
   parseEditPlan,
   parseRenderManifest,
   parseSheet,
@@ -15,6 +13,7 @@ import {
   type RenderManifest,
   type Sheet,
 } from '@mediadesk/core';
+import { requireVideoRender } from './capabilities.js';
 import { renderError, RENDER_VALIDATION } from './errors.js';
 import { editPlanToRenderManifest } from './manifest.js';
 import { runRenderPipeline, type RenderPipelineResult } from './pipeline.js';
@@ -251,8 +250,11 @@ export async function runSheetRender(
   options: RunSheetRenderOptions,
 ): Promise<RenderPipelineResult & { subtitleUsed: boolean }> {
   // 默认禁用：在读取 manifest/调用 ffmpeg 之前就拒绝，保证零副作用。
-  const capabilities = options.capabilities ?? (await loadCapabilities(options.root, options.env ?? process.env));
-  assertCapability(capabilities, 'video_render');
+  await requireVideoRender(
+    options.root,
+    options.env ?? process.env,
+    options.capabilities,
+  );
   const { manifest } = await loadSheetRenderManifest(options);
   const result = await runRenderPipeline({
     root: options.root,

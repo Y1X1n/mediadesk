@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MdeskError } from './errors.js';
+import { parseCapabilitiesFile } from './schema/capabilities.js';
 
 export type CapabilityName = 'video_render' | 'jianying_export';
 
@@ -27,12 +28,14 @@ export interface CapabilitiesFile {
   features: Partial<Record<CapabilityName, boolean>>;
 }
 
-function isCapabilitiesFile(value: unknown): value is CapabilitiesFile {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
+/** 宽松读取：非法文件按默认关闭处理（不阻断文本链路），由 parseCapabilitiesFile 严格校验。 */
+function readCapabilitiesFile(value: unknown): CapabilitiesFile | undefined {
+  try {
+    const parsed = parseCapabilitiesFile(value);
+    return { schema_version: 1, features: parsed.features };
+  } catch {
+    return undefined;
   }
-  const record = value as Record<string, unknown>;
-  return record['schema_version'] === 1 && typeof record['features'] === 'object' && record['features'] !== null;
 }
 
 /**
@@ -63,7 +66,7 @@ export async function loadCapabilities(
   } catch {
     return resolveCapabilities(undefined, env);
   }
-  return resolveCapabilities(isCapabilitiesFile(raw) ? raw : undefined, env);
+  return resolveCapabilities(readCapabilitiesFile(raw), env);
 }
 
 export function assertCapability(capabilities: Capabilities, name: CapabilityName): void {

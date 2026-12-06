@@ -99,7 +99,7 @@
 
 - 新增 `docs/PRD_v3.0.md`、`docs/DEV_SPEC_v3.0.md`、`docs/TASKS_v3.0.md`、ADR-0016/0017。
 - **不生成视频、不拆分视频**：render 与剪映导出代码保留、默认禁用；桌面不展示入口。
-  - 开关：`config/capabilities.json` 的 `features.video_render` / `features.jianying_export`（默认 `false`），或环境变量 `MEDIADESK_VIDEO_ENABLED=1`。
+  - 开关：`config/capabilities.json` 的 `features.video_render` / `features.jianying_export`（默认 `false`；示例见 `config/capabilities.example.json`，schema 见 `packages/core/src/schema/capabilities.ts`），或环境变量 `MEDIADESK_VIDEO_ENABLED=1`。
   - 关闭时 CLI `mdesk sheet render` 与剪映导出返回 `MD_CAPABILITY_DISABLED`（退出 2），不调用 ffmpeg、不写草稿；桌面 Step 4–5 仅保留字幕与提词稿并显示"视频生成已禁用"。
   - 恢复需 ADR-0017 复审 + 真实验收，不得仅改开关上线。
 - UI 外壳重做：左侧四组导航 + 页头 + 内容区；自有品牌；现有功能页迁入。
