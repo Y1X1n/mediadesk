@@ -21,6 +21,18 @@ export {
   type RunDoctorOptions,
 } from './services/doctor.js';
 export { createLogger, redact, redactText, type LogLevel, type Logger, type LoggerOptions } from './logger.js';
+export {
+  CAPABILITIES_RELATIVE_PATH,
+  CAPABILITY_ENV,
+  CAPABILITY_LABELS,
+  DEFAULT_CAPABILITIES,
+  assertCapability,
+  loadCapabilities,
+  resolveCapabilities,
+  type Capabilities,
+  type CapabilitiesFile,
+  type CapabilityName,
+} from './capabilities.js';
 export { err, isErr, isOk, ok, unwrap, type Result } from './result.js';
 export {
   APP_DIR_NAME,
@@ -112,6 +124,20 @@ export {
   type EnginePrompt,
   type PromptOptions,
 } from './services/ai/prompts.js';
+export {
+  LLM_ENGINE_AUTH,
+  LLM_ENGINE_DISABLED,
+  LLM_ENGINE_FAILED,
+  LLM_ENGINE_TIMEOUT,
+  LlmClient,
+  extractJsonObject,
+  resolveChannelCredentials,
+  type ChatCompletionRequest,
+  type ChatCompletionResult,
+  type ChatMessage,
+  type LlmClientOptions,
+} from './services/ai/llm-client.js';
+export { LlmScriptEngine, type RealEngineOptions } from './services/ai/llm-script-engine.js';
 export {
   SCRIPT_GENERATION_FAILED,
   SCRIPT_VARIANT_FAILED,

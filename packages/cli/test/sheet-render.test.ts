@@ -13,7 +13,7 @@ const SHEET = '20260102_120000_abcd';
 function runCli(args: string[], env: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, [MAIN, ...args], {
     encoding: 'utf8',
-    env: { ...process.env, MEDIADESK_OFFLINE: '1', ...env },
+    env: { ...process.env, MEDIADESK_OFFLINE: '1', MEDIADESK_VIDEO_ENABLED: '1', ...env },
   });
 }
 
