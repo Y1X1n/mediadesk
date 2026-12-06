@@ -1,0 +1,161 @@
+{
+  "config": {
+    "schema_version": 1,
+    "jianying": {
+      "enabled": false,
+      "versions": [
+        {
+          "version": "5.9.0",
+          "app_version": "5.9.0",
+          "notes": "结构夹具版本；真机剪映打开验收通过后再登记实际版本"
+        }
+      ]
+    }
+  },
+  "draft": {
+    "version": "5.9.0",
+    "app_version": "5.9.0",
+    "canvas_config": {
+      "width": 1080,
+      "height": 1920,
+      "ratio": "9:16"
+    },
+    "materials": {
+      "videos": [
+        {
+          "id": "video-0000",
+          "type": "video",
+          "material_name": "raw.mp4",
+          "path": "raw",
+          "duration": 1200000
+        },
+        {
+          "id": "video-0001",
+          "type": "video",
+          "material_name": "broll.mp4",
+          "path": "broll",
+          "duration": 1800000
+        },
+        {
+          "id": "overlay-0001",
+          "type": "video",
+          "material_name": "sticker.png",
+          "path": "sticker",
+          "duration": 600000
+        },
+        {
+          "id": "video-0002",
+          "type": "video",
+          "material_name": "raw.mp4",
+          "path": "raw",
+          "duration": 3200000
+        }
+      ],
+      "texts": [
+        {
+          "id": "text-0000",
+          "type": "text",
+          "content": "第一句。"
+        },
+        {
+          "id": "text-0002",
+          "type": "text",
+          "content": "关注我。"
+        }
+      ]
+    },
+    "tracks": [
+      {
+        "type": "video",
+        "segments": [
+          {
+            "id": "segment-0000",
+            "material_id": "video-0000",
+            "target_timerange": {
+              "start": 0,
+              "duration": 1200000
+            },
+            "source_timerange": {
+              "start": 0,
+              "duration": 1200000
+            }
+          },
+          {
+            "id": "segment-0001",
+            "material_id": "video-0001",
+            "target_timerange": {
+              "start": 1200000,
+              "duration": 1300000
+            },
+            "source_timerange": {
+              "start": 500000,
+              "duration": 1300000
+            },
+            "clip": {
+              "scale": {
+                "x": 1.2,
+                "y": 1.2
+              },
+              "transform": {
+                "x": 0,
+                "y": 0
+              }
+            }
+          },
+          {
+            "id": "segment-0002",
+            "material_id": "video-0002",
+            "target_timerange": {
+              "start": 2500000,
+              "duration": 1200000
+            },
+            "source_timerange": {
+              "start": 2000000,
+              "duration": 1200000
+            }
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "segments": [
+          {
+            "id": "text-segment-0000",
+            "material_id": "text-0000",
+            "target_timerange": {
+              "start": 0,
+              "duration": 1200000
+            }
+          },
+          {
+            "id": "text-segment-0002",
+            "material_id": "text-0002",
+            "target_timerange": {
+              "start": 2500000,
+              "duration": 1200000
+            }
+          }
+        ]
+      },
+      {
+        "type": "video",
+        "segments": [
+          {
+            "id": "overlay-segment-0001",
+            "material_id": "overlay-0001",
+            "target_timerange": {
+              "start": 1400000,
+              "duration": 600000
+            }
+          }
+        ]
+      }
+    ],
+    "mediadesk": {
+      "sheet_id": "20260105_120000_abcd",
+      "account_id": "acc_jy",
+      "generated_at": "2026-01-05T13:00:00.000Z",
+      "manifest_checksum": "fixture-template-sha256"
+    }
+  }
+}
