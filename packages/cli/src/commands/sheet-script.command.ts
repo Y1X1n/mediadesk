@@ -105,10 +105,10 @@ export const command = defineCommand({
     const useFixture = ctx.env['MEDIADESK_SCRIPT_FIXTURE'] === '1' || offline;
     const appDir = resolveAppStateDir({ env: ctx.env });
     const budget = await loadBudget(ctx.root, appDir);
-    const providers = await loadProviders(ctx.root);
+    // fixture 模式不需要 providers；真实模式才要求通道与模型配置。
     const engine: ScriptGenerationEngine = useFixture
       ? createFixtureEngine()
-      : new LlmScriptEngine({ providers, env: ctx.env });
+      : new LlmScriptEngine({ providers: await loadProviders(ctx.root), env: ctx.env });
     const result = await generateScriptVariants({
       root: ctx.root,
       accountId: sheetScriptFlags.account,
