@@ -6,6 +6,9 @@
       "path": "packages/core"
     },
     {
+      "path": "packages/publisher"
+    },
+    {
       "path": "packages/deconstruct"
     },
     {
