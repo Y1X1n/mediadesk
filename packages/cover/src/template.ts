@@ -269,7 +269,9 @@ export function assertCoverSvg(plan: CoverPlan): void {
       details: { preset: plan.preset, width: plan.width, height: plan.height },
     });
   }
-  if (/https?:\/\//i.test(svg) || /@font-face/i.test(svg) || /<script/i.test(svg)) {
+  // xmlns 是命名空间标识，不是外部资源；只拒绝真正的外链/脚本/嵌入字体。
+  const withoutXmlns = svg.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '');
+  if (/https?:\/\//i.test(withoutXmlns) || /@font-face/i.test(svg) || /<script/i.test(svg)) {
     throw coverError(COVER_TEMPLATE_INVALID, '封面 SVG 含外链/脚本/嵌入字体', {
       remediation: '模板必须离线、无外部字体与脚本',
       details: { preset: plan.preset },
