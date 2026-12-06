@@ -16,12 +16,13 @@
   "dependencies": {
     "@mediadesk/asr": "workspace:*",
     "@mediadesk/core": "workspace:*",
-    "@mediadesk/materials": "workspace:*",
-    "commander": "15.1.0",
     "@mediadesk/deconstruct": "workspace:*",
-    "@mediadesk/subtitle": "workspace:*",
+    "@mediadesk/materials": "workspace:*",
+    "@mediadesk/radar": "workspace:*",
     "@mediadesk/render": "workspace:*",
-    "@mediadesk/wechat": "workspace:*"
+    "@mediadesk/subtitle": "workspace:*",
+    "@mediadesk/wechat": "workspace:*",
+    "commander": "15.1.0"
   },
   "devDependencies": {
     "@types/node": "24.19.0",

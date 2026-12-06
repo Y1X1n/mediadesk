@@ -246,6 +246,9 @@ importers:
       '@mediadesk/materials':
         specifier: workspace:*
         version: link:../materials
+      '@mediadesk/radar':
+        specifier: workspace:*
+        version: link:../radar
       '@mediadesk/render':
         specifier: workspace:*
         version: link:../render
