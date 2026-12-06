@@ -118,4 +118,74 @@ describe('桌面编导数据层（DirectorData）', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('人工裁决：讨论产出提案→主编立项→历史；非主编拒绝；跨账号隔离', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-desk-director-'));
+    try {
+      const referenceId = await seedReference(root);
+      const data = new DirectorData({ root, now: NOW, chiefEditorId: 'chief_wang' });
+      const extracted = await data.extractAngles({
+        accountId: ACCOUNT,
+        referenceId,
+        segments: [{ start_ms: 0, end_ms: 2000, text: '今天卖了30份。', speaker: '店主' }],
+      });
+      const candidate = extracted.candidates[0]!;
+      const saved = await data.saveAngle({
+        accountId: ACCOUNT,
+        referenceId,
+        statement: candidate.statement,
+        audience: candidate.audience,
+        locator: candidate.locator,
+        rationale: '数字建立可信度',
+        createdBy: 'editor',
+      });
+      const round = await data.runDiscussion({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angleId],
+        referenceIds: [referenceId],
+        ownMedia: [{ mediaId: 'own_1', startMs: 0, endMs: 2000, text: '今天卖了30份。', speaker: '店主' }],
+        referenceSegments: [
+          { referenceId, segments: [{ start_ms: 0, end_ms: 2000, text: '今天卖了30份。', speaker: '店主' }] },
+        ],
+      });
+      expect(round.proposals.length).toBeGreaterThan(0);
+      const proposalId = round.proposals[0]!.proposalId;
+
+      // 提案已持久化，裁决面板可读；其他账号不可见。
+      const listed = await data.listProposals(ACCOUNT);
+      expect(listed.map((entry) => entry.proposalId)).toContain(proposalId);
+      expect(await data.listProposals('acc_other')).toEqual([]);
+
+      // 非主编拒绝。
+      await expect(
+        data.decide({
+          accountId: ACCOUNT,
+          proposalId,
+          decidedBy: 'editor_b',
+          outcome: 'approve',
+          reason: '编辑自行批准',
+          confirmedFacts: ['30份可证'],
+        }),
+      ).rejects.toMatchObject({ code: 'MD_DIRECTOR_NOT_CHIEF' });
+
+      // 主编立项。
+      const approved = await data.decide({
+        accountId: ACCOUNT,
+        proposalId,
+        decidedBy: 'chief_wang',
+        outcome: 'approve',
+        reason: '核心事实已核对',
+        confirmedFacts: ['30份可证'],
+      });
+      expect(approved.decisions).toHaveLength(1);
+      expect(approved.decisions[0]?.outcome).toBe('approve');
+      const after = await data.listProposals(ACCOUNT);
+      expect(after.find((entry) => entry.proposalId === proposalId)?.status).toBe('approved');
+      const history = await data.decisionHistory({ accountId: ACCOUNT, proposalId });
+      expect(history.decisions[0]?.confirmedFacts).toEqual(['30份可证']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
