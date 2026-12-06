@@ -2,7 +2,9 @@
 
 MediaDesk v3.0 - 编导工作流智能体工作台（pi 内核 + Electron）。Sprint 1 已完成：CLI `doctor` / `account init` / `corpus add` / `sheet new`，以及 Electron 只读 6 步看板。
 
-> **v3.0 范围声明：不生成视频、不拆分视频。** FFmpeg 成片与剪映导出保留代码但默认禁用（ADR-0017），桌面不展示相关入口；交付物为定稿、提词稿、拍摄清单与可追溯证据。v2.1 规范（Sprint 2–4）见 `docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、`docs/TASKS_v2.1.md`；v2.2 工作台功能对齐见 `docs/PRD_v2.2.md`、`docs/DEV_SPEC_v2.2.md`、`docs/TASKS_v2.2.md`；v2.3 DeepSeek 工具 API 见 `docs/DEV_SPEC_v2.3.md`、`docs/TASKS_v2.3.md`；v3.0 编导工作流与外壳见 `docs/PRD_v3.0.md`、`docs/DEV_SPEC_v3.0.md`、`docs/TASKS_v3.0.md`。
+> **v3.0 范围声明：不生成视频、不拆分视频。** FFmpeg 成片与剪映导出保留代码但默认禁用（ADR-0017），桌面不展示相关入口；交付物为定稿、提词稿、拍摄清单与可追溯证据。
+>
+> **如何重新开启（仅开发/验收）**：`config/capabilities.json` 设 `features.video_render=true` / `features.jianying_export=true`，或临时设 `MEDIADESK_VIDEO_ENABLED=1`；关闭时 CLI 返回 `MD_CAPABILITY_DISABLED`（退出 2）。恢复需 ADR-0017 复审与真实验收，不得仅改开关上线。v2.1 规范（Sprint 2–4）见 `docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、`docs/TASKS_v2.1.md`；v2.2 工作台功能对齐见 `docs/PRD_v2.2.md`、`docs/DEV_SPEC_v2.2.md`、`docs/TASKS_v2.2.md`；v2.3 DeepSeek 工具 API 见 `docs/DEV_SPEC_v2.3.md`、`docs/TASKS_v2.3.md`；v3.0 编导工作流与外壳见 `docs/PRD_v3.0.md`、`docs/DEV_SPEC_v3.0.md`、`docs/TASKS_v3.0.md`。
 
 ## 环境要求
 
