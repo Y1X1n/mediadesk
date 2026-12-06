@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MdeskError, parseRenderManifest } from '@mediadesk/core';
 import {
+  JianyingAdapter,
   assertSupportedVersion,
   detectDraftVersion,
   exportJianyingDraft,
@@ -410,6 +411,48 @@ describe('剪映草稿导出（fixture 母版）', () => {
       const disabled = parseJianyingVersions(versions({ jianying: { enabled: false, versions: [] } }));
       expect((await jianyingCapabilities(workspace.templateDir, disabled)).draftExport).toBe(false);
       expect((await jianyingCapabilities(join(workspace.root, 'missing'), enabled)).draftExport).toBe(false);
+    } finally {
+      await rm(workspace.root, { recursive: true, force: true });
+    }
+  });
+
+  it('JianyingAdapter：detectVersion/capabilities/exportDraft 与开关关闭零导出', async () => {
+    const workspace = await makeWorkspace();
+    try {
+      const adapter = new JianyingAdapter({
+        versions: parseJianyingVersions(versions()),
+        draftRoot: workspace.draftRoot,
+      });
+      expect(adapter.enabled).toBe(true);
+      expect(await adapter.detectVersion(workspace.templateDir)).toEqual({ version: '5.9.0', appVersion: '5.9.0' });
+      expect(await adapter.capabilities(workspace.templateDir)).toEqual({
+        draftExport: true,
+        version: '5.9.0',
+        supportedVersions: ['5.9.0'],
+      });
+      const result = await adapter.exportDraft({
+        templateDir: workspace.templateDir,
+        draftName: 'adapter-draft',
+        manifest: parseRenderManifest(manifest()),
+      });
+      expect(result.draftName).toBe('adapter-draft');
+      expect(await readDraftContent(result.draftDir)).toMatchObject({ version: '5.9.0' });
+
+      const disabled = new JianyingAdapter({
+        versions: parseJianyingVersions(versions({ jianying: { enabled: false, versions: [] } })),
+        draftRoot: workspace.draftRoot,
+      });
+      expect(await disabled.capabilities(workspace.templateDir)).toEqual({
+        draftExport: false,
+        supportedVersions: [],
+      });
+      // 版本不在白名单：capabilities 返回 false，不写草稿。
+      const unsupported = new JianyingAdapter({
+        versions: parseJianyingVersions(versions({ jianying: { enabled: true, versions: [{ version: '1.0.0' }] } })),
+        draftRoot: workspace.draftRoot,
+      });
+      expect((await unsupported.capabilities(workspace.templateDir)).draftExport).toBe(false);
+      expect(await exists(join(workspace.draftRoot, 'unsupported-draft', 'draft_content.json'))).toBe(false);
     } finally {
       await rm(workspace.root, { recursive: true, force: true });
     }
