@@ -218,6 +218,9 @@ importers:
       '@mediadesk/core':
         specifier: workspace:*
         version: link:../core
+      '@mediadesk/deepseek-tools':
+        specifier: workspace:*
+        version: link:../deepseek-tools
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -246,6 +249,9 @@ importers:
       '@mediadesk/materials':
         specifier: workspace:*
         version: link:../materials
+      '@mediadesk/radar':
+        specifier: workspace:*
+        version: link:../radar
       '@mediadesk/render':
         specifier: workspace:*
         version: link:../render
@@ -361,6 +367,22 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.0)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@24.19.0)(jiti@2.7.0)(yaml@2.9.0))
 
+  packages/deepseek-tools:
+    dependencies:
+      '@mediadesk/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.0
+        version: 24.19.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.0)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@24.19.0)(jiti@2.7.0)(yaml@2.9.0))
+
   packages/desktop:
     dependencies:
       '@mediadesk/connectors':
@@ -375,6 +397,9 @@ importers:
       '@mediadesk/deconstruct':
         specifier: workspace:*
         version: link:../deconstruct
+      '@mediadesk/director':
+        specifier: workspace:*
+        version: link:../director
       '@mediadesk/radar':
         specifier: workspace:*
         version: link:../radar
@@ -428,6 +453,22 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.0)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@24.19.0)(jiti@2.7.0)(yaml@2.9.0))
 
+  packages/director:
+    dependencies:
+      '@mediadesk/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.0
+        version: 24.19.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.0)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@24.19.0)(jiti@2.7.0)(yaml@2.9.0))
+
   packages/materials:
     dependencies:
       '@mediadesk/core':
@@ -474,6 +515,25 @@ importers:
       typebox:
         specifier: 1.3.27
         version: 1.3.27
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.0)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@24.19.0)(jiti@2.7.0)(yaml@2.9.0))
+
+  packages/publisher:
+    dependencies:
+      '@mediadesk/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 24.19.0
+        version: 24.19.0
       typescript:
         specifier: 5.9.3
         version: 5.9.3

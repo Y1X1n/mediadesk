@@ -1,7 +1,7 @@
 # MediaDesk 交付状态总览
 
-- 更新日期：2026-12-06
-- 基线：`main` @ `b0df574`（v2.3 规范基线；工作区文档提交见文末）
+- 更新日期：2026-12-07
+- 基线：`main` @ `139287e`（v2.3 规范基线；工作区文档提交见文末）
 - 说明：本文件是**唯一实时状态源**；`TASKS*.md` 保留任务拆解与验收映射，状态以本文与 GitHub 为准。
 
 ## 1. 里程碑进度
@@ -44,6 +44,20 @@
 | #65 | #26 | FFmpeg 成片管线 |
 | #66 | #43 | 拆解 3 版/评分/桌面页 |
 | #67 | #45 | 改写工作台与人工定稿 |
+
+### 2026-12-07 增量（真实 API 验收）
+
+| PR | Issue | 内容 | 状态 |
+| :--- | :--- | :--- | :--- |
+| #95 | — | 真实 LLM 引擎（OpenAI 兼容，DeepSeek 实测） | ✅ 已合并 |
+| #100 | — | 禁止正文重复 hook（真实调用发现的缺陷） | ✅ 已合并 |
+| #101 | #82/#83 | F02 保存角度 + F03 编导讨论 | ✅ 已合并 |
+| #103 | #74 | DeepSeek 云端 ASR（切片/估算时间轴/预算/同意） | ✅ 已合并 |
+| #96/#98 | #88/#81 | 视频能力禁用补齐、F01 参考入库 | ✅ 已合并 |
+| #97/#99 | — | CI flake 修复（测试超时统一 30s） | ✅ 已合并 |
+
+真实调用已验证：文本 LLM、ASR、TTS、OCR、Search、Fetch 六个 DeepSeek 接口全部连通。
+证据：`docs/evidence/v3.0/acceptance/real-e2e.md`
 
 ## 3. 进行中（评审/修复）
 
@@ -99,7 +113,7 @@
 
 - 新增 `docs/PRD_v3.0.md`、`docs/DEV_SPEC_v3.0.md`、`docs/TASKS_v3.0.md`、ADR-0016/0017。
 - **不生成视频、不拆分视频**：render 与剪映导出代码保留、默认禁用；桌面不展示入口。
-  - 开关：`config/capabilities.json` 的 `features.video_render` / `features.jianying_export`（默认 `false`），或环境变量 `MEDIADESK_VIDEO_ENABLED=1`。
+  - 开关：`config/capabilities.json` 的 `features.video_render` / `features.jianying_export`（默认 `false`；示例见 `config/capabilities.example.json`，schema 见 `packages/core/src/schema/capabilities.ts`），或环境变量 `MEDIADESK_VIDEO_ENABLED=1`。
   - 关闭时 CLI `mdesk sheet render` 与剪映导出返回 `MD_CAPABILITY_DISABLED`（退出 2），不调用 ffmpeg、不写草稿；桌面 Step 4–5 仅保留字幕与提词稿并显示"视频生成已禁用"。
   - 恢复需 ADR-0017 复审 + 真实验收，不得仅改开关上线。
 - UI 外壳重做：左侧四组导航 + 页头 + 内容区；自有品牌；现有功能页迁入。

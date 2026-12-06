@@ -4,6 +4,7 @@ import type {
   RadarConfigDto,
   RadarFilterInput,
   RadarItemDto,
+  RadarImportResultDto,
   RadarSearchDto,
   RadarSort,
   RadarTopicDto,
@@ -62,6 +63,8 @@ export function RadarPanel({ accountId, accounts }: Props) {
   const [todayOnly, setTodayOnly] = useState(false);
   const [sort, setSort] = useState<RadarSort>('imported_at_desc');
   const [page, setPage] = useState(1);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<RadarImportResultDto | null>(null);
   const [noteFor, setNoteFor] = useState<string | null>(null);
   const [note, setNote] = useState('');
 
@@ -145,6 +148,59 @@ export function RadarPanel({ accountId, accounts }: Props) {
     void loadTopics();
   }, [loadTopics]);
 
+  /** F02 留作参考：写入 reference_item 并进入角度提取（无转写时提示先拆解）。 */
+  const keepReference = async (item: RadarItemDto): Promise<void> => {
+    if (accountId === null) {
+      setMessage('请先选择账号');
+      return;
+    }
+    const response = await window.mdesk.director.keepReference({
+      accountId,
+      radarItemId: item.radarItemId,
+    });
+    if (!response.ok) {
+      setMessage(`${response.error.code}：${response.error.message}`);
+      return;
+    }
+    setMessage(`已留作参考：${response.data.referenceId}（可在编导讨论页提取角度）`);
+  };
+
+  /**
+   * F02 提取角度：先留作参考，再调用编导提取。
+   * 雷达条目没有转写时，服务端会明确返回“缺少可用段落”，不伪造时间轴。
+   */
+  const extractAngleFromItem = async (item: RadarItemDto): Promise<void> => {
+    if (accountId === null) {
+      setMessage('请先选择账号');
+      return;
+    }
+    const kept = await window.mdesk.director.keepReference({
+      accountId,
+      radarItemId: item.radarItemId,
+    });
+    if (!kept.ok) {
+      setMessage(`${kept.error.code}：${kept.error.message}`);
+      return;
+    }
+    const extracted = await window.mdesk.director.extractAngles({
+      accountId,
+      referenceId: kept.data.referenceId,
+    });
+    if (!extracted.ok) {
+      setMessage(
+        extracted.error.code === 'MD_DIRECTOR_INVALID'
+          ? '该参考暂无转写段落：请先在拆解中心生成转写，再提取角度（不伪造时间轴）'
+          : `${extracted.error.code}：${extracted.error.message}`,
+      );
+      return;
+    }
+    setMessage(
+      extracted.data.candidates.length === 0
+        ? '未提取到候选角度'
+        : `已生成 ${extracted.data.candidates.length} 个候选角度，可在编导讨论页确认保存`,
+    );
+  };
+
   const addTopic = async (item: RadarItemDto): Promise<void> => {
     if (accountId === null) {
       setMessage('请先选择账号');
@@ -181,6 +237,34 @@ export function RadarPanel({ accountId, accounts }: Props) {
     }
     setTopics((previous) => previous.filter((entry) => entry.topicId !== topic.topicId));
     await loadSearch();
+  };
+
+  /** F01 参考入库：桌面选择文件后经 main 读取并逐行导入。 */
+  const importReferences = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file === undefined || accountId === null) {
+      return;
+    }
+    setImporting(true);
+    setImportResult(null);
+    try {
+      // Electron renderer 不暴露绝对路径：用 preload 的 webUtils 取路径（见 env.d.ts）。
+      const filePath = window.mdesk.files.pathForFile(file);
+      if (filePath === null) {
+        setError({ code: 'MD_PATH_INVALID', message: '无法读取所选文件路径' });
+        return;
+      }
+      const response = await window.mdesk.radar.importReferences({ accountId, filePath });
+      if (!response.ok) {
+        setError(response.error);
+        return;
+      }
+      setImportResult(response.data);
+      await loadSearch();
+    } finally {
+      setImporting(false);
+    }
   };
 
   const exportCsv = async (): Promise<void> => {
@@ -225,6 +309,17 @@ export function RadarPanel({ accountId, accounts }: Props) {
           <button type="button" className="secondary-button" data-testid="radar-refresh" onClick={() => void loadSearch()}>
             刷新
           </button>
+          <label className="secondary-button" data-testid="radar-import-label">
+            导入参考
+            <input
+              type="file"
+              accept=".csv,.json,application/json,text/csv"
+              data-testid="radar-import"
+              disabled={accountId === null || importing}
+              onChange={(event) => void importReferences(event)}
+              hidden
+            />
+          </label>
           <button type="button" className="secondary-button" data-testid="radar-export-csv" onClick={() => void exportCsv()}>
             导出 CSV
           </button>
@@ -338,6 +433,22 @@ export function RadarPanel({ accountId, accounts }: Props) {
       </form>
 
       {message !== null && <p className="form-hint" data-testid="radar-message">{message}</p>}
+      {importResult !== null && (
+        <div className="radar-note" data-testid="radar-import-result">
+          导入完成：新增 {importResult.added} · 更新 {importResult.updated} · 重复{' '}
+          {importResult.duplicate} · 失败 {importResult.failed.length} · 共 {importResult.total} 行（批次{' '}
+          {importResult.batchId}）
+          {importResult.failed.length > 0 && (
+            <ul data-testid="radar-import-errors">
+              {importResult.failed.map((entry) => (
+                <li key={`${entry.line}-${entry.reason}`}>
+                  第 {entry.line} 行：{entry.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {error !== null && (
         <div className="error-panel" data-testid="radar-error" role="alert">
           <code className="error-code">{error.code}</code>
@@ -381,7 +492,13 @@ export function RadarPanel({ accountId, accounts }: Props) {
                     </td>
                     <td>{item.source}</td>
                     <td>{item.form ?? 'N/A'}</td>
-                    <td data-testid="radar-followers">{formatNumber(item.followers)}</td>
+                    <td data-testid="radar-followers">
+                      {item.fansUnknown ? (
+                        <span className="fans-unknown" title="粉丝数未知，不参与低粉/赞粉比筛选">未知</span>
+                      ) : (
+                        formatNumber(item.followers)
+                      )}
+                    </td>
                     <td>{formatNumber(item.likes)}</td>
                     <td>{formatNumber(item.saves)}</td>
                     <td>{formatNumber(item.plays)}</td>
@@ -404,9 +521,27 @@ export function RadarPanel({ accountId, accounts }: Props) {
                           <button type="button" className="text-button" onClick={() => setNoteFor(null)}>取消</button>
                         </div>
                       ) : (
-                        <button type="button" className="secondary-button" data-testid="radar-add-topic" onClick={() => setNoteFor(item.radarItemId)}>
-                          加入选题
-                        </button>
+                        <div className="radar-row-actions">
+                          <button type="button" className="secondary-button" data-testid="radar-add-topic" onClick={() => setNoteFor(item.radarItemId)}>
+                            加入选题
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            data-testid="radar-keep-reference"
+                            onClick={() => void keepReference(item)}
+                          >
+                            留作参考
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            data-testid="radar-extract-angle"
+                            onClick={() => void extractAngleFromItem(item)}
+                          >
+                            提取角度
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

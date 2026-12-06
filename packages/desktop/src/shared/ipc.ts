@@ -303,6 +303,8 @@ export interface RadarItemDto {
   title: string;
   excerpt: string;
   followers: number | null;
+  /** 粉丝未知（null ≠ 0）；依赖粉丝的筛选会排除该条。 */
+  fansUnknown: boolean;
   likes: number | null;
   saves: number | null;
   plays: number | null;
@@ -348,6 +350,20 @@ export interface RadarFilterInput {
   page?: number | undefined;
   pageSize?: number | undefined;
   todayOnly?: boolean | undefined;
+}
+
+export interface RadarImportRowErrorDto {
+  line: number;
+  reason: string;
+}
+
+export interface RadarImportResultDto {
+  added: number;
+  updated: number;
+  duplicate: number;
+  failed: RadarImportRowErrorDto[];
+  total: number;
+  batchId: string;
 }
 
 export interface RadarCsvDto {
@@ -629,7 +645,100 @@ export interface ConnectorConnectInput {
   envKeys?: string[] | undefined;
 }
 
+export interface AngleDto {
+  angleId: string;
+  accountId: string;
+  referenceId: string;
+  statement: string;
+  audience: string;
+  locator: { kind: 'time' | 'sentence' | 'manual'; startMs?: number | undefined; endMs?: number | undefined; quote?: string | undefined };
+  limitations: string | null;
+  rationale: string;
+  createdBy: string;
+}
+
+export interface AngleCandidateDto {
+  statement: string;
+  audience: string;
+  locator: { kind: 'time' | 'sentence' | 'manual'; startMs?: number | undefined; endMs?: number | undefined; quote?: string | undefined };
+  limitations: string | null;
+  rationale: string;
+}
+
+export interface AngleExtractResultDto {
+  referenceId: string;
+  candidates: AngleCandidateDto[];
+}
+
+export interface DiscussionFindingDto {
+  kind: string;
+  verdict: 'ok' | 'mismatch' | 'missing_evidence' | null;
+  detail: string;
+  basis: string;
+  locator: { sourceKind: string; sourceId: string; startMs: number; endMs: number } | null;
+}
+
+export interface DiscussionProposalDto {
+  proposalId: string;
+  title: string;
+  audienceReason: string;
+  status: string;
+  angleIds: string[];
+  referenceIds: string[];
+  evidence: Array<{
+    evidenceId: string;
+    sourceKind: 'own_media' | 'reference';
+    sourceId: string;
+    quote: string | null;
+    shotNote: string | null;
+    speaker: string | null;
+    actionObject: string | null;
+    startMs: number;
+    endMs: number;
+    locatorKind: 'manual' | 'transcript' | 'estimated';
+  }>;
+  basis: string[];
+  verify: DiscussionFindingDto[];
+  review: Array<{ kind: string; detail: string; basis: string }>;
+  gaps: Array<{ kind: string; note: string }>;
+}
+
+export interface DiscussionRoundDto {
+  roundId: string;
+  tasks: Array<{ kind: string; status: string; outputRef: string | null }>;
+  proposals: DiscussionProposalDto[];
+  emptyReason: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface DiscussionRunInput {
+  accountId: string;
+  goal: 'traffic' | 'persona' | 'conversion';
+  angleIds: string[];
+  referenceIds: string[];
+  ownMedia: Array<{
+    mediaId: string;
+    startMs: number;
+    endMs: number;
+    text?: string | undefined;
+    shotNote?: string | undefined;
+    speaker?: string | undefined;
+    actionObject?: string | undefined;
+  }>;
+  referenceSegments?:
+    | Array<{
+        referenceId: string;
+        segments: Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>;
+      }>
+    | undefined;
+}
+
 export interface MediaDeskApi {
+  files: {
+    /** 仅用于把用户显式选择的文件转成绝对路径（Electron webUtils.getPathForFile）。 */
+    pathForFile(file: File): string | null;
+  };
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
   };
@@ -701,6 +810,28 @@ export interface MediaDeskApi {
     run(input: DeconstructRunInput): Promise<UiResult<DeconstructReportDto>>;
     createSheet(input: DeconstructCreateSheetInput): Promise<UiResult<DeconstructCreateSheetResult>>;
   };
+  director: {
+    extractAngles(input: {
+      accountId: string;
+      referenceId: string;
+      segments?:
+        | Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>
+        | undefined;
+    }): Promise<UiResult<AngleExtractResultDto>>;
+    saveAngle(input: {
+      accountId: string;
+      referenceId: string;
+      statement: string;
+      audience: string;
+      locator: AngleCandidateDto['locator'];
+      limitations?: string | undefined;
+      rationale: string;
+      createdBy: string;
+    }): Promise<UiResult<AngleDto>>;
+    listAngles(input: { accountId: string }): Promise<UiResult<{ angles: AngleDto[] }>>;
+    runDiscussion(input: DiscussionRunInput): Promise<UiResult<DiscussionRoundDto>>;
+    keepReference(input: { accountId: string; radarItemId: string }): Promise<UiResult<{ referenceId: string }>>;
+  };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;
     search(input: RadarFilterInput): Promise<UiResult<RadarSearchDto>>;
@@ -712,5 +843,6 @@ export interface MediaDeskApi {
     }): Promise<UiResult<RadarTopicDto>>;
     removeTopic(input: { accountId: string; topicId: string }): Promise<UiResult<{ topicId: string }>>;
     exportCsv(input: RadarFilterInput): Promise<UiResult<RadarCsvDto>>;
+    importReferences(input: { accountId: string; filePath: string }): Promise<UiResult<RadarImportResultDto>>;
   };
 }

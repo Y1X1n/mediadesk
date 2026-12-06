@@ -153,3 +153,92 @@ export const connectorAccountSchema = z
   .strict();
 
 export const connectorListSchema = z.object({ accountId: accountIdSchema.optional() }).strict();
+
+export const radarImportSchema = z
+  .object({
+    accountId: accountIdSchema,
+    filePath: z.string().min(1).max(4096),
+  })
+  .strict();
+
+const angleLocatorInputSchema = z
+  .object({
+    kind: z.enum(['time', 'sentence', 'manual']),
+    startMs: z.number().int().min(0).optional(),
+    endMs: z.number().int().min(1).optional(),
+    quote: z.string().min(1).max(500).optional(),
+  })
+  .strict();
+
+const referenceSegmentSchema = z
+  .object({
+    start_ms: z.number().int().min(0),
+    end_ms: z.number().int().min(1),
+    text: z.string().min(1).max(2000),
+    speaker: z.string().max(120).optional(),
+  })
+  .strict();
+
+export const directorExtractSchema = z
+  .object({
+    accountId: accountIdSchema,
+    referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+    segments: z.array(referenceSegmentSchema).max(500).optional(),
+  })
+  .strict();
+
+export const directorSaveAngleSchema = z
+  .object({
+    accountId: accountIdSchema,
+    referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+    statement: z.string().min(1).max(200),
+    audience: z.string().min(1).max(120),
+    locator: angleLocatorInputSchema,
+    limitations: z.string().max(300).optional(),
+    rationale: z.string().min(1).max(300),
+    createdBy: z.string().min(1).max(80),
+  })
+  .strict();
+
+export const directorDiscussionSchema = z
+  .object({
+    accountId: accountIdSchema,
+    goal: z.enum(['traffic', 'persona', 'conversion']),
+    angleIds: z.array(z.string().regex(/^ang_[a-f0-9]{8}$/)).min(1).max(20),
+    referenceIds: z.array(z.string().regex(/^ref_[a-f0-9]{8}$/)).min(1).max(20),
+    ownMedia: z
+      .array(
+        z
+          .object({
+            mediaId: z.string().min(1).max(100),
+            startMs: z.number().int().min(0),
+            endMs: z.number().int().min(1),
+            text: z.string().max(2000).optional(),
+            shotNote: z.string().max(1000).optional(),
+            speaker: z.string().max(120).optional(),
+            actionObject: z.string().max(200).optional(),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
+    referenceSegments: z
+      .array(
+        z
+          .object({
+            referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+            segments: z.array(referenceSegmentSchema).max(500),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();
+
+export const directorKeepReferenceSchema = z
+  .object({
+    accountId: accountIdSchema,
+    radarItemId: z.string().regex(/^r_[a-f0-9]{8}$/),
+  })
+  .strict();

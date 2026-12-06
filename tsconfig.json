@@ -6,6 +6,12 @@
       "path": "packages/core"
     },
     {
+      "path": "packages/deepseek-tools"
+    },
+    {
+      "path": "packages/publisher"
+    },
+    {
       "path": "packages/deconstruct"
     },
     {

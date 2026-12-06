@@ -1,16 +1,21 @@
 import { access } from 'node:fs/promises';
 import type { RadarItem } from '@mediadesk/core';
+import { readFile } from 'node:fs/promises';
 import {
   RadarService,
   defaultRadarConfigPath,
+  importReferences,
   loadRadarSourcesFile,
+  saveReference,
   radarItemsToCsv,
+  type ImportReferencesResult,
   type RadarConfig,
   type RadarFilter,
   type RadarSourceConfig,
 } from '@mediadesk/radar';
 import type {
   RadarConfigDto,
+  RadarImportResultDto,
   RadarFilterInput,
   RadarItemDto,
   RadarSearchDto,
@@ -102,6 +107,7 @@ function toItemDto(item: RadarItem): RadarItemDto {
     title: item.title,
     excerpt: item.excerpt,
     followers: item.followers,
+    fansUnknown: item.followers === null,
     likes: item.likes,
     saves: item.saves,
     plays: item.plays,
@@ -138,12 +144,14 @@ export class RadarData {
   private readonly service: RadarService;
   private readonly config: RadarConfig;
   private readonly configError: { code: string; message: string } | null;
+  private readonly options: RadarDataOptions;
 
   private constructor(
     options: RadarDataOptions,
     config: RadarConfig,
     configError: { code: string; message: string } | null,
   ) {
+    this.options = options;
     this.config = config;
     this.configError = configError;
     this.service = new RadarService({
@@ -210,6 +218,44 @@ export class RadarData {
 
   async removeTopic(accountId: string, topicId: string): Promise<{ topicId: string }> {
     return this.service.removeTopic(accountId, topicId);
+  }
+
+  /** F02 留作参考：把雷达条目写入 reference_item（幂等）。 */
+  async keepReference(input: { accountId: string; radarItemId: string }): Promise<{ referenceId: string }> {
+    const item = await this.service.get(input.radarItemId);
+    const reference = await saveReference({
+      root: this.options.root,
+      accountId: input.accountId,
+      source: item.source,
+      canonicalUrl: item.url,
+      author: item.author,
+      title: item.title,
+      publishedAt: item.published_at ?? null,
+      metrics: {
+        followers: item.followers,
+        likes: item.likes,
+        saves: item.saves,
+        plays: item.plays,
+      },
+      license: item.license,
+      usageScope: item.license === 'unknown' ? 'analysis_only' : 'internal_reference',
+      ...(this.options.now === undefined ? {} : { now: this.options.now }),
+    });
+    return { referenceId: reference.reference_id };
+  }
+  /** F01 参考入库：读取用户选择文件（main 侧）并逐行导入。 */
+  async importReferences(input: {
+    accountId: string;
+    filePath: string;
+  }): Promise<RadarImportResultDto> {
+    const content = await readFile(input.filePath, 'utf8');
+    const result: ImportReferencesResult = await importReferences({
+      root: this.options.root,
+      content,
+      accountId: input.accountId,
+      ...(this.options.now === undefined ? {} : { now: this.options.now }),
+    });
+    return result;
   }
 
   async exportCsv(
