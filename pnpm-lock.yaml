@@ -341,6 +341,9 @@ importers:
 
   packages/desktop:
     dependencies:
+      '@mediadesk/connectors':
+        specifier: workspace:*
+        version: link:../connectors
       '@mediadesk/core':
         specifier: workspace:*
         version: link:../core
