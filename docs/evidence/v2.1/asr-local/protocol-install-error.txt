@@ -1,0 +1,2 @@
+{"type": "error", "code": "MD_ASR_LOCAL_INSTALL", "message": "faster-whisper 不可用：ModuleNotFoundError"}
+EXIT:1

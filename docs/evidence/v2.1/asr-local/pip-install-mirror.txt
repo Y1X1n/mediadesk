@@ -1,0 +1,60 @@
+Looking in indexes: https://pypi.tuna.tsinghua.edu.cn/simple
+Collecting faster-whisper==1.2.1
+  Downloading faster_whisper-1.2.1-py3-none-any.whl (1.1 MB)
+     ---------------------------------------- 1.1/1.1 MB 3.9 MB/s  0:00:00
+Collecting ctranslate2==4.9.2
+  Downloading ctranslate2-4.9.2-cp313-cp313-win_amd64.whl (23.1 MB)
+     ---------------------------------------- 23.1/23.1 MB 10.3 MB/s  0:00:02
+Collecting huggingface-hub>=0.21 (from faster-whisper==1.2.1)
+  Downloading huggingface_hub-2.6.0-py3-none-any.whl (867 kB)
+     ---------------------------------------- 867.1/867.1 kB 6.5 MB/s  0:00:00
+Collecting tokenizers<1,>=0.13 (from faster-whisper==1.2.1)
+  Downloading tokenizers-0.23.3-cp310-abi3-win_amd64.whl (2.9 MB)
+     ---------------------------------------- 2.9/2.9 MB 7.5 MB/s  0:00:00
+Collecting onnxruntime<2,>=1.14 (from faster-whisper==1.2.1)
+  Downloading onnxruntime-1.32.0-cp313-cp313-win_amd64.whl (16.7 MB)
+     ---------------------------------------- 16.7/16.7 MB 9.2 MB/s  0:00:01
+Collecting av>=11 (from faster-whisper==1.2.1)
+  Downloading av-19.0.2-cp312-abi3-win_amd64.whl (28.2 MB)
+     ---------------------------------------- 28.2/28.2 MB 11.3 MB/s  0:00:02
+Collecting tqdm (from faster-whisper==1.2.1)
+  Downloading tqdm-4.70.1-py3-none-any.whl (80 kB)
+Collecting numpy (from ctranslate2==4.9.2)
+  Downloading numpy-2.5.5-cp313-cp313-win_amd64.whl (12.6 MB)
+     ---------------------------------------- 12.6/12.6 MB 8.7 MB/s  0:00:01
+Collecting pyyaml<7,>=5.3 (from ctranslate2==4.9.2)
+  Downloading pyyaml-6.0.4-cp313-cp313-win_amd64.whl (154 kB)
+Collecting flatbuffers (from onnxruntime<2,>=1.14->faster-whisper==1.2.1)
+  Downloading flatbuffers-25.12.19-py2.py3-none-any.whl (26 kB)
+Collecting packaging (from onnxruntime<2,>=1.14->faster-whisper==1.2.1)
+  Downloading packaging-26.4-py3-none-any.whl (140 kB)
+Collecting protobuf>=4.25.8 (from onnxruntime<2,>=1.14->faster-whisper==1.2.1)
+  Downloading protobuf-7.36.2-cp310-abi3-win_amd64.whl (456 kB)
+Collecting click<9.0.0,>=8.4.2 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading click-8.5.1-py3-none-any.whl (126 kB)
+Collecting filelock>=3.10.0 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading filelock-4.3.3-py3-none-any.whl (245 kB)
+Collecting fsspec>=2023.5.0 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading fsspec-2026.9.0-py3-none-any.whl (221 kB)
+Collecting hf-xet<2.0.0,>=1.8.0 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading hf_xet-1.8.0-cp38-abi3-win_amd64.whl (3.9 MB)
+     ---------------------------------------- 3.9/3.9 MB 8.5 MB/s  0:00:00
+Collecting httpx2<3,>=2.0.0 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading httpx2-2.18.0-py3-none-any.whl (99 kB)
+Collecting typing-extensions>=4.1.0 (from huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+Collecting anyio>=4.10 (from httpx2<3,>=2.0.0->huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading anyio-4.16.0-py3-none-any.whl (134 kB)
+Collecting httpcore2==2.18.0 (from httpx2<3,>=2.0.0->huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading httpcore2-2.18.0-py3-none-any.whl (87 kB)
+Collecting idna>=3.18 (from httpx2<3,>=2.0.0->huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading idna-3.21-py3-none-any.whl (69 kB)
+Collecting truststore>=0.10 (from httpx2<3,>=2.0.0->huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading truststore-0.10.5-py3-none-any.whl (19 kB)
+Collecting h11>=0.16 (from httpcore2==2.18.0->httpx2<3,>=2.0.0->huggingface-hub>=0.21->faster-whisper==1.2.1)
+  Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting colorama (from tqdm->faster-whisper==1.2.1)
+  Using cached colorama-0.4.6-py2.py3-none-any.whl (25 kB)
+Installing collected packages: flatbuffers, typing-extensions, truststore, pyyaml, protobuf, packaging, numpy, idna, hf-xet, h11, fsspec, filelock, colorama, click, av, tqdm, onnxruntime, httpcore2, ctranslate2, anyio, httpx2, huggingface-hub, tokenizers, faster-whisper
+
+Successfully installed anyio-4.16.0 av-19.0.2 click-8.5.1 colorama-0.4.6 ctranslate2-4.9.2 faster-whisper-1.2.1 filelock-4.3.3 flatbuffers-25.12.19 fsspec-2026.9.0 h11-0.16.0 hf-xet-1.8.0 httpcore2-2.18.0 httpx2-2.18.0 huggingface-hub-2.6.0 idna-3.21 numpy-2.5.5 onnxruntime-1.32.0 packaging-26.4 protobuf-7.36.2 pyyaml-6.0.4 tokenizers-0.23.3 tqdm-4.70.1 truststore-0.10.5 typing-extensions-4.16.0

@@ -1,0 +1,2 @@
+{"ok": false, "python": "3.13.17", "error": "ModuleNotFoundError: No module named 'ctranslate2'", "model_dir": "C:\\Users\\yixin\\.mediadesk\\models\\faster-whisper"}
+EXIT:1
