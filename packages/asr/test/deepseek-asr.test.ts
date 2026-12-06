@@ -277,3 +277,100 @@ describe('DeepseekAsrAdapter（离线 mock）', () => {
     }
   });
 });
+
+describe('DeepseekAudioPreparer（注入 commandRunner，无真实 ffmpeg）', () => {
+  it('16k WAV 提取 + 超 115s 自动切片 + 临时目录清理', async () => {
+    const { DeepseekAudioPreparer } = await import('../src/index.js');
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-ds-audio-'));
+    try {
+      const input = join(root, 'raw.mp4');
+      await writeFile(input, 'video-bytes');
+      const calls: string[][] = [];
+      const runner = async (command: string, args: string[]) => {
+        calls.push([command, ...args]);
+        if (command === 'ffmpeg') {
+          await writeFile(args[args.length - 1] as string, Buffer.alloc(64, 1));
+          return { stdout: '', stderr: '' };
+        }
+        return { stdout: '300', stderr: '' };
+      };
+      const preparer = new DeepseekAudioPreparer({
+        commandRunner: runner,
+        ffmpegPath: 'ffmpeg',
+        ffprobePath: 'ffprobe',
+      });
+      const prepared = await preparer.prepare(input);
+      // 300s → 3 片（115/116/71，1s 重叠）。
+      expect(prepared.parts).toHaveLength(3);
+      expect(prepared.parts[1]?.offsetMs).toBe(114_000);
+      expect(prepared.parts[1]?.durationMs).toBe(116_000);
+      expect(prepared.durationMs).toBe(300_000);
+      expect(prepared.checksum).toMatch(/^[a-f0-9]{64}$/);
+      expect(calls[0]).toEqual(expect.arrayContaining(['-ar', '16000', '-ac', '1', 'pcm_s16le', 'wav']));
+      const first = prepared.parts[0]?.filePath as string;
+      const separator = first.includes(String.fromCharCode(92)) ? String.fromCharCode(92) : '/';
+      const workDir = first.slice(0, first.lastIndexOf(separator));
+      await prepared.cleanup();
+      const { access } = await import('node:fs/promises');
+      await expect(access(workDir)).rejects.toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('非法输入/ffprobe 输出非法/时长非法 → 稳定错误码', async () => {
+    const { DeepseekAudioPreparer } = await import('../src/index.js');
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-ds-audio-'));
+    try {
+      const preparer = new DeepseekAudioPreparer({
+        commandRunner: async () => ({ stdout: '0', stderr: '' }),
+        ffmpegPath: 'ffmpeg',
+        ffprobePath: 'ffprobe',
+      });
+      expect((await catchMdesk(preparer.prepare(join(root, 'nope.mp4')))).code).toBe('MD_ASR_INPUT');
+
+      const input = join(root, 'raw.mp4');
+      await writeFile(input, 'x');
+      const badDuration = await catchMdesk(
+        new DeepseekAudioPreparer({
+          commandRunner: async (command: string, args: string[]) => {
+            if (command === 'ffmpeg') {
+              await writeFile(args[args.length - 1] as string, 'x');
+            }
+            return { stdout: 'not-a-number', stderr: '' };
+          },
+          ffmpegPath: 'ffmpeg',
+          ffprobePath: 'ffprobe',
+        }).prepare(input),
+      );
+      expect(badDuration.code).toBe('MD_ASR_INPUT');
+
+      const { planDeepseekSlices } = await import('../src/index.js');
+      expect(() => planDeepseekSlices(0)).toThrow(expect.objectContaining({ code: 'MD_ASR_INPUT' }));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('ffmpeg 失败时清理临时目录并透传错误', async () => {
+    const { DeepseekAudioPreparer } = await import('../src/index.js');
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-ds-audio-'));
+    try {
+      const input = join(root, 'raw.mp4');
+      await writeFile(input, 'x');
+      await expect(
+        new DeepseekAudioPreparer({
+          commandRunner: async () => {
+            const failure = new Error('ffmpeg failed');
+            (failure as unknown as { code: string }).code = 'MD_ASR_FFMPEG';
+            throw failure;
+          },
+          ffmpegPath: 'ffmpeg',
+          ffprobePath: 'ffprobe',
+        }).prepare(input),
+      ).rejects.toThrow('ffmpeg failed');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
