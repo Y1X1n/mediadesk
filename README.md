@@ -105,3 +105,9 @@ pnpm e2e:desktop
 - `docs/DEV_SPEC.md`（Sprint 1 规范）、`docs/DEV_SPEC_v2.1.md`（Sprint 2–4）、`docs/DEV_SPEC_v2.2.md`（v2.2 对齐）、`docs/DEV_SPEC_v2.3.md`（DeepSeek 工具）、`docs/DEV_SPEC_v3.0.md`（v3.0 工作流）
 - `docs/TASKS.md`（Sprint 1）、`docs/TASKS_v2.1.md`（v2.1）、`docs/TASKS_v2.2.md`（v2.2）、`docs/TASKS_v2.3.md`（v2.3）、`docs/TASKS_v3.0.md`（v3.0）
 - `docs/adr/`（ADR-0001..0017）
+
+### 接入与排错
+
+- `docs/GUIDE_PLATFORMS.md`：六平台接入（凭据/资质、官方 API、导出兜底、限额、常见错误、合规）
+- `docs/GUIDE_DEEPSEEK.md`：DeepSeek 工具 API（ASR/TTS/OCR/Search/Fetch、限制、计费、估算时间轴）
+- `docs/TROUBLESHOOTING.md`：环境/密钥/路径/锁/平台/打包排查
