@@ -15,13 +15,13 @@ function providers(overrides: Record<string, unknown> = {}): ReturnType<typeof p
   return parseProviders({
     schema_version: 2,
     auth_channels: {
-      ds: { type: 'api_key', base_url: 'https://api.deepseek.com', api_key_env: 'DS_KEY' },
+      deepseek_api: { type: 'api_key', base_url: 'https://api.deepseek.com', api_key_env: 'DS_KEY' },
     },
     task_routing: {
-      deconstruct_and_writer: { primary: 'ds:deepseek-flash' },
-      deai_qa_agent: { primary: 'ds:deepseek-flash' },
-      image_generation: { primary: 'ds:deepseek-flash' },
-      edit_director: { primary: 'ds:deepseek-flash' },
+      deconstruct_and_writer: { primary: 'deepseek_api:deepseek-flash' },
+      deai_qa_agent: { primary: 'deepseek_api:deepseek-flash' },
+      image_generation: { primary: 'deepseek_api:deepseek-flash' },
+      edit_director: { primary: 'deepseek_api:deepseek-flash' },
     },
     budget_guard: { daily_api_limit_cny: 50, max_images_per_sheet: 4 },
     ...overrides,
@@ -47,7 +47,7 @@ describe('LLM 客户端：鉴权与凭据解析', () => {
   it('${ENV} 占位展开后为空同样拒绝', () => {
     const p = providers({
       auth_channels: {
-        ds: { type: 'api_key', base_url: '${DS_BASE}', api_key_env: 'DS_KEY' },
+        deepseek_api: { type: 'api_key', base_url: '${DS_BASE}', api_key_env: 'DS_KEY' },
       },
     });
     const route = resolveTaskRoute(p, 'deconstruct_and_writer', 'primary');
@@ -66,7 +66,7 @@ describe('LLM 客户端：鉴权与凭据解析', () => {
 
   it('未配置 base_url 时回退 OpenAI 默认端点', () => {
     const p = providers({
-      auth_channels: { ds: { type: 'api_key', api_key_env: 'DS_KEY' } },
+      auth_channels: { deepseek_api: { type: 'api_key', api_key_env: 'DS_KEY' } },
     });
     const route = resolveTaskRoute(p, 'deconstruct_and_writer', 'primary');
     expect(resolveChannelCredentials(p, route, { DS_KEY: 'k' }).baseUrl).toBe(
@@ -111,13 +111,13 @@ describe('LLM 客户端：请求与错误处理', () => {
   });
 
   it('500 重试一次后仍失败抛 FAILED，错误体脱敏', async () => {
-    const spy = vi.fn(async () => new Response('boom sk-leak-123', { status: 500 }));
+    const spy = vi.fn(async () => new Response('boom sk-abcdefghijklmnopqrstuvwxyz012345', { status: 500 }));
     const client = make(spy as unknown as typeof fetch, 1);
     const error = await client
       .complete({ model: 'm', messages: [{ role: 'user', content: 'x' }] })
       .catch((e: unknown) => e as { code: string; details?: { body?: string } });
     expect((error as { code: string }).code).toBe(LLM_ENGINE_FAILED);
-    expect(JSON.stringify(error)).not.toContain('sk-leak-123');
+    expect(JSON.stringify(error)).not.toContain('abcdefghijklmnopqrstuvwxyz');
     expect(spy).toHaveBeenCalledTimes(2);
   });
 
