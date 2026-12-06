@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { MdeskError } from '@mediadesk/core';
+import { MdeskError, resolveAppStateDir } from '@mediadesk/core';
 import {
   LOCAL_ASR_PACKAGES,
   LOCAL_ASR_PYTHON,
@@ -42,14 +42,18 @@ type MockMode =
  * mock sidecar：用当前 Node 进程冒充 python，按协议读 stdin、写 JSONL。
  * 不依赖 Python/模型，验证 segment 解析、取消行、崩溃与超时映射。
  */
-function mockSpawn(mode: MockMode | { kind: 'health'; raw: string; stderr?: string }) {
+function mockSpawn(mode: MockMode | { kind: 'health'; raw: string; stderr?: string; exitCode?: number }) {
   return (_command: string, args: string[]) => {
     if (args.includes('--health')) {
       const raw = mode.kind === 'health' ? mode.raw : '{}';
       const stderr = mode.kind === 'health' ? (mode.stderr ?? '') : '';
+      const exitCode = mode.kind === 'health' ? (mode.exitCode ?? 0) : 0;
       return spawn(
         process.execPath,
-        ['-e', `process.stdout.write(${JSON.stringify(raw)});process.stderr.write(${JSON.stringify(stderr)})`],
+        [
+          '-e',
+          `process.exitCode=${exitCode};process.stdout.write(${JSON.stringify(raw)});process.stderr.write(${JSON.stringify(stderr)})`,
+        ],
         { windowsHide: true },
       );
     }
@@ -91,6 +95,17 @@ setTimeout(()=>{if(spec.kind==='cancel'||spec.kind==='crash'||spec.kind==='hang'
   };
 }
 
+/** 临时改写 process.platform，用于覆盖 Windows/POSIX 路径分支。 */
+function withPlatform<T>(value: NodeJS.Platform, run: () => T): T {
+  const original = process.platform;
+  Object.defineProperty(process, 'platform', { value, configurable: true });
+  try {
+    return run();
+  } finally {
+    Object.defineProperty(process, 'platform', { value: original, configurable: true });
+  }
+}
+
 async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
   try {
     await promise;
@@ -116,6 +131,24 @@ describe('本地 ASR 安装/路径/版本', () => {
     expect(paths.scriptPath.endsWith(join('python', 'sidecar.py'))).toBe(true);
   });
 
+  it('defaultSidecarPaths 不传 appDir 时回退到 resolveAppStateDir；POSIX 分支使用 bin/python', () => {
+    const fallback = defaultSidecarPaths();
+    const appDir = resolveAppStateDir();
+    expect(fallback.venvDir).toBe(join(appDir, 'asr-venv'));
+    expect(fallback.modelDir).toBe(join(appDir, 'models', 'faster-whisper'));
+    expect(fallback.pythonPath.startsWith(fallback.venvDir)).toBe(true);
+
+    const posix = withPlatform('linux', () => ({
+      paths: defaultSidecarPaths({ appDir: '/app' }),
+      command: installCommand({ venvDir: '/app/asr-venv' }),
+    }));
+    expect(posix.paths.pythonPath).toBe(join('/app', 'asr-venv', 'bin', 'python'));
+    expect(posix.command).toContain('/app/asr-venv/bin/python" -m pip install');
+
+    const customScript = defaultSidecarPaths({ appDir: 'C:/app', scriptPath: 'C:/custom/sidecar.py' });
+    expect(customScript.scriptPath).toBe('C:/custom/sidecar.py');
+  });
+
   it('installLocalAsr 默认不执行；execute 失败返回 MD_ASR_LOCAL_INSTALL 与命令', async () => {
     const appDir = await mkdtemp(join(tmpdir(), 'mdesk-local-asr-'));
     try {
@@ -135,6 +168,103 @@ describe('本地 ASR 安装/路径/版本', () => {
       expect((failing.remediation ?? '').length).toBeGreaterThan(0);
     } finally {
       await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('execute=true 且 venv/pip 均成功 → installed=true；venv 成功但 pip 失败 → MD_ASR_LOCAL_INSTALL', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-local-asr-'));
+    try {
+      const calls: Array<{ command: string; args: string[]; env: NodeJS.ProcessEnv }> = [];
+      const runCommand = async (command: string, args: string[], env: NodeJS.ProcessEnv) => {
+        calls.push({ command, args, env });
+        return { code: 0, stderr: '' };
+      };
+      const ok = await installLocalAsr({ appDir, execute: true, pythonPath: 'python-stub', runCommand });
+      expect(ok.installed).toBe(true);
+      expect(ok.venvDir).toBe(join(appDir, 'asr-venv'));
+      await expect(access(ok.modelDir)).resolves.toBeUndefined();
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.command).toBe('python-stub');
+      expect(calls[0]?.args).toEqual(['-m', 'venv', join(appDir, 'asr-venv')]);
+      expect(calls[1]?.command).toBe(venvPython(join(appDir, 'asr-venv')));
+      expect(calls[1]?.args).toEqual([
+        '-m',
+        'pip',
+        'install',
+        'faster-whisper==1.2.1',
+        'ctranslate2==4.9.2',
+      ]);
+
+      const pipFailure = await catchMdesk(
+        installLocalAsr({
+          appDir,
+          execute: true,
+          pythonPath: 'python-stub',
+          runCommand: async (_command, args) =>
+            args[1] === 'venv' ? { code: 0, stderr: '' } : { code: 1, stderr: 'network unreachable' },
+        }),
+      );
+      expect(pipFailure.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(pipFailure.message).toContain('pip');
+      expect(pipFailure.details).toMatchObject({ exit_code: 1, stderr_present: true });
+      expect((pipFailure.remediation ?? '')).toContain('faster-whisper==1.2.1');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('默认 runCommand：真实 spawn 失败（node -m venv / python 不存在）→ MD_ASR_LOCAL_INSTALL', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-local-asr-'));
+    try {
+      // process.execPath 是 node：`node -m venv` 直接以非 0 退出，走默认 runCommand 分支。
+      const nodeAsPython = await catchMdesk(
+        installLocalAsr({ appDir, execute: true, pythonPath: process.execPath }),
+      );
+      expect(nodeAsPython.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(nodeAsPython.message).toContain('venv');
+      expect(nodeAsPython.details).toMatchObject({ exit_code: expect.any(Number), stderr_present: true });
+
+      // 可执行文件不存在：spawn 触发 error 事件后仍返回 exit_code=1。
+      const missing = await catchMdesk(
+        installLocalAsr({ appDir, execute: true, pythonPath: join(appDir, 'no-such-python.exe') }),
+      );
+      expect(missing.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(missing.details).toMatchObject({ exit_code: 1, stderr_present: true });
+      expect(missing.message).toContain('venv');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('installLocalAsr 不传 appDir/env 时走 resolveAppStateDir 与 process.env', async () => {
+    const fakeHome = await mkdtemp(join(tmpdir(), 'mdesk-local-home-'));
+    const savedUserProfile = process.env['USERPROFILE'];
+    const savedHome = process.env['HOME'];
+    process.env['USERPROFILE'] = fakeHome;
+    process.env['HOME'] = fakeHome;
+    try {
+      expect(resolveAppStateDir()).toBe(join(fakeHome, '.mediadesk'));
+      const runCommand = async (_command: string, _args: string[], env: NodeJS.ProcessEnv) => {
+        expect(env).toBe(process.env);
+        return { code: 1, stderr: 'stop' };
+      };
+      const error = await catchMdesk(installLocalAsr({ execute: true, runCommand }));
+      expect(error.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(error.details).toMatchObject({ exit_code: 1, stderr_present: true });
+      // 默认 appDir 下创建了模型目录（resolveAppStateDir 推导）。
+      await expect(access(join(fakeHome, '.mediadesk', 'models', 'faster-whisper'))).resolves.toBeUndefined();
+    } finally {
+      if (savedUserProfile === undefined) {
+        delete process.env['USERPROFILE'];
+      } else {
+        process.env['USERPROFILE'] = savedUserProfile;
+      }
+      if (savedHome === undefined) {
+        delete process.env['HOME'];
+      } else {
+        process.env['HOME'] = savedHome;
+      }
+      await rm(fakeHome, { recursive: true, force: true });
     }
   });
 });
@@ -170,6 +300,64 @@ describe('健康检查与转写协议（mock sidecar，无 Python）', () => {
       expect((await catchMdesk(invalid.health())).code).toBe('MD_ASR_LOCAL_CRASH');
     } finally {
       await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('health：stderr 有输出仍可解析；ok=false 且退出码非 0 → MD_ASR_LOCAL_CRASH', async () => {
+    const env = await makeEnv();
+    try {
+      const healthy = JSON.stringify({
+        ok: true,
+        python: '3.13.17',
+        faster_whisper: '1.2.1',
+        ctranslate2: '4.9.2',
+        model_dir: env.modelDir,
+      });
+      const withStderr = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({ kind: 'health', raw: healthy, stderr: 'warning: huggingface cache miss\n' }),
+      });
+      const health = await withStderr.health();
+      expect(health.ok).toBe(true);
+      expect(health.ctranslate2).toBe('4.9.2');
+
+      const broken = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'health',
+          raw: JSON.stringify({ ok: false, python: '3.13.17', model_dir: env.modelDir, error: 'ctranslate2 missing' }),
+          stderr: 'ModuleNotFoundError: ctranslate2\n',
+          exitCode: 1,
+        }),
+      });
+      const failure = await catchMdesk(broken.health());
+      expect(failure.code).toBe('MD_ASR_LOCAL_CRASH');
+      expect(failure.details).toMatchObject({ exit_code: 1, error: 'ctranslate2 missing' });
+      expect((failure.remediation ?? '').length).toBeGreaterThan(0);
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('health：未指定 pythonPath 走 paths.pythonPath；默认 spawn（node 跑 .py）→ MD_ASR_LOCAL_CRASH', async () => {
+    const bare = await mkdtemp(join(tmpdir(), 'mdesk-local-asr-bare-'));
+    try {
+      // 未传 pythonPath → 回退到 appDir 推导出的 venv python（此目录未安装 venv）。
+      const fallback = new LocalWhisperAdapter({ appDir: bare });
+      const missing = await catchMdesk(fallback.health());
+      expect(missing.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(missing.details).toMatchObject({ python: venvPython(join(bare, 'asr-venv')) });
+
+      // 默认 spawn 分支：用 node 执行 sidecar.py，stdout 无 JSON → 解析失败即 CRASH。
+      const realSpawn = new LocalWhisperAdapter({ appDir: bare, pythonPath: process.execPath });
+      const crash = await catchMdesk(realSpawn.health());
+      expect(crash.code).toBe('MD_ASR_LOCAL_CRASH');
+      expect(crash.message).toContain('非法');
+      expect(crash.details).toMatchObject({ stderr_present: true });
+    } finally {
+      await rm(bare, { recursive: true, force: true });
     }
   });
 
@@ -274,6 +462,254 @@ describe('健康检查与转写协议（mock sidecar，无 Python）', () => {
         spawnImpl: mockSpawn({ kind: 'no-done', lines: [JSON.stringify({ type: 'segment', start_ms: 0, end_ms: 1, text: 'x' })] }),
       });
       expect((await catchMdesk(noDone.transcribe({ audioPath: env.audio }))).code).toBe('MD_ASR_LOCAL_PROTOCOL');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：spawn 前已 abort → MD_ASR_LOCAL_CANCELLED（不启动子进程）', async () => {
+    const env = await makeEnv();
+    try {
+      let spawned = 0;
+      const adapter = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: (command, args) => {
+          spawned += 1;
+          return mockSpawn({ kind: 'segments', lines: [] })(command, args);
+        },
+      });
+      const controller = new AbortController();
+      controller.abort();
+      const error = await catchMdesk(adapter.transcribe({ audioPath: env.audio, signal: controller.signal }));
+      expect(error.code).toBe('MD_ASR_LOCAL_CANCELLED');
+      expect(spawned).toBe(0);
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：python 不存在 → MD_ASR_LOCAL_INSTALL 且给出安装命令', async () => {
+    const env = await makeEnv();
+    try {
+      const adapter = new LocalWhisperAdapter({ appDir: env.appDir, pythonPath: join(env.appDir, 'nope.exe') });
+      const error = await catchMdesk(adapter.transcribe({ audioPath: env.audio }));
+      expect(error.code).toBe('MD_ASR_LOCAL_INSTALL');
+      expect(error.details).toMatchObject({ python: join(env.appDir, 'nope.exe') });
+      expect(error.remediation ?? '').toContain('faster-whisper==1.2.1');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：stderr 有输出仍成功（仅日志）；segment 缺字段 → MD_ASR_LOCAL_PROTOCOL', async () => {
+    const env = await makeEnv();
+    try {
+      const logged: string[] = [];
+      const withStderr = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        logger: {
+          debug: (event) => logged.push(event),
+          info: () => undefined,
+          warn: () => undefined,
+          error: () => undefined,
+          child: () => {
+            throw new Error('not used');
+          },
+        },
+        spawnImpl: mockSpawn({
+          kind: 'segments',
+          stderr: 'loading model from cache\n',
+          lines: [
+            JSON.stringify({ type: 'segment', start_ms: 0, end_ms: 900, text: '开场。' }),
+            JSON.stringify({ type: 'done', duration_ms: 900 }),
+          ],
+        }),
+      });
+      const result = await withStderr.transcribe({ audioPath: env.audio });
+      expect(result.segments).toHaveLength(1);
+      // done 缺省字段回退默认值
+      expect(result.provider).toBe('local-faster-whisper');
+      expect(result.model).toBe(MODEL);
+      expect(result.language).toBe('zh');
+      expect(result.durationMs).toBe(900);
+      expect(logged).toContain('asr.local.stderr');
+
+      const badSegment = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'segments',
+          lines: [
+            JSON.stringify({ type: 'segment', start_ms: 0, text: '缺 end_ms' }),
+            JSON.stringify({ type: 'done', duration_ms: 1 }),
+          ],
+        }),
+      });
+      const error = await catchMdesk(badSegment.transcribe({ audioPath: env.audio }));
+      expect(error.code).toBe('MD_ASR_LOCAL_PROTOCOL');
+      expect(error.message).toContain('segment');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：非 JSON 行 → MD_ASR_LOCAL_PROTOCOL；未知 type 忽略；cancelled 行 → MD_ASR_LOCAL_CANCELLED', async () => {
+    const env = await makeEnv();
+    try {
+      const notJson = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({ kind: 'segments', lines: ['not-json-line', JSON.stringify({ type: 'done' })] }),
+      });
+      const protocol = await catchMdesk(notJson.transcribe({ audioPath: env.audio }));
+      expect(protocol.code).toBe('MD_ASR_LOCAL_PROTOCOL');
+      expect(protocol.details).toMatchObject({ stderr_present: false });
+
+      const unknownType = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'segments',
+          lines: [
+            JSON.stringify({ type: 'heartbeat', elapsed_ms: 10 }),
+            JSON.stringify({ type: 'segment', start_ms: 0, end_ms: 500, text: '继续。' }),
+            JSON.stringify({ type: 'done', duration_ms: 500, provider: 'local-faster-whisper', model: 'small', language: 'zh' }),
+          ],
+        }),
+      });
+      const result = await unknownType.transcribe({ audioPath: env.audio });
+      expect(result.segments).toHaveLength(1);
+      expect(result.segments[0]?.text).toBe('继续。');
+
+      const cancelledLine = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'segments',
+          lines: [JSON.stringify({ type: 'segment', start_ms: 0, end_ms: 100, text: '半句' }), JSON.stringify({ type: 'cancelled' })],
+        }),
+      });
+      const cancelled = await catchMdesk(cancelledLine.transcribe({ audioPath: env.audio }));
+      expect(cancelled.code).toBe('MD_ASR_LOCAL_CANCELLED');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：未知 error 码 → MD_ASR_LOCAL_PROTOCOL；缺 code/message 用默认文案', async () => {
+    const env = await makeEnv();
+    try {
+      const unknownCode = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({ kind: 'error', code: 'MD_ASR_SOMETHING_ELSE', message: '未知失败', exitCode: 3 }),
+      });
+      const mapped = await catchMdesk(unknownCode.transcribe({ audioPath: env.audio }));
+      expect(mapped.code).toBe('MD_ASR_LOCAL_PROTOCOL');
+      expect(mapped.message).toBe('未知失败');
+
+      // error 行无 code/message：code 回退 PROTOCOL，message 回退默认文案。
+      const bare = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({ kind: 'segments', lines: [JSON.stringify({ type: 'error' })], exitCode: 2 }),
+      });
+      const fallback = await catchMdesk(bare.transcribe({ audioPath: env.audio }));
+      expect(fallback.code).toBe('MD_ASR_LOCAL_PROTOCOL');
+      expect(fallback.message).toBe('sidecar 错误');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：音频文件缺失时成功仍返回结果（checksum 省略）', async () => {
+    const env = await makeEnv();
+    try {
+      const adapter = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'segments',
+          lines: [
+            JSON.stringify({ type: 'segment', start_ms: 0, end_ms: 800, text: '只有一行。' }),
+            JSON.stringify({ type: 'done', duration_ms: 800 }),
+          ],
+        }),
+      });
+      const result = await adapter.transcribe({ audioPath: join(env.appDir, 'missing.flac') });
+      expect(result.segments).toHaveLength(1);
+      expect(result).not.toHaveProperty('checksum');
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('health：ok=false 且无 error 字段 → details.error 为 null', async () => {
+    const env = await makeEnv();
+    try {
+      const adapter = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        spawnImpl: mockSpawn({
+          kind: 'health',
+          raw: JSON.stringify({ ok: false, python: '3.13.17', model_dir: env.modelDir }),
+          exitCode: 1,
+        }),
+      });
+      const error = await catchMdesk(adapter.health());
+      expect(error.code).toBe('MD_ASR_LOCAL_CRASH');
+      expect(error.details).toMatchObject({ exit_code: 1, error: null });
+    } finally {
+      await rm(env.appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('transcribe：默认 spawn 分支（node 冒充 python）→ 非 0 退出 MD_ASR_LOCAL_CRASH；appDir 缺省走家目录', async () => {
+    const modelDir = await mkdtemp(join(tmpdir(), 'mdesk-local-asr-models-'));
+    await mkdir(join(modelDir, MODEL), { recursive: true });
+    const audio = join(modelDir, 'audio.flac');
+    await writeFile(audio, 'fake-audio-bytes');
+    try {
+      // allowDownload=true：跳过模型缓存检查并注入 MEDIADESK_ASR_MODEL_DIR，不再设 HF_HUB_OFFLINE。
+      const online = new LocalWhisperAdapter({
+        pythonPath: process.execPath,
+        modelDir,
+        allowDownload: true,
+        env: { ...process.env },
+      });
+      const crashOnline = await catchMdesk(online.transcribe({ audioPath: audio }));
+      expect(crashOnline.code).toBe('MD_ASR_LOCAL_CRASH');
+      expect(crashOnline.details).toMatchObject({ stderr_present: true });
+
+      // 默认离线：写入 HF_HUB_OFFLINE=1；同样以非 0 退出。
+      const offline = new LocalWhisperAdapter({
+        pythonPath: process.execPath,
+        modelDir,
+        env: { ...process.env },
+      });
+      const crashOffline = await catchMdesk(offline.transcribe({ audioPath: audio }));
+      expect(crashOffline.code).toBe('MD_ASR_LOCAL_CRASH');
+      expect(crashOffline.details).toMatchObject({ exit_code: expect.any(Number) });
+    } finally {
+      await rm(modelDir, { recursive: true, force: true });
+    }
+  });
+
+  it('取消后 sidecar 忽略 cancel 行 → 超时 SIGKILL 收尾并映射 MD_ASR_LOCAL_TIMEOUT', async () => {
+    const env = await makeEnv();
+    try {
+      const adapter = new LocalWhisperAdapter({
+        appDir: env.appDir,
+        pythonPath: env.pythonPath,
+        timeoutMs: 100,
+        spawnImpl: mockSpawn({ kind: 'hang' }),
+      });
+      const started = Date.now();
+      expect((await catchMdesk(adapter.transcribe({ audioPath: env.audio }))).code).toBe('MD_ASR_LOCAL_TIMEOUT');
+      // 忽略 cancel 后需等待 2s 宽限再 SIGKILL，证明不会无限挂起。
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1900);
     } finally {
       await rm(env.appDir, { recursive: true, force: true });
     }
