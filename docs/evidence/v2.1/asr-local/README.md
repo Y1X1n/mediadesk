@@ -54,4 +54,4 @@
 - `pnpm typecheck`：通过。
 - `pnpm lint`：通过。
 - `pnpm test`：通过（全仓）。
-- `pnpm test:coverage`：通过。全局 lines 83.48%、branches 75.65%、functions 76.65%（阈值 80/75）；`packages/asr/src/local/sidecar.ts` lines 100%、branches 95.08%、functions 91.89%。`path-guard.ts` / `transitions.ts` 仍为 lines 100%、branches 100%。
+- `pnpm test:coverage`：通过（CI ubuntu-latest / windows-latest 双绿）。全局 lines 83.3–83.33%、branches 75.46–75.54%、functions 76.58–76.65%（阈值 80/75）；`packages/asr/src/local/sidecar.ts` lines 100%、branches 93.44–95.08%、functions 91.89%。`path-guard.ts` / `transitions.ts` 仍为 lines 100%、branches 100%。（`core/src/fs/lock.ts` 含计时相关用例，两次平台跑分有约 0.08% 浮动。）
