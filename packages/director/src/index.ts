@@ -15,6 +15,11 @@ export {
   runProposalRound,
   summarizeReview,
 } from './discussion.js';
+export {
+  createFixtureAngleEngine,
+  createFixtureDiscussionEngine,
+  extractNumbers,
+} from './fixture-engine.js';
 export type {
   Angle,
   AngleEngine,

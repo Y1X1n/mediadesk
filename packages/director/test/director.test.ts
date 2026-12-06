@@ -334,3 +334,96 @@ describe('F03 编导讨论：提案/核查/复审', () => {
     expect(summarizeReview(result.proposals[0]?.review ?? [])).toContain('duplicate');
   });
 });
+
+describe('离线 fixture 引擎（确定性）', () => {
+  it('角度引擎从每段提取候选（时间定位准确）；讨论引擎核查数字与素材一致/不符', async () => {
+    const { createFixtureAngleEngine, createFixtureDiscussionEngine } = await import('../src/index.js');
+    const angles = await extractAngle(createFixtureAngleEngine(), {
+      accountId: ACCOUNT,
+      reference,
+      createdBy: 'editor',
+      now: NOW(),
+    });
+    expect(angles.candidates).toHaveLength(2);
+    expect(angles.candidates[0]?.locator).toEqual({ kind: 'time', start_ms: 0, end_ms: 2000 });
+    expect(angles.candidates[1]?.locator).toEqual({ kind: 'time', start_ms: 2000, end_ms: 4000 });
+
+    const saved = await saveAngle(
+      (await mkdtemp(join(tmpdir(), 'mdesk-angle-'))),
+      {
+        accountId: ACCOUNT,
+        referenceId: reference.reference_id,
+        statement: angles.candidates[0]!.statement,
+        audience: angles.candidates[0]!.audience,
+        locator: angles.candidates[0]!.locator,
+        rationale: angles.candidates[0]!.rationale,
+        createdBy: 'editor',
+        now: NOW,
+      },
+    );
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-round-'));
+    try {
+      const ok = await runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '三小时卖完30份' }],
+        references: [reference],
+        angles: [saved],
+        engine: createFixtureDiscussionEngine(),
+        now: NOW,
+      });
+      expect(ok.proposals).toHaveLength(1);
+      expect(ok.proposals[0]?.verify.every((finding) => finding.verdict === 'ok')).toBe(true);
+      expect(ok.proposals[0]?.evidence[0]?.time_range).toEqual({ start_ms: 0, end_ms: 2000 });
+
+      const mismatch = await runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天只卖了20份' }],
+        references: [reference],
+        angles: [saved],
+        engine: createFixtureDiscussionEngine(),
+        now: NOW,
+      });
+      // 证据原话为中文数词「三十」，不自动断言；改用含阿拉伯数字的证据验证 mismatch。
+      const numeric = await runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia: [{ media_id: 'own_1', start_ms: 0, end_ms: 2000, text: '今天只卖了20份' }],
+        references: [
+          { ...reference, segments: [{ start_ms: 0, end_ms: 2000, text: '今天卖了30份。', speaker: '店主' }] },
+        ],
+        angles: [saved],
+        engine: createFixtureDiscussionEngine(),
+        now: NOW,
+      });
+      const finding = numeric.proposals[0]?.verify.find((entry) => entry.verdict === 'mismatch');
+      expect(finding?.detail).toContain('30');
+      expect(finding?.locator).toMatchObject({ source_kind: 'own_media', source_id: 'own_1' });
+      expect(numeric.proposals[0]?.proposal.status).toBe('needs_evidence');
+
+      // 未附素材：核查不得断言，提案进入 needs_evidence。
+      const noMedia = await runProposalRound({
+        accountId: ACCOUNT,
+        goal: 'conversion',
+        angleIds: [saved.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia: [],
+        references: [reference],
+        angles: [saved],
+        engine: createFixtureDiscussionEngine(),
+        now: NOW,
+      });
+      expect(noMedia.proposals[0]?.verify[0]?.verdict).toBe('missing_evidence');
+      expect(noMedia.proposals[0]?.proposal.status).toBe('needs_evidence');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
