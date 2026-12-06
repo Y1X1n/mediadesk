@@ -50,6 +50,24 @@ export {
   RENDER_TIMEOUT_MS,
   type BuildRenderCommandOptions,
 } from './command.js';
+export {
+  DEFAULT_RUN_ID_PATTERN,
+  defaultRenderRunId,
+  parseLoudnormMeasurement,
+  parseOutputLoudness,
+  planRenderPipeline,
+  runRenderPipeline,
+  type RenderLoudness,
+  type RenderPipelineOptions,
+  type RenderPipelineResult,
+  type RenderPlan,
+} from './pipeline.js';
+export {
+  loadSheetRenderManifest,
+  runSheetRender,
+  type RunSheetRenderOptions,
+  type SheetRenderReference,
+} from './service.js';
 export type {
   FfprobeRunOptions,
   MediaSpecExpectation,

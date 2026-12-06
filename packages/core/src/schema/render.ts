@@ -98,6 +98,8 @@ export const renderManifestSchema = z
       }),
     timeline: z.array(renderTimelineItemSchema).min(1),
     audio: renderAudioSchema.optional(),
+    /** 烧录用 ASS（由字幕包生成）；相对制片单目录。 */
+    subtitle_file: relativePathSchema.optional(),
     ffmpeg_version: z.string().min(1).max(200),
     generated_at: isoUtcSchema,
     validation: renderValidationSchema.optional(),

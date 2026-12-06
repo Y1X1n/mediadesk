@@ -19,7 +19,8 @@
     "@mediadesk/materials": "workspace:*",
     "commander": "15.1.0",
     "@mediadesk/deconstruct": "workspace:*",
-    "@mediadesk/subtitle": "workspace:*"
+    "@mediadesk/subtitle": "workspace:*",
+    "@mediadesk/render": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.19.0",
