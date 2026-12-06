@@ -219,4 +219,19 @@ export {
   type PlatformAccount,
   type PlatformCapabilityFlags,
 } from './platform-account.js';
-
+export {
+  IMPORT_BATCH_ID_PATTERN,
+  REFERENCE_ID_PATTERN,
+  REFERENCE_SOURCE_PATTERN,
+  fansUnknown,
+  parseReferenceItem,
+  referenceItemSchema,
+  referenceLicenseSchema,
+  referenceMetricsSchema,
+  referenceObservationSchema,
+  referenceUsageScopeSchema,
+  type ReferenceItem,
+  type ReferenceLicense,
+  type ReferenceMetrics,
+  type ReferenceUsageScope,
+} from './workbench.js';
