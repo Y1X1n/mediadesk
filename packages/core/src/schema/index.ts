@@ -13,6 +13,12 @@ export {
   type SchemaIssue,
 } from './common.js';
 export {
+  CAPABILITY_NAMES,
+  capabilitiesFileSchema,
+  parseCapabilitiesFile,
+  type CapabilitiesFileInput,
+} from './capabilities.js';
+export {
   providersSchema,
   parseProviders,
   type AsrSettings,
