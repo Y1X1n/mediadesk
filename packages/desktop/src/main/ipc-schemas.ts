@@ -101,6 +101,27 @@ export const rewriteFinalizeSchema = sheetInput
   })
   .strict();
 
+export const onboardingUpdateSchema = z
+  .object({
+    root: z.string().min(1).max(500).nullable().optional(),
+    accountId: z.string().min(1).max(64).nullable().optional(),
+    providersConfigured: z.boolean().optional(),
+    asrMode: z.enum(['cloud', 'local']).nullable().optional(),
+    cloudConsent: z.boolean().optional(),
+    complianceAccepted: z.boolean().optional(),
+    skipped: z.boolean().optional(),
+  })
+  .strict();
+
+export const secureSetSchema = z
+  .object({
+    name: z.string().regex(/^[a-z][a-z0-9_.:-]{1,63}$/),
+    value: z.string().min(1).max(8192),
+  })
+  .strict();
+
+export const secureRemoveSchema = z.object({ name: z.string().regex(/^[a-z][a-z0-9_.:-]{1,63}$/) }).strict();
+
 export function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
   const result = schema.safeParse(payload);
   if (!result.success) {
