@@ -329,6 +329,7 @@ export class DeconstructData {
       deaiBlacklist: blacklist,
       cache: new FileDeconstructCache(join(this.appDir, DECONSTRUCT_CACHE_DIR), this.now),
       credits: new LedgerDeconstructCredits(ledger, accountId),
+      creditUnits: cost,
       now: this.now,
     });
     return toReportDto(result.report, 'deconstruct_report.json');

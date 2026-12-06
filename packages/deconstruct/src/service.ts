@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
@@ -41,6 +41,8 @@ import type {
 } from './types.js';
 
 export const DECONSTRUCT_REPORT_FILE = 'deconstruct_report.json';
+/** 与 #38 默认成本表 tasks.deconstruct 一致；调用方可注入覆盖。 */
+export const DECONSTRUCT_DEFAULT_CREDIT_UNITS = 2;
 export const DECONSTRUCT_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SEGMENTS = 5000;
 const MAX_SOURCE_CHARS = 200_000;
@@ -410,20 +412,22 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       } catch (error) {
         throw deconstructError(DECONSTRUCT_REPORT_INVALID, '缓存报告非法', { cause: error });
       }
+      // 命中只返回，不落盘：避免 A→B→A 时用旧缓存覆盖磁盘上更新的报告与变体。
       const cachedTarget = reportPath(options.root, source.accountId, source.sheetId);
-      await mkdir(dirname(cachedTarget), { recursive: true });
-      await atomicWriteJson(cachedTarget, report);
       return { reportPath: cachedTarget, report };
     }
   }
 
   const systemPrompt = options.systemPrompt ?? buildAnalysisPrompt();
+  const creditUnits = options.creditUnits ?? DECONSTRUCT_DEFAULT_CREDIT_UNITS;
+  const runNonce = randomBytes(4).toString('hex');
   const reservation =
     options.credits === undefined
       ? undefined
       : await options.credits.reserve({
-          taskId: `deconstruct_${source.accountId}_${source.sheetId}_${key.slice(0, 12)}`,
-          units: 1,
+          // 每次 run 唯一 nonce：失败重试与缓存过期重生成都真实扣费；同 run 内幂等不变。
+          taskId: `deconstruct_${source.accountId}_${source.sheetId}_${key.slice(0, 12)}_${runNonce}`,
+          units: creditUnits,
         });
   const target = reportPath(options.root, source.accountId, source.sheetId);
   const previousReport = await readFile(target, 'utf8').catch(() => undefined);

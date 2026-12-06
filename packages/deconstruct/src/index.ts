@@ -10,6 +10,7 @@ export {
 export { buildAnalysisPrompt } from './prompt.js';
 export {
   DECONSTRUCT_CACHE_TTL_MS,
+  DECONSTRUCT_DEFAULT_CREDIT_UNITS,
   DECONSTRUCT_REPORT_FILE,
   MAX_SEGMENTS,
   MAX_SOURCE_CHARS,

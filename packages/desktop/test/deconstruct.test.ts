@@ -80,6 +80,8 @@ describe('桌面拆解数据层：3 版/评分/缓存免扣/选题', () => {
       ) as { transactions: Array<{ type: string; task_id?: string }> };
       const firstConsumes = ledgerRaw.transactions.filter((entry) => entry.type === 'consume');
       expect(firstConsumes).toHaveLength(1);
+      // 扣费单位来自成本表 deconstruct:2，而非固定 1。
+      expect(firstConsumes[0]?.units).toBe(2);
 
       const second = await data.run('acc_decui', SHEET);
       expect(second.cacheHit).toBe(true);

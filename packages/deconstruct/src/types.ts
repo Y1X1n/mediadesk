@@ -103,6 +103,8 @@ export interface DeconstructOptions {
   systemPrompt?: string;
   cache?: DeconstructCacheStore;
   credits?: DeconstructCreditLedger;
+  /** 预扣单位；缺省 DECONSTRUCT_DEFAULT_CREDIT_UNITS（2，与 #38 成本表一致）。 */
+  creditUnits?: number;
   now?: () => Date;
   appDir?: string;
   signal?: AbortSignal;

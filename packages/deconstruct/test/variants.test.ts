@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError, parseDeconstructReport, parseSheet } from '@mediadesk/core';
 import {
+  DECONSTRUCT_DEFAULT_CREDIT_UNITS,
   DECONSTRUCT_STYLES,
   buildDeconstructVariants,
   validateVariantDraft,
@@ -147,14 +148,17 @@ function mapCache() {
 
 function ledger() {
   const events: string[] = [];
+  const taskIds = new Set<string>();
   let reserved = 0;
   return {
     events,
+    taskIds,
     credits: {
-      async reserve() {
-        events.push('reserve');
+      async reserve(input: { taskId: string; units: number }) {
+        events.push(`reserve:${String(input.units)}`);
+        taskIds.add(input.taskId);
         reserved += 1;
-        return { id: `r${reserved}`, units: 1 };
+        return { id: `r${reserved}`, units: input.units };
       },
       async commit() {
         events.push('commit');
@@ -447,7 +451,7 @@ describe('拆解下半程：缓存 7 天免扣 / 失败退回 / 明细', () => {
         credits: first.credits,
         now: NOW,
       });
-      expect(first.events).toEqual(['reserve', 'commit']);
+      expect(first.events).toEqual(['reserve:2', 'commit']);
       expect(run1.report.cache_hit).toBe(false);
       expect(run1.report.cache_expires_at).toBe(new Date(NOW().getTime() + TTL).toISOString());
 
@@ -480,7 +484,125 @@ describe('拆解下半程：缓存 7 天免扣 / 失败退回 / 明细', () => {
       });
       expect(run3.report.cache_hit).toBe(false);
       expect(run3.report.comments_used).toBe(1);
-      expect(third.events).toEqual(['reserve', 'commit']);
+      expect(third.events).toEqual(['reserve:2', 'commit']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('creditUnits 可覆盖；默认 2 与 #38 成本表一致', async () => {
+    const root = await makeRoot();
+    try {
+      const custom = ledger();
+      await deconstruct({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: analysisEngine(),
+        credits: custom.credits,
+        creditUnits: 5,
+        now: NOW,
+      });
+      expect(custom.events).toEqual(['reserve:5', 'commit']);
+      expect(DECONSTRUCT_DEFAULT_CREDIT_UNITS).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('失败→成功重试真实扣 2；第 8 天缓存过期重生成再扣 2', async () => {
+    const root = await makeRoot();
+    const { cache, store } = mapCache();
+    try {
+      // 第一次失败：reserve 后 rollback。
+      const failing = ledger();
+      const failingEngine = analysisEngine({
+        async analyze() {
+          throw new MdeskError('MD_DECONSTRUCT_ENGINE_FAILED', 'model down');
+        },
+      });
+      await expect(
+        deconstruct({
+          root,
+          accountId: ACCOUNT,
+          sheetId: SHEET,
+          engine: failingEngine,
+          credits: failing.credits,
+          now: NOW,
+        }),
+      ).rejects.toMatchObject({ code: 'MD_DECONSTRUCT_ENGINE_FAILED' });
+      expect(failing.events).toEqual(['reserve:2', 'rollback']);
+
+      // 重试成功：必须重新预扣（新 nonce），不被上次 reserve 去重。
+      const retry = ledger();
+      await deconstruct({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: analysisEngine(),
+        cache,
+        credits: retry.credits,
+        now: NOW,
+      });
+      expect(retry.events).toEqual(['reserve:2', 'commit']);
+      expect(retry.taskIds.size).toBe(1);
+      // 失败与成功使用不同 taskId。
+      for (const id of retry.taskIds) {
+        expect(failing.taskIds.has(id)).toBe(false);
+      }
+
+      // 第 8 天缓存过期（清空 store 模拟过期）：重生成再扣 2，taskId 再次不同。
+      store.clear();
+      const day8 = ledger();
+      await deconstruct({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        engine: analysisEngine(),
+        cache,
+        credits: day8.credits,
+        now: NOW,
+      });
+      expect(day8.events).toEqual(['reserve:2', 'commit']);
+      for (const id of day8.taskIds) {
+        expect(retry.taskIds.has(id)).toBe(false);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('缓存命中不落盘：评论 A→B→A 后磁盘保持最新 B 报告与变体一致', async () => {
+    const root = await makeRoot();
+    const { cache } = mapCache();
+    const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+    const target = join(sheetDir, 'deconstruct_report.json');
+    try {
+      const commentA = [{ id: 'a1', text: '求备料清单', source: 'user_export' as const, authorized: true as const }];
+      const commentB = [{ id: 'b1', text: '求动线图', source: 'user_export' as const, authorized: true as const }];
+
+      await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: analysisEngine(), variantEngine: variantEngine(), cache, comments: commentA, now: NOW,
+      });
+      const reportA = JSON.parse(await readFile(target, 'utf8')) as { comments_used: number; pain_points: unknown[] };
+
+      await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: analysisEngine(), variantEngine: variantEngine(), cache, comments: commentB, now: NOW,
+      });
+      const reportB = JSON.parse(await readFile(target, 'utf8')) as { comments_used: number; pain_points: unknown[] };
+      expect(reportB.comments_used).toBe(1);
+      expect(reportB.pain_points).not.toEqual(reportA.pain_points);
+      const variantBefore = await readFile(join(sheetDir, 'variants', 'v1_oral.json'), 'utf8');
+
+      // 回到评论 A：命中缓存，但不得把磁盘回滚为 A（保持最新 B 与其变体）。
+      const hitA = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: analysisEngine(), variantEngine: variantEngine(), cache, comments: commentA, now: NOW,
+      });
+      expect(hitA.report.cache_hit).toBe(true);
+      const diskAfter = JSON.parse(await readFile(target, 'utf8')) as { comments_used: number; pain_points: unknown[] };
+      expect(diskAfter.comments_used).toBe(1);
+      expect(diskAfter.pain_points).toEqual(reportB.pain_points);
+      expect(await readFile(join(sheetDir, 'variants', 'v1_oral.json'), 'utf8')).toBe(variantBefore);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -519,7 +641,7 @@ describe('拆解下半程：缓存 7 天免扣 / 失败退回 / 明细', () => {
         }),
       );
       expect(error.code).toBe('MD_DECONSTRUCT_ENGINE_FAILED');
-      expect(failing.events).toEqual(['reserve', 'rollback']);
+      expect(failing.events).toEqual(['reserve:2', 'rollback']);
       expect(await readFile(target, 'utf8')).toBe(originalReport);
       expect(await readFile(join(sheetDir, 'variants', 'v1_oral.md'), 'utf8')).toBe(originalMd);
     } finally {
@@ -561,7 +683,7 @@ describe('拆解下半程：缓存 7 天免扣 / 失败退回 / 明细', () => {
         }),
       );
       expect(error).toBeDefined();
-      expect(failing.events).toEqual(['reserve', 'rollback']);
+      expect(failing.events).toEqual(['reserve:2', 'rollback']);
       expect(await readFile(target, 'utf8')).toBe(originalReport);
       // 清理只读目录后再删根。
       await rm(blocked, { recursive: true, force: true });
