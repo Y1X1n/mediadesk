@@ -62,10 +62,15 @@ export interface JianyingExportResult {
 }
 
 // 允许中文草稿名；拒绝路径分隔符、控制字符、空白开头和 . / ..。
-const DRAFT_NAME_PATTERN = /^[^\s./\\:*?"<>|][^/\\:*?"<>|\u0000-\u001f]{0,79}$/u;
+const DRAFT_NAME_PATTERN = /^[^\s./\\:*?"<>|][^/\\:*?"<>|]{0,79}$/u;
 
 function assertDraftName(name: string): void {
-  if (!DRAFT_NAME_PATTERN.test(name) || name === '.' || name === '..' || name.trim() === '') {
+  // 显式拒绝控制字符（U+0000–U+001F），避免 no-control-regex 与路径注入。
+  const hasControl = [...name].some((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code < 0x20;
+  });
+  if (!DRAFT_NAME_PATTERN.test(name) || hasControl || name === '.' || name === '..' || name.trim() === '') {
     throw renderError(JIANYING_EXPORT_INVALID, '草稿目录名非法', {
       remediation: '使用不含路径分隔符/控制字符的名称（≤80 字符），且不以空白开头',
       details: { draft_name: name },
