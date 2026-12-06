@@ -49,9 +49,9 @@
 
 ## 检查结果
 
-- `pnpm --filter @mediadesk/asr test`：6 个测试文件、50 个测试通过。
+- `pnpm --filter @mediadesk/asr test`：6 个测试文件、65 个测试通过。
 - `pnpm build`：通过。
 - `pnpm typecheck`：通过。
 - `pnpm lint`：通过。
 - `pnpm test`：通过（全仓）。
-- `pnpm test:coverage`：见最终 CI/报告。
+- `pnpm test:coverage`：通过。全局 lines 83.48%、branches 75.65%、functions 76.65%（阈值 80/75）；`packages/asr/src/local/sidecar.ts` lines 100%、branches 95.08%、functions 91.89%。`path-guard.ts` / `transitions.ts` 仍为 lines 100%、branches 100%。
