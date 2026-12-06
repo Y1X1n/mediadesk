@@ -33,3 +33,10 @@
 - `pnpm test`：576 passed / 67 files（desktop 36，新增 7：报告/3 版/评分/缓存免扣、定稿推进、未确认不推进、失败保留旧稿、报告错误码、文件缓存、拆解联动）。
 - E2E：`pnpm --filter @mediadesk/desktop e2e:desktop` 9 passed，含「文案改写 → 定稿写入 script_final 并推进 2_scripted」。
 - `pnpm test:coverage`：全仓 lines 82.73% / branches 75.46%。
+
+## PR #67 复审修复（B1 扣费单位 / B2 缓存过期重扣 / B3 定稿覆盖）
+
+- B1：`runRewrite` 预扣单位改为 `options.creditUnits ?? REWRITE_DEFAULT_CREDIT_UNITS(2)`，与 #38 成本表 `rewrite:2` 一致；桌面 `RewriteData.run` 用 `creditCostFor(DEFAULT_CREDIT_COSTS,'rewrite')` 预检一致。
+- B2：预扣 `taskId` 增加每次 run 的随机 nonce（`rewrite_<acc>_<sheet>_<key12>_<nonce>`）；缓存过期后重跑真实再扣，同 run 内重试仍幂等。测试：day0 扣 2、同日缓存命中不扣、day8 再扣 2（累计 reserve/commit 各两次，taskId 两个）。
+- B3：`finalizeRewrite` 在账号锁内检查：已非 `1_brief` 且旧 `script_final.md` 内容不同 → `MD_REWRITE_FINALIZE_LOCKED`（exit 4），需 `--force`；同内容重定稿不锁。桌面暴露「强制覆盖定稿」按钮，CLI 增 `--force`。
+- 测试：core 295（新增 B1 自定义单位、B2 day0/day8、B3 锁定/force/同内容）；desktop 37（新增已 2_scripted 再定稿拒绝 + force）；全仓 580 tests；coverage lines 82.65% / branches 75.43%；E2E 9 passed。

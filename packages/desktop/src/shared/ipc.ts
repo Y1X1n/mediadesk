@@ -405,6 +405,8 @@ export interface RewriteFinalizeInput {
   sheetId: string;
   style: RewriteStyle;
   titleIndex?: number | undefined;
+  /** 覆盖已推进的定稿（默认拒绝）。 */
+  force?: boolean | undefined;
 }
 
 export interface RewriteFinalizeResultDto {

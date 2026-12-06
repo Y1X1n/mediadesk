@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { MdeskError } from '../../errors.js';
@@ -44,6 +44,8 @@ import type {
 
 export const REWRITE_REPORT_FILE = 'rewrite_report.json';
 const REWRITE_CACHE_VERSION = 'v1';
+/** 与 #38 默认成本表 tasks.rewrite 一致；桌面可通过 creditUnits 覆盖。 */
+export const REWRITE_DEFAULT_CREDIT_UNITS = 2;
 
 function cacheKey(input: {
   accountId: string;
@@ -478,12 +480,16 @@ export async function runRewrite(options: RunRewriteOptions): Promise<RunRewrite
   const threshold = options.dedupThreshold ?? DEDUP_THRESHOLD;
   const engine = options.engine;
 
+  // 预扣单位来自成本表（桌面注入 creditUnits）；缺省与 #38 默认成本表 rewrite:2 对齐。
+  const creditUnits = options.creditUnits ?? REWRITE_DEFAULT_CREDIT_UNITS;
+  const runNonce = randomBytes(4).toString('hex');
   const reservation =
     options.credits === undefined
       ? undefined
       : await options.credits.reserve({
-          taskId: `rewrite_${accountId}_${options.sheetId}_${key.slice(0, 12)}`,
-          units: 1,
+          // 每次 run 使用唯一 nonce：缓存过期后重新生成会真实扣费；同 run 内重试幂等。
+          taskId: `rewrite_${accountId}_${options.sheetId}_${key.slice(0, 12)}_${runNonce}`,
+          units: creditUnits,
         });
   let committed = false;
   try {
@@ -729,6 +735,22 @@ export async function finalizeRewrite(options: FinalizeRewriteOptions): Promise<
     await mkdir(dirname(scriptFinalPath), { recursive: true });
     const previousScript = await readFile(scriptFinalPath, 'utf8').catch(() => undefined);
     const previousSheet = await readFile(sheetPath, 'utf8').catch(() => undefined);
+    // 已推进（非 1_brief）后再次定稿且内容不同：默认拒绝，需显式 force。
+    if (
+      sheet.status !== '1_brief' &&
+      previousScript !== undefined &&
+      previousScript !== markdown &&
+      options.force !== true
+    ) {
+      throw new MdeskError('MD_REWRITE_FINALIZE_LOCKED', '制片单已定稿，禁止覆盖 script_final.md', {
+        remediation: '确认要覆盖已推进的定稿时使用 --force',
+        details: {
+          sheet_id: options.sheetId,
+          status: sheet.status,
+          style: options.style,
+        },
+      });
+    }
     try {
       await atomicWriteFile(scriptFinalPath, markdown);
       const updated = parseSheet({

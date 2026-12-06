@@ -165,7 +165,7 @@ export function RewritePanel({ accountId, accounts }: Props) {
     setMessage('已载入拆解逐字稿作为改写原文（授权输入）');
   };
 
-  const finalize = async (): Promise<void> => {
+  const finalize = async (force = false): Promise<void> => {
     if (accountId === null || sheetId.length === 0 || report === null) {
       return;
     }
@@ -178,9 +178,18 @@ export function RewritePanel({ accountId, accounts }: Props) {
         sheetId,
         style: selectedStyle,
         titleIndex: selectedTitle,
+        ...(force ? { force: true } : {}),
       });
       if (!response.ok) {
-        setError(response.error);
+        // 已推进后覆盖不同版本：需用户显式确认（force），不静默覆盖。
+        setError(
+          response.error.code === 'MD_REWRITE_FINALIZE_LOCKED'
+            ? {
+                ...response.error,
+                remediation: `${response.error.remediation ?? ''}；确认覆盖请点击「强制覆盖定稿」`,
+              }
+            : response.error,
+        );
         return;
       }
       // 不把绝对路径回显到渲染层，仅展示相对产物名。
@@ -489,6 +498,17 @@ export function RewritePanel({ accountId, accounts }: Props) {
             >
               定稿写入 script_final.md
             </button>
+            {error?.code === 'MD_REWRITE_FINALIZE_LOCKED' && (
+              <button
+                type="button"
+                className="secondary-button"
+                data-testid="rewrite-finalize-force"
+                disabled={loading}
+                onClick={() => void finalize(true)}
+              >
+                强制覆盖定稿
+              </button>
+            )}
             <span className="muted">
               定稿前不会推进状态；风险提示不代表平台审核结论。
             </span>

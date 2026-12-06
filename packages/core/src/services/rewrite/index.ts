@@ -18,6 +18,7 @@ export {
   type ScoreResult,
 } from './review.js';
 export {
+  REWRITE_DEFAULT_CREDIT_UNITS,
   REWRITE_REPORT_FILE,
   REWRITE_STYLE_LABELS,
   REWRITE_STYLES,

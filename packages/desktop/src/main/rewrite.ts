@@ -1,6 +1,10 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CreditsLedger } from '@mediadesk/credits';
+import {
+  CreditsLedger,
+  creditCostFor,
+  DEFAULT_CREDIT_COSTS,
+} from '@mediadesk/credits';
 import {
   MdeskError,
   acquireAccountLock,
@@ -268,6 +272,7 @@ export class RewriteData {
     const ledger = this.ledger();
     // 首次使用领取试用（幂等），保证离线也能跑通预扣/结算。
     await ledger.claimTrial(input.accountId);
+    const creditUnits = creditCostFor(DEFAULT_CREDIT_COSTS, 'rewrite');
     const credits = {
       reserve: async (value: { taskId: string; units: number }) => {
         const result = await ledger.reserve({
@@ -304,6 +309,7 @@ export class RewriteData {
         : { comments: input.comments.map((comment: RewriteCommentInput) => comment) }),
       cache: new FileRewriteCache(join(this.appDir, REWRITE_CACHE_DIR), this.now),
       credits,
+      creditUnits,
       now: this.now,
     });
     return this.toReportDto(result.report, result.report.cache_hit);
@@ -316,6 +322,7 @@ export class RewriteData {
       sheetId: input.sheetId,
       style: input.style,
       ...(input.titleIndex === undefined ? {} : { titleIndex: input.titleIndex }),
+      ...(input.force === true ? { force: true } : {}),
       now: this.now,
     });
     // 定稿成功后才推进 1_brief → 2_scripted（v2.1 状态机）；未定稿不推进。

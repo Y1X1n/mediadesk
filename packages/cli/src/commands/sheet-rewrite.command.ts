@@ -20,6 +20,7 @@ interface SheetRewriteFlags {
   style: string | undefined;
   finalize: boolean;
   titleIndex: string | undefined;
+  force: boolean;
 }
 
 const sheetRewriteFlags: SheetRewriteFlags = {
@@ -28,6 +29,7 @@ const sheetRewriteFlags: SheetRewriteFlags = {
   style: undefined,
   finalize: false,
   titleIndex: undefined,
+  force: false,
 };
 
 function parseStyle(value: string | undefined): RewriteStyle | undefined {
@@ -103,6 +105,7 @@ export const command = defineCommand({
     cmd.option('--style <style>', '定稿版本：oral|insight|story（配合 --finalize）');
     cmd.option('--finalize', '人工定稿：写入 script_final.md 与 sheet');
     cmd.option('--title-index <n>', '标题候选下标（默认 0）');
+    cmd.option('--force', '已推进后覆盖不同定稿（默认拒绝）');
     cmd.hook('preAction', (_thisCommand, actionCommand) => {
       const opts = actionCommand.opts() as {
         account?: string;
@@ -110,12 +113,14 @@ export const command = defineCommand({
         style?: string;
         finalize?: boolean;
         titleIndex?: string;
+        force?: boolean;
       };
       sheetRewriteFlags.account = opts.account;
       sheetRewriteFlags.sheet = opts.sheet ?? '';
       sheetRewriteFlags.style = opts.style;
       sheetRewriteFlags.finalize = opts.finalize === true;
       sheetRewriteFlags.titleIndex = opts.titleIndex;
+      sheetRewriteFlags.force = opts.force === true;
     });
   },
   async run(_argv, ctx) {
@@ -144,6 +149,7 @@ export const command = defineCommand({
         sheetId: sheetRewriteFlags.sheet,
         style,
         titleIndex,
+        ...(sheetRewriteFlags.force ? { force: true } : {}),
       });
       return {
         data: {

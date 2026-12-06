@@ -108,6 +108,36 @@ describe('桌面改写数据层：报告/3 版/评分/过检/缓存/定稿', () 
     }
   });
 
+  it('已 2_scripted 再定稿不同版本：默认拒绝且旧稿不变；force 覆盖', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-rw-ui-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-rw-ui-app-'));
+    try {
+      const sheetDir = await seed(root);
+      const data = new RewriteData({ root, appDir, now: NOW });
+      await data.run({ accountId: 'acc_rw', sheetId: SHEET });
+      await data.finalize({ accountId: 'acc_rw', sheetId: SHEET, style: 'oral' });
+      const finalPath = join(sheetDir, 'script_final.md');
+      const original = await readFile(finalPath, 'utf8');
+
+      await expect(
+        data.finalize({ accountId: 'acc_rw', sheetId: SHEET, style: 'story' }),
+      ).rejects.toMatchObject({ code: 'MD_REWRITE_FINALIZE_LOCKED', exitCode: 4 });
+      expect(await readFile(finalPath, 'utf8')).toBe(original);
+
+      const forced = await data.finalize({
+        accountId: 'acc_rw',
+        sheetId: SHEET,
+        style: 'story',
+        force: true,
+      });
+      expect(forced.status).toBe('2_scripted');
+      expect(await readFile(finalPath, 'utf8')).not.toBe(original);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
   it('未确认 Step 1：定稿写 script_final 但不推进状态', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-rw-ui-'));
     const appDir = await mkdtemp(join(tmpdir(), 'mdesk-rw-ui-app-'));

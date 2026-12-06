@@ -93,6 +93,7 @@ export const rewriteFinalizeSchema = sheetInput
   .extend({
     style: z.enum(['oral', 'insight', 'story']),
     titleIndex: z.number().int().min(0).max(11).optional(),
+    force: z.boolean().optional(),
   })
   .strict();
 
