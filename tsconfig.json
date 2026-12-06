@@ -21,6 +21,9 @@
       "path": "packages/wechat"
     },
     {
+      "path": "packages/cover"
+    },
+    {
       "path": "packages/cli"
     },
     {

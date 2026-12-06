@@ -27,6 +27,7 @@ import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
 import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
+import { AppShell, useShellRoute, type ShellRoute } from './shell';
 
 const COLUMNS = [
   { status: '1_brief', number: 1, label: '立项', tone: 'grey' },
@@ -175,7 +176,10 @@ export default function App() {
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
-  const [view, setView] = useState<'board' | 'radar' | 'rewrite' | 'deconstruct'>('board');
+  // 外壳路由：哈希 #/board|radar|deconstruct|rewrite|publish；兼容旧 view 语义。
+  const { route, navigate } = useShellRoute('board');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const view: ShellRoute = route;
 
   const sheetRequest = useRef(0);
   const selectedAccountRef = useRef<string | null>(null);
@@ -480,70 +484,19 @@ export default function App() {
   const renderAccounts = selectedAccountId !== null;
 
   return (
-    <div className="app-shell">
-      <header className="topbar" data-testid="topbar">
-        <div className="brand">
-          <span className="app-name">媒体编导台</span>
-          <span className="version">v{info?.version ?? '0.1.0'}</span>
-        </div>
-        <div className="workspace" title={info?.root ?? ''}>
-          工作区：<code>{info?.root ?? '加载中'}</code>
-        </div>
-        {info?.fixture === true && (
-          <span className="fixture-badge" data-testid="fixture-badge">
-            验收夹具，非真实业务数据
-          </span>
-        )}
-        <span className="offline-badge" data-testid="offline-badge">
-          离线
-        </span>
-        <nav className="topbar-nav" aria-label="工作台视图">
-          <button
-            type="button"
-            className={`nav-tab${view === 'board' ? ' active' : ''}`}
-            data-testid="nav-board"
-            aria-pressed={view === 'board'}
-            onClick={() => setView('board')}
-          >
-            制片看板
-          </button>
-          <button
-            type="button"
-            className={`nav-tab${view === 'radar' ? ' active' : ''}`}
-            data-testid="nav-radar"
-            aria-pressed={view === 'radar'}
-            onClick={() => setView('radar')}
-          >
-            选题雷达
-          </button>
-          <button
-            type="button"
-            className={`nav-tab${view === 'rewrite' ? ' active' : ''}`}
-            data-testid="nav-rewrite"
-            aria-pressed={view === 'rewrite'}
-            onClick={() => setView('rewrite')}
-          >
-            文案改写
-          </button>
-          <button
-            type="button"
-            className={`nav-tab${view === 'deconstruct' ? ' active' : ''}`}
-            data-testid="nav-deconstruct"
-            aria-pressed={view === 'deconstruct'}
-            onClick={() => setView('deconstruct')}
-          >
-            视频拆解
-          </button>
-        </nav>
-        <div className="topbar-actions">
-          <button
-            type="button"
-            className="secondary-button"
-            data-testid="refresh-button"
-            onClick={() => void loadAll()}
-          >
-            刷新 <kbd>Ctrl+R</kbd>
-          </button>
+    <AppShell
+      route={route}
+      collapsed={sidebarCollapsed}
+      workspace={info?.root ?? '加载中'}
+      version={info?.version ?? '0.1.0'}
+      fixture={info?.fixture === true}
+      {...(selectedAccount === undefined ? {} : { context: selectedAccount.displayName })}
+      onNavigate={navigate}
+      onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
+      onRefresh={() => void loadAll()}
+      fill={view === 'board'}
+      topbarActions={(
+        <>
           <button
             type="button"
             className="secondary-button"
@@ -561,29 +514,42 @@ export default function App() {
           >
             新建制片单
           </button>
-        </div>
-      </header>
-
+        </>
+      )}
+    >
       {loading ? (
         <LoadingSkeleton />
       ) : fatalError !== null ? (
         <div className="fatal-area">
           <ErrorPanel error={fatalError} onRetry={() => void loadAll()} testId="error-panel" />
         </div>
+      ) : view === 'publish' ? (
+        <section className="publish-placeholder" data-testid="publish-page" aria-label="发布中心">
+          <h2>视频矩阵发布（规划中）</h2>
+          <p>
+            发布框架由 V22-PUB1（Issue #49）提供：队列、定时、幂等与重试。当前版本默认只展示导出包与人工发布，
+            不提供平台直发按钮。
+          </p>
+          <ul>
+            <li>导出包：标题/正文/封面/媒体按平台规格生成。</li>
+            <li>人工发布：复制文案与素材后由用户自行上传。</li>
+            <li>官方 API 直发：待平台资质与适配器验收后启用。</li>
+          </ul>
+        </section>
       ) : view === 'radar' ? (
-        <main className="radar-area">
+        <div className="panel-area">
           <RadarPanel accountId={selectedAccountId} accounts={accounts} />
-        </main>
+        </div>
       ) : view === 'rewrite' ? (
-        <main className="radar-area">
+        <div className="panel-area">
           <RewritePanel accountId={selectedAccountId} accounts={accounts} />
-        </main>
+        </div>
       ) : view === 'deconstruct' ? (
-        <main className="radar-area">
+        <div className="panel-area">
           <DeconstructPanel accountId={selectedAccountId} accounts={accounts} />
-        </main>
+        </div>
       ) : (
-        <main className="three-columns">
+        <div className="three-columns">
           <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">
             <div className="panel-heading">
               <h2>账号</h2>
@@ -892,7 +858,7 @@ export default function App() {
               onRetry={(task) => void handleTaskRetry(task)}
             />
           </aside>
-        </main>
+        </div>
       )}
       {showOnboarding && (
         <OnboardingModal
@@ -912,6 +878,6 @@ export default function App() {
           onCompleted={handleNewSheetCompleted}
         />
       )}
-    </div>
+    </AppShell>
   );
 }
