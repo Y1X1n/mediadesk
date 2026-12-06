@@ -218,6 +218,9 @@ importers:
       '@mediadesk/core':
         specifier: workspace:*
         version: link:../core
+      '@mediadesk/deepseek-tools':
+        specifier: workspace:*
+        version: link:../deepseek-tools
       zod:
         specifier: 4.6.7
         version: 4.6.7

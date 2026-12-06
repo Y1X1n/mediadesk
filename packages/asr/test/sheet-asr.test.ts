@@ -553,3 +553,80 @@ describe('sheet asr：写锁、path-guard 与自定义 adapter 预算', () => {
     }
   });
 });
+
+describe('sheet asr --provider deepseek：估算时间轴写入 asr.json v3', () => {
+  it('deepseek 适配器 → asr.json v3 timing_mode=estimated；结果带 timingMode', async () => {
+    const root = await makeRoot();
+    try {
+      const providers = parseProviders({
+        schema_version: 3,
+        auth_channels: {
+          compat_api: { type: 'api_key', api_key_env: 'OPENAI_COMPAT_API_KEY' },
+        },
+        task_routing: { deconstruct_and_writer: { primary: 'compat_api:gpt-4.1' } },
+        budget_guard: { daily_api_limit_cny: 10, max_images_per_sheet: 2 },
+        deepseek_tools: { enabled: true, asr: { enabled: true } },
+      });
+      const deepseek = {
+        id: 'deepseek-asr' as const,
+        calls: 0,
+        async transcribe() {
+          deepseek.calls += 1;
+          return {
+            provider: 'deepseek-asr',
+            model: 'deepseek-asr',
+            language: 'zh',
+            durationMs: 60_000,
+            segments: [{ startMs: 0, endMs: 3_000, text: '三小时卖完三十份。' }],
+            checksum: 'e'.repeat(64),
+            timingMode: 'estimated' as const,
+            timingSource: 'deepseek-asr/char-weight-v1',
+            timingConfidence: 'low' as const,
+            parts: [{ index: 0, offsetMs: 0, durationMs: 60_000, chars: 9, requestId: 'req_1' }],
+          };
+        },
+      };
+      const result = await runSheetAsr({
+        root,
+        sheetId: SHEET_ID,
+        provider: 'deepseek',
+        consent: true,
+        providers,
+        env: {} as NodeJS.ProcessEnv,
+        adapter: deepseek,
+      });
+      expect(deepseek.calls).toBe(1);
+      expect(result.timingMode).toBe('estimated');
+      const asr = parseAsr(
+        JSON.parse(
+          await readFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET_ID, 'asr.json'), 'utf8'),
+        ) as unknown,
+      );
+      expect(asr.schema_version).toBe(3);
+      expect(asr.timing_mode).toBe('estimated');
+      expect(asr.timing_source).toBe('deepseek-asr/char-weight-v1');
+      expect(asr.parts?.[0]?.request_id).toBe('req_1');
+      expect(asr.segments[0]?.timing).toBe('estimated');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('未知 provider 明确拒绝', async () => {
+    const root = await makeRoot();
+    try {
+      const error = await catchMdesk(
+        runSheetAsr({
+          root,
+          sheetId: SHEET_ID,
+          provider: 'bogus' as never,
+          consent: true,
+          env: {} as NodeJS.ProcessEnv,
+        }),
+      );
+      expect(error.code).toBe(ASR_PROVIDER_UNAVAILABLE);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

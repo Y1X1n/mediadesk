@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { accountIdSchema, parseContract, relativePathSchema, sheetIdSchema } from './common.js';
 
-const asrSchemaVersionSchema = z.union([z.literal(1), z.literal(2)]).default(1);
+const asrSchemaVersionSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1);
 
 const asrSegmentationSchema = z
   .object({
@@ -12,11 +12,15 @@ const asrSegmentationSchema = z
   })
   .strict();
 
+export const asrTimingModeSchema = z.enum(['exact', 'estimated']);
+
 export const asrSegmentSchema = z
   .object({
     start_ms: z.number().int().min(0),
     end_ms: z.number().int().min(1),
     text: z.string().min(1).max(500),
+    /** 段级时间来源；缺省沿用文件级 timing_mode。 */
+    timing: asrTimingModeSchema.optional(),
   })
   .strict()
   .superRefine((segment, ctx) => {
@@ -42,9 +46,35 @@ export const asrSchema = z
     cost_estimate_cny: z.number().min(0).max(100000).optional(),
     checksum: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     segmentation: asrSegmentationSchema.optional(),
+    /** 时间轴来源：exact（剪映识别字幕）/ estimated（DeepSeek ASR 无时间戳）。 */
+    timing_mode: asrTimingModeSchema.optional(),
+    timing_source: z.string().min(1).max(100).optional(),
+    timing_confidence: z.enum(['high', 'low']).optional(),
+    /** 分片记录（DeepSeek ASR 无时间戳时用于审计/估算）。 */
+    parts: z
+      .array(
+        z
+          .object({
+            index: z.number().int().min(0),
+            offset_ms: z.number().int().min(0),
+            duration_ms: z.number().int().min(1),
+            chars: z.number().int().min(0),
+            request_id: z.string().min(1).max(200).optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    merge_warning: z.string().min(1).max(300).optional(),
   })
   .strict()
   .superRefine((asr, ctx) => {
+    if (asr.timing_mode === 'estimated' && asr.timing_source === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'timing_mode=estimated 必须声明 timing_source',
+        path: ['timing_source'],
+      });
+    }
     let previousEnd = 0;
     asr.segments.forEach((segment, index) => {
       if (segment.end_ms > asr.duration_ms) {
