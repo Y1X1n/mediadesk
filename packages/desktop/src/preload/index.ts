@@ -5,6 +5,9 @@ import type {
   AppInfoDto,
   ArtifactPreviewDto,
   MediaDeskApi,
+  RewriteDeconstructSourceDto,
+  RewriteFinalizeResultDto,
+  RewriteReportDto,
   RadarConfigDto,
   RadarCsvDto,
   RadarSearchDto,
@@ -67,6 +70,22 @@ const api: MediaDeskApi = {
   },
   agent: {
     info: () => ipcRenderer.invoke('mdesk:agent:info', {}) as Promise<UiResult<AgentInfoDto>>,
+  },
+  clipboard: {
+    write: (input) =>
+      ipcRenderer.invoke('mdesk:clipboard:write', input) as Promise<UiResult<{ copied: true }>>,
+  },
+  rewrite: {
+    read: (input) =>
+      ipcRenderer.invoke('mdesk:rewrite:read', input) as Promise<UiResult<RewriteReportDto>>,
+    run: (input) =>
+      ipcRenderer.invoke('mdesk:rewrite:run', input) as Promise<UiResult<RewriteReportDto>>,
+    finalize: (input) =>
+      ipcRenderer.invoke('mdesk:rewrite:finalize', input) as Promise<UiResult<RewriteFinalizeResultDto>>,
+    deconstructSource: (input) =>
+      ipcRenderer.invoke('mdesk:rewrite:deconstruct-source', input) as Promise<
+        UiResult<RewriteDeconstructSourceDto>
+      >,
   },
   radar: {
     config: () => ipcRenderer.invoke('mdesk:radar:config', {}) as Promise<UiResult<RadarConfigDto>>,

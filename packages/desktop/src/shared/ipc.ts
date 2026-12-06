@@ -296,6 +296,131 @@ export interface RadarCsvDto {
   truncated: boolean;
 }
 
+export type RewriteStyle = 'oral' | 'insight' | 'story';
+export type RewriteRiskCategory = 'violation' | 'superlative' | 'diversion' | 'rate_limit' | 'duplicate';
+
+export interface RewriteSixPointDto {
+  hook: string;
+  pain: string;
+  solution: string;
+  evidence: string;
+  turn: string;
+  action: string;
+}
+
+export interface RewriteVariantDto {
+  style: RewriteStyle;
+  styleLabel: string;
+  sixPoint: RewriteSixPointDto;
+  bodyMarkdown: string;
+  estimatedDurationSec: number;
+  deaiPassed: boolean;
+  dedupMaxSimilarity: number;
+}
+
+export interface RewriteRiskDto {
+  category: RewriteRiskCategory;
+  severity: 'high' | 'medium' | 'low';
+  excerpt: string;
+  suggestion: string;
+}
+
+export interface RewriteReviewDto {
+  passed: boolean;
+  risks: RewriteRiskDto[];
+  disclaimer: string;
+  modelReviewed: boolean;
+  checkedAt: string;
+}
+
+export interface RewriteScoreItemDto {
+  key: 'hook' | 'resonance' | 'speakability' | 'structure';
+  score: number;
+  reason: string;
+}
+
+export interface RewriteScoreDto {
+  total: number;
+  items: RewriteScoreItemDto[];
+  disclaimer: string;
+}
+
+export interface RewriteTitleDto {
+  title: string;
+  style: 'curiosity' | 'result' | 'conflict' | 'howto' | 'question' | 'list';
+}
+
+export interface RewriteTopicDto {
+  topic: string;
+}
+
+export interface RewriteCreditEntryDto {
+  transactionId: string;
+  type: 'grant' | 'reserve' | 'refund' | 'consume';
+  units: number;
+  balanceAfter: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface RewriteCreditsDto {
+  balance: number;
+  cacheHit: boolean;
+  disclaimer: string;
+  recent: RewriteCreditEntryDto[];
+}
+
+export interface RewriteReportDto {
+  accountId: string;
+  sheetId: string;
+  sourceKind: 'sheet' | 'authorized_text';
+  commentsUsed: number;
+  sixPoint: RewriteSixPointDto;
+  variants: RewriteVariantDto[];
+  review: RewriteReviewDto;
+  score: RewriteScoreDto;
+  titles: RewriteTitleDto[];
+  topics: RewriteTopicDto[];
+  cacheHit: boolean;
+  createdAt: string;
+  credits: RewriteCreditsDto;
+}
+
+export interface RewriteCommentInput {
+  id: string;
+  text: string;
+  source: 'official_api' | 'user_export';
+  authorized: true;
+}
+
+export interface RewriteRunInput {
+  accountId: string;
+  sheetId: string;
+  sourceText?: string | undefined;
+  comments?: RewriteCommentInput[] | undefined;
+}
+
+export interface RewriteFinalizeInput {
+  accountId: string;
+  sheetId: string;
+  style: RewriteStyle;
+  titleIndex?: number | undefined;
+}
+
+export interface RewriteFinalizeResultDto {
+  accountId: string;
+  sheetId: string;
+  style: RewriteStyle;
+  title: string;
+  scriptFinalPath: string;
+  status: string;
+}
+
+export interface RewriteDeconstructSourceDto {
+  text: string;
+  comments: RewriteCommentInput[];
+}
+
 export interface MediaDeskApi {
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
@@ -328,6 +453,18 @@ export interface MediaDeskApi {
   };
   agent: {
     info(): Promise<UiResult<AgentInfoDto>>;
+  };
+  clipboard: {
+    write(input: { text: string }): Promise<UiResult<{ copied: true }>>;
+  };
+  rewrite: {
+    read(input: { accountId: string; sheetId: string }): Promise<UiResult<RewriteReportDto>>;
+    run(input: RewriteRunInput): Promise<UiResult<RewriteReportDto>>;
+    finalize(input: RewriteFinalizeInput): Promise<UiResult<RewriteFinalizeResultDto>>;
+    deconstructSource(input: {
+      accountId: string;
+      sheetId: string;
+    }): Promise<UiResult<RewriteDeconstructSourceDto>>;
   };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;

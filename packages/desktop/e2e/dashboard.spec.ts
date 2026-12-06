@@ -19,6 +19,9 @@ const WORKFLOW_EVIDENCE = fileURLToPath(
 const RADAR_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.2/radar-ui', import.meta.url),
 );
+const REWRITE_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v2.2/rewrite-ui', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -34,6 +37,7 @@ test.beforeAll(async () => {
   await mkdir(EVIDENCE, { recursive: true });
   await mkdir(WORKFLOW_EVIDENCE, { recursive: true });
   await mkdir(RADAR_EVIDENCE, { recursive: true });
+  await mkdir(REWRITE_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -298,7 +302,17 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
     expect(security.processType).toBe('undefined');
     expect(security.moduleType).toBe('undefined');
     expect(security.fsType).toBe('undefined');
-    expect(security.apiKeys).toEqual(['accounts', 'agent', 'app', 'radar', 'sheet', 'sheets', 'tasks']);
+    expect(security.apiKeys).toEqual([
+      'accounts',
+      'agent',
+      'app',
+      'clipboard',
+      'radar',
+      'rewrite',
+      'sheet',
+      'sheets',
+      'tasks',
+    ]);
     expect(security.appKeys).toEqual(['info']);
     expect(security.hasRawInvoke).toBe(false);
     expect(security.csp).toContain("default-src 'self'");
@@ -525,6 +539,73 @@ test('雷达空库与关闭提示', async () => {
     await expect(page.getByTestId('radar-config-error')).toContainText('MD_RADAR_CONFIG');
     await expect(page.getByTestId('radar-empty')).toContainText('尚未导入');
     await captureCssScreenshot(page, join(RADAR_EVIDENCE, 'radar-empty-1440x900.png'));
+  } finally {
+    await app.close();
+  }
+});
+
+test('文案改写：六点/3 版/过检/评分/标题 → 定稿写入 script_final 并推进；1440×900 不回退', async () => {
+  const { app, page } = await launch(fixtures.rewrite);
+  try {
+    const dpr = await assertWorkflowViewport(app, page);
+    await page.getByTestId('nav-rewrite').click();
+    await expect(page.getByTestId('rewrite-page')).toBeVisible();
+    await expect(page.getByTestId('rewrite-sheet')).toHaveValue('20260104_090000_ab12');
+
+    await page.getByTestId('rewrite-run').click();
+    await expect(page.getByTestId('rewrite-report')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('rewrite-point')).toHaveCount(6);
+    await expect(page.getByTestId('rewrite-variant')).toHaveCount(3);
+    await expect(page.getByTestId('rewrite-score-item')).toHaveCount(4);
+    await expect(page.getByTestId('rewrite-score-total')).toContainText('/100');
+    await expect(page.getByTestId('rewrite-review-disclaimer')).toContainText('不替代平台审核');
+    await expect(page.getByTestId('rewrite-score-disclaimer')).toContainText('不代表平台流量');
+    await expect(page.getByTestId('rewrite-title-option')).toHaveCount(3);
+    await expect(page.getByTestId('rewrite-topic').first()).toBeVisible();
+    await expect(page.getByTestId('rewrite-credit-entry').first()).toBeVisible();
+
+    // 二次运行命中缓存免扣
+    await page.getByTestId('rewrite-run').click();
+    await expect(page.getByTestId('rewrite-message')).toContainText('缓存命中');
+    await expect(page.getByTestId('rewrite-credits-balance')).toContainText('缓存命中免扣');
+
+    // 选择干货版 + 第 2 个标题后定稿
+    await page.getByTestId('rewrite-variant').filter({ hasText: '干货' }).click();
+    await page.getByTestId('rewrite-title-option').nth(1).check();
+    await page.getByTestId('rewrite-finalize').click();
+    await expect(page.getByTestId('rewrite-message')).toContainText('已定稿');
+
+    const sheet = await page.evaluate(() =>
+      window.mdesk.sheet.read({ accountId: 'acc_rw', sheetId: '20260104_090000_ab12' }),
+    );
+    expect(sheet.ok).toBe(true);
+    if (!sheet.ok) {
+      throw new Error(`读取 sheet 失败：${sheet.error.code}`);
+    }
+    expect(sheet.data.sheet.status).toBe('2_scripted');
+
+    const layout = await page.evaluate(() => {
+      const element = document.querySelector('[data-testid="rewrite-page"]');
+      return element === null
+        ? null
+        : { scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+    });
+    expect(layout).not.toBeNull();
+    expect(layout?.scrollWidth ?? 0).toBeLessThanOrEqual(1440);
+    expect(dpr).toBeGreaterThanOrEqual(1);
+    await page.evaluate(() => {
+      const target = document.querySelector('[data-testid="rewrite-page"]');
+      let node: HTMLElement | null = target as HTMLElement | null;
+      while (node !== null) {
+        node.scrollTop = 0;
+        node = node.parentElement;
+      }
+      window.scrollTo(0, 0);
+    });
+    await captureCssScreenshot(page, join(REWRITE_EVIDENCE, 'rewrite-workspace-1440x900.png'));
+
+    await page.getByTestId('nav-board').click();
+    await expect(page.getByTestId('board')).toBeVisible();
   } finally {
     await app.close();
   }

@@ -24,6 +24,7 @@ import { WorkflowPanel } from './components/WorkflowPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
+import { RewritePanel } from './components/RewritePanel';
 
 const COLUMNS = [
   { status: '1_brief', number: 1, label: '立项', tone: 'grey' },
@@ -171,7 +172,7 @@ export default function App() {
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
-  const [view, setView] = useState<'board' | 'radar'>('board');
+  const [view, setView] = useState<'board' | 'radar' | 'rewrite'>('board');
 
   const sheetRequest = useRef(0);
   const selectedAccountRef = useRef<string | null>(null);
@@ -500,6 +501,15 @@ export default function App() {
           >
             选题雷达
           </button>
+          <button
+            type="button"
+            className={`nav-tab${view === 'rewrite' ? ' active' : ''}`}
+            data-testid="nav-rewrite"
+            aria-pressed={view === 'rewrite'}
+            onClick={() => setView('rewrite')}
+          >
+            文案改写
+          </button>
         </nav>
         <div className="topbar-actions">
           <button
@@ -531,6 +541,10 @@ export default function App() {
       ) : view === 'radar' ? (
         <main className="radar-area">
           <RadarPanel accountId={selectedAccountId} accounts={accounts} />
+        </main>
+      ) : view === 'rewrite' ? (
+        <main className="radar-area">
+          <RewritePanel accountId={selectedAccountId} accounts={accounts} />
         </main>
       ) : (
         <main className="three-columns">

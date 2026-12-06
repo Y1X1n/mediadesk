@@ -71,6 +71,31 @@ export const radarRemoveTopicSchema = z
   .object({ accountId: accountIdSchema, topicId: radarItemIdSchema })
   .strict();
 
+export const clipboardWriteSchema = z.object({ text: z.string().min(1).max(200_000) }).strict();
+
+const rewriteCommentSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    text: z.string().min(1).max(2000),
+    source: z.enum(['official_api', 'user_export']),
+    authorized: z.literal(true),
+  })
+  .strict();
+
+export const rewriteRunSchema = sheetInput
+  .extend({
+    sourceText: z.string().min(1).max(20_000).optional(),
+    comments: z.array(rewriteCommentSchema).max(50).optional(),
+  })
+  .strict();
+
+export const rewriteFinalizeSchema = sheetInput
+  .extend({
+    style: z.enum(['oral', 'insight', 'story']),
+    titleIndex: z.number().int().min(0).max(11).optional(),
+  })
+  .strict();
+
 export function parseInput<T>(schema: z.ZodType<T>, payload: unknown): T {
   const result = schema.safeParse(payload);
   if (!result.success) {

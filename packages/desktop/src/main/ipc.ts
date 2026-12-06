@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { z } from 'zod';
 import { resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
@@ -13,11 +13,13 @@ import type {
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
 import { RadarData } from './radar.js';
+import { RewriteData } from './rewrite.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
   accountInput,
   artifactPreviewInputSchema,
+  clipboardWriteSchema,
   createSheetTaskSchema,
   emptyInput,
   parseInput,
@@ -30,6 +32,8 @@ import {
   radarAddTopicSchema,
   radarFilterSchema,
   radarRemoveTopicSchema,
+  rewriteFinalizeSchema,
+  rewriteRunSchema,
 } from './ipc-schemas.js';
 
 function stripUndefined<T extends Record<string, unknown>>(value: T): T {
@@ -87,6 +91,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   });
   await queue.init();
   const radar = await RadarData.create({ root: context.root, appDir });
+  const rewrite = new RewriteData({ root: context.root, appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -205,6 +210,42 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       return readAgentInfo(context.root, await queue.list(), { appDir });
+    });
+  });
+
+  ipcMain.handle('mdesk:clipboard:write', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(clipboardWriteSchema, payload);
+      clipboard.writeText(input.text);
+      return { copied: true as const };
+    });
+  });
+
+  ipcMain.handle('mdesk:rewrite:read', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return rewrite.readReport(input.accountId, input.sheetId);
+    });
+  });
+
+  ipcMain.handle('mdesk:rewrite:run', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(rewriteRunSchema, payload);
+      return rewrite.run(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:rewrite:finalize', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(rewriteFinalizeSchema, payload);
+      return rewrite.finalize(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:rewrite:deconstruct-source', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return rewrite.sourceFromDeconstruct(input.accountId, input.sheetId);
     });
   });
 
