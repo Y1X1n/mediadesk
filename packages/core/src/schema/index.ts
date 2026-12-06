@@ -149,6 +149,17 @@ export {
   type ScriptVariantId,
 } from './script-variant.js';
 export {
+  SCRIPT_VERSION_ID_PATTERN,
+  parseScriptVersion,
+  parseScriptVersionIndex,
+  scriptVersionIndexSchema,
+  scriptVersionOriginSchema,
+  scriptVersionSchema,
+  type ScriptVersion,
+  type ScriptVersionIndex,
+  type ScriptVersionOrigin,
+} from './script-version.js';
+export {
   DECONSTRUCT_PARAMS_VERSION,
   DECONSTRUCT_SOURCE_KINDS,
   DECONSTRUCT_SCORE_DISCLAIMER,

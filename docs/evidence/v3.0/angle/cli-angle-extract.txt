@@ -1,0 +1,4 @@
+mdesk angle extract（真实 CLI 运行，离线 fixture 拆解引擎）
+命令：MEDIADESK_OFFLINE=1 MEDIADESK_DECONSTRUCT_FIXTURE=1 node packages/cli/dist/main.js angle extract --account acc_demo --reference <ref> --from-sheet 20260102_120000_abcd --save --root <tmp> --json
+结果：ok=true，referenceId=ref_ab7c097e，候选=3，丢弃=0，已保存=ang_ff7c7449, ang_39c853ea, ang_99cd75f7
+定位均落在来源段落内（0–2000 / 2000–4000 / 4000–6000ms）。

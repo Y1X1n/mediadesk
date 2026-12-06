@@ -1,13 +1,33 @@
 export {
   WECHAT_ARTICLE_INVALID,
+  WECHAT_API_FAILED,
+  WECHAT_AUTH_FAILED,
+  WECHAT_CREDENTIAL_MISSING,
   WECHAT_ENGINE_FAILED,
   WECHAT_IMAGE,
   WECHAT_IMPORT,
   WECHAT_INVALID,
+  WECHAT_IP_NOT_ALLOWED,
   WECHAT_LIMIT,
   wechatError,
   type WechatErrorCode,
 } from './errors.js';
+export {
+  PUBLISH_STATUS_LABELS,
+  WECHAT_API_BASE,
+  WECHAT_ERROR_HINTS,
+  WECHAT_LIMITS,
+  WechatApiClient,
+  type AccessTokenState,
+  type DraftResult,
+  type FetchLike,
+  type PublishReadback,
+  type PublishResult,
+  type PublishStatus,
+  type UploadImageResult,
+  type WechatApiOptions,
+  type WechatCredentials,
+} from './api.js';
 export {
   assertNoScript,
   externalImageWarnings,
@@ -54,3 +74,9 @@ export {
   type WechatImageInput,
   type WechatPreview,
 } from './service.js';
+export {
+  publishWechatArticle,
+  readPublishedArticle,
+  type PublishArticleOptions,
+  type PublishArticleResult,
+} from './publish.js';
