@@ -4,6 +4,7 @@ import {
   MdeskError,
   generateScriptVariants,
   parseProviders,
+  LlmScriptEngine,
   resolveAppStateDir,
   type GeneratedScript,
   type ScriptAngle,
@@ -58,6 +59,19 @@ function createFixtureEngine(): ScriptGenerationEngine {
   };
 }
 
+async function loadProviders(root: string) {
+  const providersPath = join(root, 'config', 'providers.json');
+  let text: string;
+  try {
+    text = await readFile(providersPath, 'utf8');
+  } catch {
+    throw new MdeskError('MD_CFG_MISSING', `未找到 ${providersPath}`, {
+      remediation: '复制 config/providers.example.json 为 config/providers.json 并填写通道与模型',
+    });
+  }
+  return parseProviders(JSON.parse(text) as unknown);
+}
+
 async function loadBudget(root: string, appDir: string) {
   const providersPath = join(root, 'config', 'providers.json');
   let text: string;
@@ -87,21 +101,19 @@ export const command = defineCommand({
     });
   },
   async run(_argv, ctx) {
-    const fixture =
-      ctx.env['MEDIADESK_SCRIPT_FIXTURE'] === '1' || ctx.env['MEDIADESK_OFFLINE'] === '1';
-    if (!fixture) {
-      throw new MdeskError('MD_MODEL_NOT_FOUND', '真实 LLM 适配器尚未接入', {
-        exitCode: 5,
-        remediation: '设置 MEDIADESK_SCRIPT_FIXTURE=1 使用离线夹具，或等待真实 provider 适配',
-      });
-    }
+    const offline = ctx.env['MEDIADESK_OFFLINE'] === '1';
+    const useFixture = ctx.env['MEDIADESK_SCRIPT_FIXTURE'] === '1' || offline;
     const appDir = resolveAppStateDir({ env: ctx.env });
     const budget = await loadBudget(ctx.root, appDir);
+    // fixture 模式不需要 providers；真实模式才要求通道与模型配置。
+    const engine: ScriptGenerationEngine = useFixture
+      ? createFixtureEngine()
+      : new LlmScriptEngine({ providers: await loadProviders(ctx.root), env: ctx.env });
     const result = await generateScriptVariants({
       root: ctx.root,
       accountId: sheetScriptFlags.account,
       sheetId: sheetScriptFlags.sheet,
-      engine: createFixtureEngine(),
+      engine,
       ...(budget === undefined ? {} : { budget }),
       appDir,
     });

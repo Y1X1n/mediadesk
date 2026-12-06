@@ -17,7 +17,7 @@ Sprint 1 只有 Electron 开发/预览与 E2E，没有安装包、密钥安全�
 ## 决策
 
 1. `electron-builder` NSIS x64；`oneClick=false`、`perMachine=false`、`allowToChangeInstallationDirectory=true`；内部未签名，发布说明提示 SmartScreen；签名/公证后置。
-2. `asar` 开启；FFmpeg/ffprobe 与 ASR sidecar 脚本通过 `asarUnpack`/`extraResources` 放 `resources/`；不把模型/素材/用户数据打进安装包。
+2. `asar` 开启；FFmpeg/ffprobe 通过 `asarUnpack`/`extraResources` 放 `resources/`；不把模型/素材/用户数据打进安装包。ASR 走云端 API（DeepSeek / OpenAI 兼容 Whisper），**不打包本地 sidecar**（本地 faster-whisper 方案已取消）。
 3. API Key：优先环境变量；否则 `safeStorage` **异步 API** 加密，密文 `~/.mediadesk/secrets.json`；解密仅在 main；禁止明文落盘/日志/诊断/IPC。Linux `basic_text` 时 UI 明示不安全。
 4. 首启向导：根目录、账号、providers 导入/环境变量、ASR 模式、云上传同意、合规确认、自检；可跳过但记录状态。
 5. 崩溃恢复：任务队列持久化；`render-process-gone`/`child-process-gone`/未捕获异常捕获；`running` 无心跳→`failed` 可重试，不自动重烧。
@@ -27,7 +27,7 @@ Sprint 1 只有 Electron 开发/预览与 E2E，没有安装包、密钥安全�
 ## 后果
 
 - 正面：可安装、可诊断、可恢复；密钥不落明文；资源可复现。
-- 负面：安装包体积（FFmpeg/ffprobe 实测）、未签名警告、Linux 密钥后端差异、ASR sidecar 安装网络依赖。
+- 负面：安装包体积（FFmpeg/ffprobe 实测）、未签名警告、Linux 密钥后端差异、ASR 依赖网络（云端）。
 - 约束：不得用同步 safeStorage（46 将移除）；不得把解密 API 暴露给 renderer；诊断包必须脱敏。
 
 ## 备选方案
