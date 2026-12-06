@@ -45,6 +45,7 @@ export {
   consentFilePath,
   grantConsent,
   hasConsent,
+  revokeConsent,
   type ConsentOptions,
   type ConsentRecord,
   type ConsentScope,
