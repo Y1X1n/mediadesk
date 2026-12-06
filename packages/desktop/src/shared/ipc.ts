@@ -726,6 +726,12 @@ export interface DiscussionRunInput {
     speaker?: string | undefined;
     actionObject?: string | undefined;
   }>;
+  referenceSegments?:
+    | Array<{
+        referenceId: string;
+        segments: Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>;
+      }>
+    | undefined;
 }
 
 export interface MediaDeskApi {

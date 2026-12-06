@@ -216,13 +216,23 @@ export class DirectorData {
           actionObject?: string | undefined;
         }>
       | undefined;
+    /** 参考作品的转写段落（来自拆解报告）；缺省为空（核查不得凭空断言）。 */
+    referenceSegments?: Array<{
+      referenceId: string;
+      segments: Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>;
+    }> | undefined;
   }): Promise<DiscussionRoundDto> {
     const angles = (await this.listAngles(input.accountId)).filter((angle) =>
       input.angleIds.includes(angle.angleId),
     );
     const references: ReferenceSource[] = [];
+    const segmentsById = new Map(
+      (input.referenceSegments ?? []).map((entry) => [entry.referenceId, entry.segments]),
+    );
     for (const referenceId of input.referenceIds) {
-      references.push(await this.referenceSource(input.accountId, referenceId));
+      references.push(
+        await this.referenceSource(input.accountId, referenceId, segmentsById.get(referenceId) ?? []),
+      );
     }
     const ownMedia: OwnMediaSegment[] = (input.ownMedia ?? []).map((segment) => ({
       media_id: segment.mediaId,

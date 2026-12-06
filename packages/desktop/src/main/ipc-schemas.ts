@@ -222,6 +222,17 @@ export const directorDiscussionSchema = z
       )
       .max(50)
       .optional(),
+    referenceSegments: z
+      .array(
+        z
+          .object({
+            referenceId: z.string().regex(/^ref_[a-f0-9]{8}$/),
+            segments: z.array(referenceSegmentSchema).max(500),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
   })
   .strict();
 
