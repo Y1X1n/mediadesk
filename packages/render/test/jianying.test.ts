@@ -464,3 +464,52 @@ describe('剪映草稿导出（fixture 母版）', () => {
     }
   });
 });
+
+describe('副轨时间边界（回归：overlay 不得越出段落）', () => {
+  it('恰好到段落末尾合法；超出 1ms 拒绝', async () => {
+    const workspace = await makeWorkspace();
+    try {
+      const adapter = new JianyingAdapter({
+        versions: parseJianyingVersions(versions()),
+        draftRoot: workspace.draftRoot,
+      });
+      const okManifest = parseRenderManifest(
+        manifest({
+          timeline: [
+            {
+              order: 1,
+              role: 'body',
+              source: 'raw',
+              start_ms: 1000,
+              end_ms: 2000,
+              overlay: { media: 'sticker', offset_ms: 400, duration_ms: 600, motion: 'slow_zoom_in' },
+            },
+          ],
+        }),
+      );
+      await expect(
+        adapter.exportDraft({ templateDir: workspace.templateDir, draftName: 'overlay-ok', manifest: okManifest }),
+      ).resolves.toBeDefined();
+
+      const badManifest = parseRenderManifest(
+        manifest({
+          timeline: [
+            {
+              order: 1,
+              role: 'body',
+              source: 'raw',
+              start_ms: 1000,
+              end_ms: 2000,
+              overlay: { media: 'sticker', offset_ms: 400, duration_ms: 601, motion: 'slow_zoom_in' },
+            },
+          ],
+        }),
+      );
+      await expect(
+        adapter.exportDraft({ templateDir: workspace.templateDir, draftName: 'overlay-bad', manifest: badManifest }),
+      ).rejects.toMatchObject({ code: 'MD_JIANYING_EXPORT_INVALID' });
+    } finally {
+      await rm(workspace.root, { recursive: true, force: true });
+    }
+  });
+});
