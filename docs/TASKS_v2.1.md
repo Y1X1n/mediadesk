@@ -1,6 +1,7 @@
 # v2.1 任务树与 Issue 清单（Sprint 2–4）
 
-- 状态：已建单（GitHub Issues + Milestones + Labels 已落地）
+- 状态：Sprint 2 ✅ 完成；Sprint 3 🟡 主体完成（#23/#27/#28 未完）；Sprint 4 🟡 #30 评审中
+- 实时状态总览见 [`docs/STATUS.md`](STATUS.md)
 - 基线：`main` @ `ae5dfe3`（Sprint 1 验收归档；D1–D14 PASS）
 - 依据：`docs/PRD_v2.1.md`、`docs/DEV_SPEC_v2.1.md`、ADR-0007~0010
 - 建单日期：2026-12-05
@@ -135,13 +136,12 @@ gh label list -R Y1X1n/mediadesk --limit 100
 gh pr list -R Y1X1n/mediadesk --state all --limit 30
 ```
 
-## 7. 当前状态
+## 7. 当前状态（2026-12-06 更新）
 
-- Milestones：`Sprint 2`(#2)、`Sprint 3`(#3)、`Sprint 4`(#4) 均 open；`Sprint 1`(#1) 保留。
-- Issues：#17–#31 功能 Issue 均 open；#32 Epic open；功能 Issue 均挂对应 Sprint。
-- Labels 新增/复用：`sprint/2`、`sprint/3`、`sprint/4`、`area/agents`、`area/materials`、`area/asr`、`area/render`、`area/packaging`、`priority/p1`；沿用 `type/feature`、`type/epic`、`priority/p0`。
-- PR：未创建。
-- 代码：未写实现；未改 Sprint 1 已验收行为；`README.md` 已更新为 Sprint 1 真实命令与桌面启动方式；`config/providers.example.json` 已补并按 §4.2 校验通过。
+- 已合并：#17(#33)、#19(#34)、#18(#35)、#20(#36)、#22(#54)、#25(#55)、#38(#56)、#21(#57)、#40(#58)、#24(#59)、#41(#60)、#44(#61)、#62(#63)、#42(#64)、#26(#65)、#43(#66)、#45(#67)。
+- 评审中：#46(#68)、#49(#69)、#37(#70)、#30(#71)。
+- 未完成：#23（本地 ASR，开发中）、#27（剪映导出，开发中）、#28（依赖 #23/#27）、#29（依赖 #28）、#31（依赖 #30）、#39（依赖 #37）、#47/#48/#50/#51/#52（v2.2 剩余）。
+- 详细状态与外部依赖见 `docs/STATUS.md`。
 
 ## 8. 备注与风险
 

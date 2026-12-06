@@ -25,6 +25,9 @@ const REWRITE_EVIDENCE = fileURLToPath(
 const DECONSTRUCT_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.2/deconstruct-ui', import.meta.url),
 );
+const VIDEO_DISABLED_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v3.0/disable-video', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -42,6 +45,7 @@ test.beforeAll(async () => {
   await mkdir(RADAR_EVIDENCE, { recursive: true });
   await mkdir(REWRITE_EVIDENCE, { recursive: true });
   await mkdir(DECONSTRUCT_EVIDENCE, { recursive: true });
+  await mkdir(VIDEO_DISABLED_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -62,6 +66,7 @@ async function launch(root: string, env: NodeJS.ProcessEnv = {}): Promise<Launch
     env: {
       ...process.env,
       ...FIXTURE_ENV,
+      MEDESK_E2E: '1',
       MEDESK_E2E_APP_DIR: join(root, '.task-state'),
       ...env,
     },
@@ -176,6 +181,11 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expect(page.getByTestId('waiting-badge').first()).toBeVisible();
     await expect(page.getByTestId('stepper')).toBeVisible();
     await expect(page.getByTestId('step-item')).toHaveCount(6);
+    // v3.0：视频能力默认禁用，入口不可见、仅显示禁用说明。
+    await expect(page.getByTestId('video-capability-disabled')).toBeVisible();
+    await expect(page.getByTestId('video-capability-disabled')).toContainText('不生成视频');
+    await expect(page.getByTestId('video-disabled-step4-5')).toBeVisible();
+    await expect(page.getByRole('button', { name: /渲染|剪映|成片/ })).toHaveCount(0);
     await expect(page.getByTestId('agent-placeholder')).toContainText('Agent 未接入（Sprint 2）');
     await expect(page.getByTestId('agent-placeholder').locator('textarea')).toBeDisabled();
 
@@ -183,6 +193,12 @@ test('两个账号切换、6 列看板、详情、非法卡与截图', async () 
     await expectSixColumnsFullyVisible(page);
     await page.screenshot({
       path: join(EVIDENCE, 'desktop-populated-1440x900.png'),
+      fullPage: false,
+    });
+    // 视频禁用说明可见即证据（入口不存在已在上面断言）。
+    await page.getByTestId('video-capability-disabled').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(VIDEO_DISABLED_EVIDENCE, 'desktop-video-disabled-1440x900.png'),
       fullPage: false,
     });
 

@@ -23,7 +23,8 @@
     "zod": "4.6.7",
     "@mediadesk/radar": "workspace:*",
     "@mediadesk/deconstruct": "workspace:*",
-    "@mediadesk/credits": "workspace:*"
+    "@mediadesk/credits": "workspace:*",
+    "@mediadesk/connectors": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

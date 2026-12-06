@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { z } from 'zod';
-import { resolveAppStateDir, toMdeskError } from '@mediadesk/core';
+import { loadCapabilities, resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
   CreateSheetTaskInput,
   ScriptTaskInput,
@@ -13,6 +13,7 @@ import type {
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
+import { ConnectorData } from './connectors.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { OnboardingStore } from './onboarding.js';
@@ -24,6 +25,9 @@ import { createTaskExecutors } from './workflows.js';
 import {
   accountInput,
   artifactPreviewInputSchema,
+  connectorAccountSchema,
+  connectorConnectSchema,
+  connectorListSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
   deconstructCreateSheetSchema,
@@ -108,16 +112,22 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     (globalThis as unknown as { __mdeskSecureForE2e?: SecureStore }).__mdeskSecureForE2e = secure;
   }
   const deconstruct = new DeconstructData({ root: context.root, appDir });
+  const connectors = new ConnectorData({ appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       const fixture = process.env['MEDESK_E2E_FIXTURE'] === '1';
+      const capabilities = await loadCapabilities(context.root, process.env);
       return {
         version: context.version,
         // 渲染进程只需要显示名；真实绝对 root 仅保留在 main 进程。
         root: basename(context.root) || '<root>',
         offline: true as const,
         fixture,
+        capabilities: {
+          videoRender: capabilities.video_render,
+          jianyingExport: capabilities.jianying_export,
+        },
       };
     });
   });
@@ -400,6 +410,35 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const filter = parseInput(radarFilterSchema, payload ?? {});
       return radar.exportCsv(stripUndefined(filter));
+    });
+  });
+
+
+  ipcMain.handle('mdesk:connectors:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorListSchema, payload ?? {});
+      return { accounts: await connectors.list(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:connect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorConnectSchema, payload);
+      return connectors.connect(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:verify', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.verify(input.platformAccountId, input.accountId);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:disconnect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.disconnect(input.platformAccountId);
     });
   });
 }

@@ -21,6 +21,18 @@ export {
   type RunDoctorOptions,
 } from './services/doctor.js';
 export { createLogger, redact, redactText, type LogLevel, type Logger, type LoggerOptions } from './logger.js';
+export {
+  CAPABILITIES_RELATIVE_PATH,
+  CAPABILITY_ENV,
+  CAPABILITY_LABELS,
+  DEFAULT_CAPABILITIES,
+  assertCapability,
+  loadCapabilities,
+  resolveCapabilities,
+  type Capabilities,
+  type CapabilitiesFile,
+  type CapabilityName,
+} from './capabilities.js';
 export { err, isErr, isOk, ok, unwrap, type Result } from './result.js';
 export {
   APP_DIR_NAME,

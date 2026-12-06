@@ -4,6 +4,8 @@ import type {
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
+  ConnectorAccountDto,
+  ConnectorVerifyResultDto,
   DeconstructCreateSheetResult,
   DeconstructReportDto,
   MediaDeskApi,
@@ -35,6 +37,18 @@ const api: MediaDeskApi = {
   accounts: {
     list: () =>
       ipcRenderer.invoke('mdesk:accounts:list', {}) as Promise<UiResult<AccountsDto>>,
+  },
+  connectors: {
+    list: (input) =>
+      ipcRenderer.invoke('mdesk:connectors:list', input ?? {}) as Promise<
+        UiResult<{ accounts: ConnectorAccountDto[] }>
+      >,
+    connect: (input) =>
+      ipcRenderer.invoke('mdesk:connectors:connect', input) as Promise<UiResult<ConnectorAccountDto>>,
+    verify: (input) =>
+      ipcRenderer.invoke('mdesk:connectors:verify', input) as Promise<UiResult<ConnectorVerifyResultDto>>,
+    disconnect: (input) =>
+      ipcRenderer.invoke('mdesk:connectors:disconnect', input) as Promise<UiResult<ConnectorAccountDto>>,
   },
   sheets: {
     list: (input) =>
