@@ -5,9 +5,11 @@ interface Props {
   detail: SheetReadDto;
   onTask(task: TaskDto): void;
   onRefresh(): void;
+  /** v3.0：视频能力默认禁用；关闭时 Step 4–5 仅保留字幕与提词，并显示禁用说明。 */
+  videoDisabled?: boolean;
 }
 
-export function WorkflowPanel({ detail, onTask, onRefresh }: Props) {
+export function WorkflowPanel({ detail, onTask, onRefresh, videoDisabled = true }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
@@ -77,6 +79,11 @@ export function WorkflowPanel({ detail, onTask, onRefresh }: Props) {
     <section className="workflow-panel" data-testid="workflow-panel" aria-label="Step 1–3 生产操作">
       <div className="panel-heading"><h3>生产操作</h3><span className="panel-hint">Step 1–3</span></div>
       {message !== null && <p className="form-hint" data-testid="workflow-message">{message}</p>}
+      {videoDisabled && (
+        <p className="form-hint capability-disabled-note" data-testid="video-capability-disabled">
+          v3.0 不生成视频、不拆分视频；Step 4–5 仅保留字幕与提词稿。
+        </p>
+      )}
 
       <div className="workflow-step">
         <div className="workflow-step-head">
@@ -161,6 +168,11 @@ export function WorkflowPanel({ detail, onTask, onRefresh }: Props) {
           {isPrepped ? '重新生成筹备产物' : '生成筹备产物（fixture 配图）'}
         </button>
         {isScripted && <p className="form-hint">Step 2 已选定，可生成提词器、拍摄清单与 mock 配图。</p>}
+        {videoDisabled && (
+          <p className="muted" data-testid="video-disabled-step4-5">
+            视频生成已禁用：Step 4–5 不再提供成片渲染与剪映导出入口，仅保留字幕与提词稿。
+          </p>
+        )}
         {generatedImages.length > 0 && (
           <div className="generated-images" data-testid="generated-images">
             {generatedImages.map((image) => (

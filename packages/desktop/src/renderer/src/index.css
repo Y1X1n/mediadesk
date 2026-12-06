@@ -1818,3 +1818,9 @@ kbd {
   gap: 12px;
   font-size: 11px;
 }
+
+.capability-disabled-note {
+  border-left: 3px solid var(--warning, #b7791f);
+  padding: 6px 8px;
+  background: color-mix(in srgb, var(--warning, #b7791f) 10%, transparent);
+}

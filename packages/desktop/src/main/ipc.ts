@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { z } from 'zod';
-import { resolveAppStateDir, toMdeskError } from '@mediadesk/core';
+import { loadCapabilities, resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
   CreateSheetTaskInput,
   ScriptTaskInput,
@@ -99,12 +99,17 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       const fixture = process.env['MEDESK_E2E_FIXTURE'] === '1';
+      const capabilities = await loadCapabilities(context.root, process.env);
       return {
         version: context.version,
         // 渲染进程只需要显示名；真实绝对 root 仅保留在 main 进程。
         root: basename(context.root) || '<root>',
         offline: true as const,
         fixture,
+        capabilities: {
+          videoRender: capabilities.video_render,
+          jianyingExport: capabilities.jianying_export,
+        },
       };
     });
   });

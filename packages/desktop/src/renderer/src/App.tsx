@@ -835,6 +835,7 @@ export default function App() {
                 <WorkflowPanel
                   detail={detail}
                   onTask={handleTaskCreated}
+                  videoDisabled={info?.capabilities.videoRender !== true}
                   onRefresh={() => {
                     if (selectedAccountId !== null && selectedSheetId !== null) {
                       void loadDetail(selectedAccountId, selectedSheetId);
