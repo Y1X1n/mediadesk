@@ -165,6 +165,29 @@ export function DiscussionPanel({ accountId }: Props) {
     }
   };
 
+  const adopt = async (): Promise<void> => {
+    if (accountId === null || decisionTarget === null) {
+      return;
+    }
+    setDeciding(true);
+    setDecisionError(null);
+    try {
+      const response = await window.mdesk.director.adopt({ accountId, proposalId: decisionTarget });
+      if (!response.ok) {
+        setDecisionError(response.error);
+        return;
+      }
+      setDecisionMessage(
+        response.data.created
+          ? `已立项：新建制片单 ${response.data.sheetId}（1_brief）`
+          : `提案已立项，返回既有制片单 ${response.data.sheetId}（幂等，不重复建单）`,
+      );
+      await loadProposals();
+    } finally {
+      setDeciding(false);
+    }
+  };
+
   const run = async (): Promise<void> => {
     if (accountId === null) {
       setError({ code: 'MD_DIRECTOR_INVALID', message: '请先选择账号' });
@@ -510,6 +533,15 @@ export function DiscussionPanel({ accountId }: Props) {
                   onClick={() => void resubmit()}
                 >
                   补证后重新送审
+                </button>
+                <button
+                  type="button"
+                  className="primary-button"
+                  data-testid="decision-adopt"
+                  disabled={deciding || target?.status !== 'approved' || target?.sheetId !== null}
+                  onClick={() => void adopt()}
+                >
+                  进入制片单（立项）
                 </button>
               </div>
             </div>

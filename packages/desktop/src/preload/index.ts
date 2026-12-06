@@ -82,6 +82,10 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:director:decide', input) as Promise<UiResult<DecisionHistoryDto>>,
     resubmit: (input) =>
       ipcRenderer.invoke('mdesk:director:resubmit', input) as Promise<UiResult<ProposalSummaryDto>>,
+    adopt: (input) =>
+      ipcRenderer.invoke('mdesk:director:adopt', input) as Promise<
+        UiResult<{ proposalId: string; sheetId: string; created: boolean }>
+      >,
     keepReference: (input) =>
       ipcRenderer.invoke('mdesk:director:keep-reference', input) as Promise<UiResult<{ referenceId: string }>>,
   },

@@ -825,6 +825,7 @@ export interface ProposalSummaryDto {
   objections: Array<{ by: string; reason: string; at: string }>;
   gaps: Array<{ kind: string; note: string }>;
   decisionId: string | null;
+  sheetId: string | null;
   updatedAt: string;
 }
 
@@ -995,6 +996,14 @@ export interface MediaDeskApi {
     }): Promise<UiResult<DecisionHistoryDto>>;
     /** F04 补证后重新送审：needs_evidence → reviewing。 */
     resubmit(input: { accountId: string; proposalId: string }): Promise<UiResult<ProposalSummaryDto>>;
+    /** F05 立项：已批准提案 → 1_brief 制片单（幂等）。 */
+    adopt(input: {
+      accountId: string;
+      proposalId: string;
+      coreStory?: string | undefined;
+      ownMediaIds?: string[] | undefined;
+      timeRange?: { start_ms: number; end_ms: number } | undefined;
+    }): Promise<UiResult<{ proposalId: string; sheetId: string; created: boolean }>>;
   };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;

@@ -16,6 +16,7 @@ import {
   createFixtureDiscussionEngine,
   decideProposal,
   extractAngle,
+  fileProposal,
   listDecisions,
   listProposals,
   resubmitProposal,
@@ -119,6 +120,7 @@ function toProposalSummaryDto(proposal: Proposal): ProposalSummaryDto {
     })),
     gaps: proposal.gaps.map((gap) => ({ kind: gap.kind, note: gap.note })),
     decisionId: proposal.decision_id ?? null,
+    sheetId: proposal.sheet_id ?? null,
     updatedAt: proposal.updated_at,
   };
 }
@@ -500,5 +502,24 @@ export class DirectorData {
       now: () => this.now(),
     });
     return toProposalSummaryDto(proposal);
+  }
+
+  /** F05 立项：已批准提案 → 1_brief 制片单（幂等）。 */
+  async adopt(input: {
+    accountId: string;
+    proposalId: string;
+    coreStory?: string | undefined;
+    ownMediaIds?: string[] | undefined;
+    timeRange?: { start_ms: number; end_ms: number } | undefined;
+  }): Promise<{ proposalId: string; sheetId: string; created: boolean }> {
+    const result = await fileProposal(this.options.root, {
+      accountId: input.accountId,
+      proposalId: input.proposalId,
+      ...(input.coreStory === undefined ? {} : { coreStory: input.coreStory }),
+      ...(input.ownMediaIds === undefined ? {} : { ownMediaIds: input.ownMediaIds }),
+      ...(input.timeRange === undefined ? {} : { timeRange: input.timeRange }),
+      now: () => this.now(),
+    });
+    return { proposalId: result.proposalId, sheetId: result.sheetId, created: result.created };
   }
 }
