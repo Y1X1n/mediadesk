@@ -114,7 +114,12 @@ export interface ArtifactPreviewDto {
   truncated: boolean;
 }
 
-export type TaskType = 'sheet_new' | 'script_generate' | 'sheet_select' | 'prep_generate';
+export type TaskType =
+  | 'sheet_new'
+  | 'script_generate'
+  | 'sheet_select'
+  | 'prep_generate'
+  | 'deconstruct';
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
 export interface TaskLogDto {
@@ -345,6 +350,31 @@ export interface RewriteScoreDto {
   disclaimer: string;
 }
 
+export type DeconstructVariantStyle = 'oral' | 'insight' | 'story';
+
+export interface DeconstructVariantDto {
+  variantId: 'v1' | 'v2' | 'v3';
+  style: DeconstructVariantStyle;
+  title: string;
+  hook: string;
+  bodyMarkdown: string;
+  cta: string;
+  estimatedDurationSec: number;
+  deaiPassed: boolean;
+}
+
+export interface DeconstructScoreItemDto {
+  key: 'hook' | 'structure' | 'reuse' | 'speakability';
+  score: number;
+  reason: string;
+}
+
+export interface RewriteScoreDto {
+  total: number;
+  items: RewriteScoreItemDto[];
+  disclaimer: string;
+}
+
 export interface RewriteTitleDto {
   title: string;
   style: 'curiosity' | 'result' | 'conflict' | 'howto' | 'question' | 'list';
@@ -423,6 +453,87 @@ export interface RewriteDeconstructSourceDto {
   comments: RewriteCommentInput[];
 }
 
+export interface DeconstructScoreDto {
+  total: number;
+  items: DeconstructScoreItemDto[];
+  disclaimer: string;
+}
+
+export interface DeconstructVariantFailureDto {
+  variantId: 'v1' | 'v2' | 'v3';
+  style: DeconstructVariantStyle;
+  code: string;
+  message: string;
+}
+
+export interface DeconstructHookDto {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  why: string;
+}
+
+export interface DeconstructStructureDto {
+  role: string;
+  start_ms: number;
+  end_ms: number;
+  summary: string;
+  quote: string;
+}
+
+export interface DeconstructEmotionTurnDto {
+  at_ms: number;
+  emotion: string;
+  reason: string;
+  quote: string;
+}
+
+export interface DeconstructPainPointDto {
+  text: string;
+  count: number;
+  comment_ids: string[];
+}
+
+export interface DeconstructReportDto {
+  accountId: string;
+  sheetId: string;
+  sourceKind: string;
+  durationMs: number;
+  transcriptChars: number;
+  segments: number;
+  hook: DeconstructHookDto;
+  structure: DeconstructStructureDto[];
+  emotionTurns: DeconstructEmotionTurnDto[];
+  conversion: { cta: string | null; design: string };
+  commentsUsed: number;
+  painPoints: DeconstructPainPointDto[];
+  reuseSuggestions: string[];
+  variants: DeconstructVariantDto[];
+  variantFailures: DeconstructVariantFailureDto[];
+  score: DeconstructScoreDto | null;
+  cacheHit: boolean;
+  cacheExpiresAt: string | null;
+  disclaimer: string;
+  createdAt: string;
+  reportFile: string;
+}
+
+export interface DeconstructRunInput {
+  accountId: string;
+  sheetId: string;
+}
+
+export interface DeconstructCreateSheetInput {
+  accountId: string;
+  sheetId: string;
+  goal: 'traffic' | 'persona' | 'conversion';
+}
+
+export interface DeconstructCreateSheetResult {
+  sheetId: string;
+  accountId: string;
+}
+
 export interface MediaDeskApi {
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
@@ -467,6 +578,11 @@ export interface MediaDeskApi {
       accountId: string;
       sheetId: string;
     }): Promise<UiResult<RewriteDeconstructSourceDto>>;
+  };
+  deconstruct: {
+    read(input: DeconstructRunInput): Promise<UiResult<DeconstructReportDto>>;
+    run(input: DeconstructRunInput): Promise<UiResult<DeconstructReportDto>>;
+    createSheet(input: DeconstructCreateSheetInput): Promise<UiResult<DeconstructCreateSheetResult>>;
   };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;

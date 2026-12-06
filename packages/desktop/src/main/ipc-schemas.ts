@@ -27,6 +27,12 @@ export const selectTaskSchema = scriptTaskSchema
   .extend({ variantId: z.enum(['v1', 'v2', 'v3']) })
   .strict();
 
+export const deconstructCreateSheetSchema = sheetInput
+  .extend({ goal: z.enum(['traffic', 'persona', 'conversion']) })
+  .strict();
+
+export const clipboardWriteSchema = z.object({ text: z.string().min(1).max(200_000) }).strict();
+
 export const taskFilterSchema = z
   .object({
     status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),
@@ -70,8 +76,6 @@ export const radarAddTopicSchema = z
 export const radarRemoveTopicSchema = z
   .object({ accountId: accountIdSchema, topicId: radarItemIdSchema })
   .strict();
-
-export const clipboardWriteSchema = z.object({ text: z.string().min(1).max(200_000) }).strict();
 
 const rewriteCommentSchema = z
   .object({

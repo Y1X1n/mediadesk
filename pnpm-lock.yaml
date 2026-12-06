@@ -246,6 +246,9 @@ importers:
       '@mediadesk/materials':
         specifier: workspace:*
         version: link:../materials
+      '@mediadesk/render':
+        specifier: workspace:*
+        version: link:../render
       '@mediadesk/subtitle':
         specifier: workspace:*
         version: link:../subtitle
@@ -325,6 +328,9 @@ importers:
       '@mediadesk/credits':
         specifier: workspace:*
         version: link:../credits
+      '@mediadesk/deconstruct':
+        specifier: workspace:*
+        version: link:../deconstruct
       '@mediadesk/radar':
         specifier: workspace:*
         version: link:../radar

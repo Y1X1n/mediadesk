@@ -25,6 +25,7 @@ import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
 import { RewritePanel } from './components/RewritePanel';
+import { DeconstructPanel } from './components/DeconstructPanel';
 
 const COLUMNS = [
   { status: '1_brief', number: 1, label: '立项', tone: 'grey' },
@@ -172,7 +173,7 @@ export default function App() {
   const [showNewSheet, setShowNewSheet] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewDto | null>(null);
-  const [view, setView] = useState<'board' | 'radar' | 'rewrite'>('board');
+  const [view, setView] = useState<'board' | 'radar' | 'rewrite' | 'deconstruct'>('board');
 
   const sheetRequest = useRef(0);
   const selectedAccountRef = useRef<string | null>(null);
@@ -510,6 +511,15 @@ export default function App() {
           >
             文案改写
           </button>
+          <button
+            type="button"
+            className={`nav-tab${view === 'deconstruct' ? ' active' : ''}`}
+            data-testid="nav-deconstruct"
+            aria-pressed={view === 'deconstruct'}
+            onClick={() => setView('deconstruct')}
+          >
+            视频拆解
+          </button>
         </nav>
         <div className="topbar-actions">
           <button
@@ -545,6 +555,10 @@ export default function App() {
       ) : view === 'rewrite' ? (
         <main className="radar-area">
           <RewritePanel accountId={selectedAccountId} accounts={accounts} />
+        </main>
+      ) : view === 'deconstruct' ? (
+        <main className="radar-area">
+          <DeconstructPanel accountId={selectedAccountId} accounts={accounts} />
         </main>
       ) : (
         <main className="three-columns">

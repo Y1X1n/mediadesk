@@ -141,11 +141,21 @@ export {
 export {
   DECONSTRUCT_PARAMS_VERSION,
   DECONSTRUCT_SOURCE_KINDS,
+  DECONSTRUCT_SCORE_DISCLAIMER,
+  DECONSTRUCT_SCORE_KEYS,
+  DECONSTRUCT_VARIANT_LABELS,
+  DECONSTRUCT_VARIANT_STYLES,
   deconstructReportSchema,
+  deconstructScoreSchema,
+  deconstructVariantSchema,
   parseDeconstructReport,
   type DeconstructReport,
+  type DeconstructScore,
+  type DeconstructScoreItem,
   type DeconstructSourceKind,
   type DeconstructTranscriptSegment,
+  type DeconstructVariant,
+  type DeconstructVariantStyle,
 } from './deconstruct.js';
 export {
   REWRITE_SECTIONS,

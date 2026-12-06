@@ -147,6 +147,7 @@ export async function runRenderCommand(command: RenderCommand): Promise<{ stdout
         windowsHide: true,
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
+        ...(command.cwd === undefined ? {} : { cwd: command.cwd }),
       });
     } catch (error) {
       reject(

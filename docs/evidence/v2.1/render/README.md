@@ -5,3 +5,4 @@
 - `ffprobe-sample.json`：`lavfi` 合成 1080×1920/30fps H.264 + AAC 样本的 ffprobe JSON（样本文件不入库）。
 - `packaging-contract.md`：打包与 GPL/许可风险说明。
 - `render-tests.log`：测试命令、数量与结果（由实现生成）。
+- `pipeline/`：S3-5 成片管线实测证据（真实 ffprobe JSON、响度、关键帧、manifest.used、滤镜链与失败语义），见 `pipeline/README.md`。

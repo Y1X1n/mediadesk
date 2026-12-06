@@ -12,6 +12,7 @@ import type {
 } from '../shared/ipc.js';
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
+import { DeconstructData } from './deconstruct.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { TaskQueue } from './tasks.js';
@@ -21,6 +22,7 @@ import {
   artifactPreviewInputSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
+  deconstructCreateSheetSchema,
   emptyInput,
   parseInput,
   scriptTaskSchema,
@@ -92,6 +94,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   await queue.init();
   const radar = await RadarData.create({ root: context.root, appDir });
   const rewrite = new RewriteData({ root: context.root, appDir });
+  const deconstruct = new DeconstructData({ root: context.root, appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -246,6 +249,27 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(sheetInput, payload);
       return rewrite.sourceFromDeconstruct(input.accountId, input.sheetId);
+    });
+  });
+
+  ipcMain.handle('mdesk:deconstruct:read', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return deconstruct.readReport(input.accountId, input.sheetId);
+    });
+  });
+
+  ipcMain.handle('mdesk:deconstruct:run', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return deconstruct.run(input.accountId, input.sheetId);
+    });
+  });
+
+  ipcMain.handle('mdesk:deconstruct:create-sheet', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(deconstructCreateSheetSchema, payload);
+      return deconstruct.createSheetFromReport(input);
     });
   });
 

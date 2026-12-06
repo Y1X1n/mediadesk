@@ -4,6 +4,8 @@ import type {
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
+  DeconstructCreateSheetResult,
+  DeconstructReportDto,
   MediaDeskApi,
   RewriteDeconstructSourceDto,
   RewriteFinalizeResultDto,
@@ -85,6 +87,16 @@ const api: MediaDeskApi = {
     deconstructSource: (input) =>
       ipcRenderer.invoke('mdesk:rewrite:deconstruct-source', input) as Promise<
         UiResult<RewriteDeconstructSourceDto>
+      >,
+  },
+  deconstruct: {
+    read: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:read', input) as Promise<UiResult<DeconstructReportDto>>,
+    run: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:run', input) as Promise<UiResult<DeconstructReportDto>>,
+    createSheet: (input) =>
+      ipcRenderer.invoke('mdesk:deconstruct:create-sheet', input) as Promise<
+        UiResult<DeconstructCreateSheetResult>
       >,
   },
   radar: {

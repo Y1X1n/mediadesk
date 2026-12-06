@@ -128,6 +128,7 @@ export {
   extractNumberTokens,
   loadDeaiBlacklist,
   runDeaiStages,
+  sameNumbers,
   scanBlacklist,
   type DeaiBlacklist,
   type DeaiStageOptions,

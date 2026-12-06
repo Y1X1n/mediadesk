@@ -9,18 +9,36 @@ export {
 } from './errors.js';
 export { buildAnalysisPrompt } from './prompt.js';
 export {
+  DECONSTRUCT_CACHE_TTL_MS,
+  DECONSTRUCT_DEFAULT_CREDIT_UNITS,
   DECONSTRUCT_REPORT_FILE,
   MAX_SEGMENTS,
   MAX_SOURCE_CHARS,
   assertAuthorizedComments,
   buildProvidedSource,
   cacheKey,
+  commentsHashOf,
   deconstruct,
   loadSourceFromSheet,
   painPointsFromComments,
   readDeconstructReport,
   reportPath,
+  writeVariantArtifacts,
 } from './service.js';
+export {
+  DECONSTRUCT_STYLES,
+  assertVariantFacts,
+  buildDeconstructVariants,
+  buildVariantPrompt,
+  scoreDeconstructReport,
+  validateVariantDraft,
+  type BuildVariantOptions,
+  type BuildVariantResult,
+  type DeconstructVariantDraft,
+  type DeconstructVariantEngine,
+  type DeconstructVariantFailure,
+  type DeconstructVariantInput,
+} from './variants.js';
 export type {
   AuthorizedComment,
   DeconstructAnalysis,

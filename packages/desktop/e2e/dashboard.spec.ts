@@ -22,6 +22,9 @@ const RADAR_EVIDENCE = fileURLToPath(
 const REWRITE_EVIDENCE = fileURLToPath(
   new URL('../../../docs/evidence/v2.2/rewrite-ui', import.meta.url),
 );
+const DECONSTRUCT_EVIDENCE = fileURLToPath(
+  new URL('../../../docs/evidence/v2.2/deconstruct-ui', import.meta.url),
+);
 const FIXTURE_ENV = {
   MEDESK_E2E_FIXTURE: '1',
   MEDIADESK_OFFLINE: '1',
@@ -38,6 +41,7 @@ test.beforeAll(async () => {
   await mkdir(WORKFLOW_EVIDENCE, { recursive: true });
   await mkdir(RADAR_EVIDENCE, { recursive: true });
   await mkdir(REWRITE_EVIDENCE, { recursive: true });
+  await mkdir(DECONSTRUCT_EVIDENCE, { recursive: true });
 });
 
 test.afterAll(async () => {
@@ -309,6 +313,8 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
       'clipboard',
       'radar',
       'rewrite',
+      'deconstruct',
+      'radar',
       'sheet',
       'sheets',
       'tasks',
@@ -603,6 +609,67 @@ test('文案改写：六点/3 版/过检/评分/标题 → 定稿写入 script_f
       window.scrollTo(0, 0);
     });
     await captureCssScreenshot(page, join(REWRITE_EVIDENCE, 'rewrite-workspace-1440x900.png'));
+
+    await page.getByTestId('nav-board').click();
+    await expect(page.getByTestId('board')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('视频拆解：报告 → 3 版 → 评分 → 复制 → 加入选题；1440×900 不回退', async () => {
+  const { app, page } = await launch(fixtures.deconstruct);
+  try {
+    const dpr = await assertWorkflowViewport(app, page);
+    await page.getByTestId('nav-deconstruct').click();
+    await expect(page.getByTestId('deconstruct-page')).toBeVisible();
+    await expect(page.getByTestId('deconstruct-sheet')).toHaveValue('20260103_090000_dddd');
+
+    await page.getByTestId('deconstruct-run').click();
+    await expect(page.getByTestId('deconstruct-report')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('deconstruct-hook')).toContainText('三小时卖出三十份');
+    await expect(page.getByTestId('deconstruct-structure-node')).toHaveCount(3);
+    await expect(page.getByTestId('deconstruct-variant')).toHaveCount(3);
+    await expect(page.getByTestId('deconstruct-variant').filter({ hasText: '口语' })).toContainText(
+      '三小时卖出三十份',
+    );
+    await expect(page.getByTestId('deconstruct-score-total')).toContainText('/100');
+    await expect(page.getByTestId('deconstruct-score-item')).toHaveCount(4);
+    await expect(page.getByTestId('deconstruct-score-disclaimer')).toContainText('不代表平台官方');
+    await expect(page.getByTestId('deconstruct-no-pain-points')).toContainText('不编造');
+
+    // 二次运行命中缓存免扣
+    await page.getByTestId('deconstruct-run').click();
+    await expect(page.getByTestId('deconstruct-message')).toContainText('缓存命中');
+
+    // 复制（Electron 下剪贴板可用）
+    await page.getByTestId('deconstruct-copy').first().click();
+    await expect(page.getByTestId('deconstruct-copy').first()).toContainText('已复制');
+
+    // 加入选题：新建 1_brief 制片单
+    await page.getByTestId('deconstruct-add-to-sheet').click();
+    await expect(page.getByTestId('deconstruct-message')).toContainText('已加入选题');
+
+    const layout = await page.evaluate(() => {
+      const element = document.querySelector('[data-testid="deconstruct-page"]');
+      return element === null
+        ? null
+        : { scrollWidth: element.scrollWidth, clientWidth: element.clientWidth };
+    });
+    expect(layout).not.toBeNull();
+    expect(layout?.scrollWidth ?? 0).toBeLessThanOrEqual(1440);
+    expect(dpr).toBeGreaterThanOrEqual(1);
+    // 截图前回到顶部（滚动容器可能是 main），证据展示完整页头与报告。
+    await page.evaluate(() => {
+      const target = document.querySelector('[data-testid="deconstruct-page"]');
+      let node: HTMLElement | null = target as HTMLElement | null;
+      while (node !== null) {
+        node.scrollTop = 0;
+        node = node.parentElement;
+      }
+      window.scrollTo(0, 0);
+    });
+    await captureCssScreenshot(page, join(DECONSTRUCT_EVIDENCE, 'deconstruct-workspace-1440x900.png'));
 
     await page.getByTestId('nav-board').click();
     await expect(page.getByTestId('board')).toBeVisible();

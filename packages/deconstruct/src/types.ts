@@ -1,7 +1,20 @@
-import type { DeconstructReport, DeconstructSourceKind } from '@mediadesk/core';
+import type {
+  DeconstructReport,
+  DeconstructScore,
+  DeconstructSourceKind,
+  DeconstructVariant,
+  DeconstructVariantStyle,
+} from '@mediadesk/core';
 import type { AuthorizedComment } from '@mediadesk/core';
 
-export type { AuthorizedComment, DeconstructReport, DeconstructSourceKind };
+export type {
+  AuthorizedComment,
+  DeconstructReport,
+  DeconstructScore,
+  DeconstructSourceKind,
+  DeconstructVariant,
+  DeconstructVariantStyle,
+};
 
 export interface DeconstructSegment {
   start_ms: number;
@@ -76,12 +89,22 @@ export interface DeconstructOptions {
   accountId: string;
   sheetId: string;
   engine: DeconstructEngine;
+  /** 可选的 3 版新稿引擎；提供时生成 variants/ 并写评分。 */
+  variantEngine?: import('./variants.js').DeconstructVariantEngine;
+  /** 3 版风格顺序；默认 oral/insight/story。 */
+  variantStyles?: readonly DeconstructVariantStyle[];
+  /** 去 AI 味黑名单；缺省读取仓库 config/deai_blacklist.json。 */
+  deaiBlacklist?: import('@mediadesk/core').DeaiBlacklist;
+  /** 3 版生成失败重试次数；默认 1。 */
+  variantMaxRetries?: number;
   /** 直接提供源（已解析 asr.json / 授权导出）；缺省时从 sheet.step4_asr 读取。 */
   source?: DeconstructSource;
   comments?: AuthorizedComment[];
   systemPrompt?: string;
   cache?: DeconstructCacheStore;
   credits?: DeconstructCreditLedger;
+  /** 预扣单位；缺省 DECONSTRUCT_DEFAULT_CREDIT_UNITS（2，与 #38 成本表一致）。 */
+  creditUnits?: number;
   now?: () => Date;
   appDir?: string;
   signal?: AbortSignal;

@@ -12,6 +12,7 @@ export interface DesktopFixtures {
   emptySheets: string;
   radar: string;
   radarEmpty: string;
+  deconstruct: string;
   rewrite: string;
 }
 
@@ -227,10 +228,13 @@ export async function createDesktopFixtures(): Promise<DesktopFixtures> {
   await seedRadar(radar);
   await mkdir(radarEmpty, { recursive: true });
 
+  const deconstruct = join(SANDBOX, 'deconstruct');
+  await seedDeconstruct(deconstruct);
+
   const rewrite = join(SANDBOX, 'rewrite');
   await seedRewrite(rewrite);
 
-  return { populated, empty, emptySheets, radar, radarEmpty, rewrite };
+  return { populated, empty, emptySheets, radar, radarEmpty, deconstruct, rewrite };
 }
 
 function radarItem(
@@ -334,6 +338,54 @@ async function seedRadar(root: string): Promise<void> {
       'utf8',
     );
   }
+}
+
+async function seedDeconstruct(root: string): Promise<void> {
+  await initAccount({
+    root,
+    id: 'acc_decui',
+    mode: 1,
+    name: '拆解演示号',
+    role: '店主',
+    audience: '本地顾客',
+  });
+  const sheetId = '20260103_090000_dddd';
+  const sheetDir = join(root, 'workspaces', 'acc_decui', 'sheets', sheetId);
+  await mkdir(sheetDir, { recursive: true });
+  await writeFile(
+    join(sheetDir, 'sheet.json'),
+    JSON.stringify({
+      schema_version: 1,
+      sheet_id: sheetId,
+      account_id: 'acc_decui',
+      status: '3_prepped',
+      created_at: '2026-01-03T09:00:00.000Z',
+      updated_at: '2026-01-03T09:00:00.000Z',
+      status_history: [{ from: null, to: '3_prepped', at: '2026-01-03T09:00:00.000Z' }],
+      step1_brief: { core_story: '三小时卖出三十份的真实一天。' },
+      step4_asr: {
+        raw_video_path: 'media/raw.mp4',
+        asr_segments_file: 'asr.json',
+        asr_segments_count: 3,
+      },
+    }),
+    'utf8',
+  );
+  await writeFile(
+    join(sheetDir, 'asr.json'),
+    JSON.stringify({
+      schema_version: 2,
+      sheet_id: sheetId,
+      account_id: 'acc_decui',
+      duration_ms: 8000,
+      segments: [
+        { start_ms: 0, end_ms: 2500, text: '三小时卖出三十份，我却差点关门。' },
+        { start_ms: 2500, end_ms: 5000, text: '老客带新客排队，后厨人手不够。' },
+        { start_ms: 5000, end_ms: 8000, text: '把备料拆成三段，先做能立刻出餐的。' },
+      ],
+    }),
+    'utf8',
+  );
 }
 
 async function seedRewrite(root: string): Promise<void> {

@@ -73,4 +73,6 @@ export interface RenderCommand {
   outputPath: string;
   /** 明确不经过 shell；路径全部作为独立参数传递。 */
   shell: false;
+  /** 工作目录；用于 ASS 相对文件名烧录（规避 Windows 中文路径转义）。 */
+  cwd?: string;
 }
