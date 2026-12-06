@@ -13,6 +13,13 @@ export const ASR_RATE_LIMITED = 'MD_ASR_RATE_LIMITED';
 export const ASR_REQUEST_FAILED = 'MD_ASR_REQUEST_FAILED';
 export const ASR_FALLBACK_LOCAL = 'MD_ASR_FALLBACK_LOCAL';
 export const ASR_OUTPUT_INVALID = 'MD_ASR_OUTPUT_INVALID';
+// 本地 ASR（S3-2）
+export const ASR_LOCAL_INSTALL = 'MD_ASR_LOCAL_INSTALL';
+export const ASR_LOCAL_MODEL = 'MD_ASR_LOCAL_MODEL';
+export const ASR_LOCAL_CRASH = 'MD_ASR_LOCAL_CRASH';
+export const ASR_LOCAL_TIMEOUT = 'MD_ASR_LOCAL_TIMEOUT';
+export const ASR_LOCAL_CANCELLED = 'MD_ASR_LOCAL_CANCELLED';
+export const ASR_LOCAL_PROTOCOL = 'MD_ASR_LOCAL_PROTOCOL';
 
 export type AsrErrorCode =
   | typeof ASR_CONSENT_REQUIRED
@@ -27,7 +34,13 @@ export type AsrErrorCode =
   | typeof ASR_RATE_LIMITED
   | typeof ASR_REQUEST_FAILED
   | typeof ASR_FALLBACK_LOCAL
-  | typeof ASR_OUTPUT_INVALID;
+  | typeof ASR_OUTPUT_INVALID
+  | typeof ASR_LOCAL_INSTALL
+  | typeof ASR_LOCAL_MODEL
+  | typeof ASR_LOCAL_CRASH
+  | typeof ASR_LOCAL_TIMEOUT
+  | typeof ASR_LOCAL_CANCELLED
+  | typeof ASR_LOCAL_PROTOCOL;
 
 export interface AsrErrorOptions {
   remediation?: string;
