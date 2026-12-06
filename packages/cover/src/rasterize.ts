@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { MdeskError } from '@mediadesk/core';
 import { coverError, COVER_TEMPLATE_INVALID } from './errors.js';
-import type { CoverPlan } from './template.js';
+import { COVER_THEMES, type CoverPlan } from './template.js';
 
 /** 渲染器：注入以复用 ffmpeg 或测试桩；返回输出字节数。 */
 export type CoverRasterizer = (input: { svgPath: string; pngPath: string; width: number; height: number }) => Promise<number>;
@@ -91,17 +91,28 @@ async function ffmpegRasterizer(
   }
   const timeoutMs = options.timeoutMs ?? 60_000;
   const fontArg = font.replace(/\\/g, '/').replace(/:/g, '\\:');
-  const color = '#0F1720';
+  const tokens = COVER_THEMES[plan.theme];
+  const color = tokens.background;
   const padding = Math.max(28, Math.round(Math.min(plan.width, plan.height) * 0.06));
+  const escapeDrawText = (value: string): string =>
+    value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/:/g, '\\:').replace(/%/g, '\\%');
   return async ({ svgPath, pngPath }) => {
-    const filters: string[] = [];
+    const filters: string[] = [
+      `drawbox=x=${Math.round(plan.width * 0.58)}:y=0:w=${Math.round(plan.width * 0.42)}:h=${plan.height}:color=${tokens.band}@1:t=fill`,
+      `drawbox=x=${padding}:y=${padding}:w=${Math.round(plan.width * 0.06)}:h=${Math.max(6, Math.round(plan.width * 0.004))}:color=${tokens.accent}:t=fill`,
+      `drawtext=fontfile='${fontArg}':text='MEDIADESK':x=${padding}:y=${padding + 6}:fontsize=${Math.max(18, Math.round(plan.width * 0.018))}:fontcolor=${tokens.muted}`,
+    ];
     plan.title.lines.forEach((line, index) => {
-      const text = line.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/:/g, '\\:').replace(/%/g, '\\%');
+      const text = escapeDrawText(line);
       const y = Math.round(plan.height * 0.4) + index * plan.title.lineHeight - plan.title.fontSize;
       filters.push(
-        `drawtext=fontfile='${fontArg}':text='${text}':x=${padding}:y=${y}:fontsize=${plan.title.fontSize}:fontcolor=white`,
+        `drawtext=fontfile='${fontArg}':text='${text}':x=${padding}:y=${y}:fontsize=${plan.title.fontSize}:fontcolor=${tokens.text}`,
       );
     });
+    const metaSize = Math.max(18, Math.round(plan.width * 0.017));
+    filters.push(
+      `drawbox=x=${padding}:y=${plan.height - padding - Math.round(metaSize * 2.2)}:w=${Math.round(plan.width * 0.1)}:h=${Math.max(4, Math.round(plan.width * 0.003))}:color=${tokens.accent}:t=fill`,
+    );
     const args = [
       '-y',
       '-hide_banner',
