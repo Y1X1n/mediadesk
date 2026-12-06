@@ -50,3 +50,22 @@ export {
   type ConsentRecord,
   type ConsentScope,
 } from './consent.js';
+export {
+  DEEPSEEK_SEARCH_ENDPOINT,
+  DS_SEARCH_MAX_COUNT,
+  DS_SEARCH_MAX_QUERY_CHARS,
+  searchWeb,
+  type DsSearchOptions,
+  type DsSearchResult,
+  type DsSearchResultItem,
+} from './search.js';
+export {
+  DEEPSEEK_FETCH_ENDPOINT,
+  DS_FETCH_MAX_CONTENT_CHARS,
+  DS_FETCH_MAX_URL_CHARS,
+  assertPublicHttpsUrl,
+  fetchPage,
+  isPrivateAddress,
+  type DsFetchOptions,
+  type DsFetchResult,
+} from './fetch.js';
