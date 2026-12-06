@@ -31,7 +31,7 @@
 - `pnpm --filter @mediadesk/render test`：7 个文件 / 48 测试通过。
 - `pnpm build`、`pnpm typecheck`、`pnpm lint`：通过。
 - `pnpm test`：全仓通过。
-- `pnpm test:coverage`：lines 83.28%、branches 75.23%（全局阈值 80/75 通过）。
+- `pnpm test:coverage`：lines 83.36%、branches 75.29%（全局阈值 80/75 通过）。
 
 ## 已知限制
 
