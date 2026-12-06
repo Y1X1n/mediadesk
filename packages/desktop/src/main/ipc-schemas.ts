@@ -294,3 +294,31 @@ export const directorKeepReferenceSchema = z
     radarItemId: z.string().regex(/^r_[a-f0-9]{8}$/),
   })
   .strict();
+
+/** F04 裁决：proposalId + 主编裁决。 */
+export const directorProposalInputSchema = z
+  .object({
+    accountId: accountIdSchema,
+    proposalId: z.string().regex(/^prp_[a-f0-9]{8}$/),
+  })
+  .strict();
+
+export const directorDecideSchema = directorProposalInputSchema
+  .extend({
+    decidedBy: z.string().min(1).max(80),
+    outcome: z.enum(['approve', 'needs_evidence', 'reject']),
+    reason: z.string().min(1).max(1000),
+    confirmedFacts: z.array(z.string().min(1).max(500)).max(50).optional(),
+    reshootList: z
+      .array(
+        z
+          .object({
+            kind: z.enum(['missing_shot', 'missing_fact', 'missing_time']),
+            note: z.string().min(1).max(300),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+  })
+  .strict();

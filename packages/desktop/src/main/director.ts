@@ -5,6 +5,8 @@ import {
   parseAngle,
   resolveWorkspacePath,
   type Angle,
+  type Decision,
+  type Proposal,
 } from '@mediadesk/core';
 import { readDeconstructReport } from '@mediadesk/deconstruct';
 import { readReference, saveReference } from '@mediadesk/radar';
@@ -12,9 +14,14 @@ import {
   ANGLES_ROOT,
   createFixtureAngleEngine,
   createFixtureDiscussionEngine,
+  decideProposal,
   extractAngle,
+  listDecisions,
+  listProposals,
+  resubmitProposal,
   runProposalRound,
   saveAngle,
+  saveProposal,
   type AngleEngine,
   type DiscussionEngine,
   type OwnMediaSegment,
@@ -24,7 +31,11 @@ import type {
   AngleCandidateDto,
   AngleDto,
   AngleExtractResultDto,
+  DecisionDto,
+  DecisionHistoryDto,
+  DecisionOutcomeDto,
   DiscussionRoundDto,
+  ProposalSummaryDto,
 } from '../shared/ipc.js';
 
 export interface DirectorDataOptions {
@@ -32,6 +43,8 @@ export interface DirectorDataOptions {
   now?: () => Date;
   angleEngine?: AngleEngine;
   discussionEngine?: DiscussionEngine;
+  /** 主编标识（裁决权限）；缺省取 env.MEDIADESK_CHIEF_EDITOR 或 'chief'。 */
+  chiefEditorId?: string;
 }
 
 interface SegmentInput {
@@ -71,6 +84,45 @@ function toAngleDto(angle: Angle): AngleDto {
   };
 }
 
+function toDecisionDto(decision: Decision): DecisionDto {
+  return {
+    decisionId: decision.decision_id,
+    proposalId: decision.proposal_id,
+    decidedBy: decision.decided_by,
+    outcome: decision.outcome,
+    reason: decision.reason,
+    confirmedFacts: decision.confirmed_facts,
+    objectionsKept: decision.objections_kept.map((objection) => ({
+      by: objection.by,
+      reason: objection.reason,
+    })),
+    reshootList: decision.reshoot_list.map((item) => ({ kind: item.kind, note: item.note })),
+    decidedAt: decision.decided_at,
+  };
+}
+
+function toProposalSummaryDto(proposal: Proposal): ProposalSummaryDto {
+  return {
+    proposalId: proposal.proposal_id,
+    accountId: proposal.account_id,
+    title: proposal.title,
+    audienceReason: proposal.audience_reason,
+    status: proposal.status,
+    goal: proposal.goal,
+    angleIds: proposal.angle_ids,
+    referenceIds: proposal.reference_ids,
+    evidenceIds: proposal.evidence_ids,
+    objections: proposal.objections.map((objection) => ({
+      by: objection.by,
+      reason: objection.reason,
+      at: objection.at,
+    })),
+    gaps: proposal.gaps.map((gap) => ({ kind: gap.kind, note: gap.note })),
+    decisionId: proposal.decision_id ?? null,
+    updatedAt: proposal.updated_at,
+  };
+}
+
 /**
  * 桌面编导数据层：角度提取/保存 + 讨论轮（离线 fixture 引擎，可注入）。
  * 参考作品段落由调用方提供（来自拆解转写）；无段落时提取会明确拒绝，不编造。
@@ -79,11 +131,13 @@ export class DirectorData {
   private readonly options: DirectorDataOptions;
   private readonly angleEngine: AngleEngine;
   private readonly discussionEngine: DiscussionEngine;
+  private readonly chiefEditorId: string;
 
   constructor(options: DirectorDataOptions) {
     this.options = options;
     this.angleEngine = options.angleEngine ?? createFixtureAngleEngine();
     this.discussionEngine = options.discussionEngine ?? createFixtureDiscussionEngine();
+    this.chiefEditorId = options.chiefEditorId ?? 'chief';
   }
 
   private now(): Date {
@@ -324,6 +378,10 @@ export class DirectorData {
     );
     await mkdir(dirname(roundPath), { recursive: true });
     await atomicWriteJson(roundPath, result.round);
+    // 持久化提案供人工裁决（跨账号目录隔离）。
+    for (const entry of result.proposals) {
+      await saveProposal(this.options.root, entry.proposal);
+    }
     return {
       roundId: result.round.round_id,
       tasks: result.round.tasks.map((task) => ({
@@ -377,5 +435,65 @@ export class DirectorData {
       startedAt: result.round.started_at,
       finishedAt: result.round.finished_at,
     };
+  }
+
+  /** 列出本账号提案（裁决面板用；跨账号隔离）。 */
+  async listProposals(accountId: string): Promise<ProposalSummaryDto[]> {
+    const proposals = await listProposals(this.options.root, accountId);
+    return proposals.map(toProposalSummaryDto);
+  }
+
+  /** 读取某提案的全部裁决历史（append-only；跨账号不可见）。 */
+  async decisionHistory(input: {
+    accountId: string;
+    proposalId: string;
+  }): Promise<DecisionHistoryDto> {
+    const decisions = await listDecisions(this.options.root, input.accountId, input.proposalId);
+    return {
+      proposalId: input.proposalId,
+      decisions: decisions.map(toDecisionDto),
+    };
+  }
+
+  /**
+   * 人工裁决：主编对提案做 approve/needs_evidence/reject。
+   * 非主编（decidedBy ≠ chiefEditorId）由服务层拒绝（MD_DIRECTOR_NOT_CHIEF）。
+   */
+  async decide(input: {
+    accountId: string;
+    proposalId: string;
+    decidedBy: string;
+    outcome: DecisionOutcomeDto;
+    reason: string;
+    confirmedFacts?: string[] | undefined;
+    reshootList?:
+      | Array<{ kind: 'missing_shot' | 'missing_fact' | 'missing_time'; note: string }>
+      | undefined;
+  }): Promise<DecisionHistoryDto> {
+    const result = await decideProposal(this.options.root, {
+      accountId: input.accountId,
+      proposalId: input.proposalId,
+      decidedBy: input.decidedBy,
+      chiefEditorId: this.chiefEditorId,
+      outcome: input.outcome,
+      reason: input.reason,
+      ...(input.confirmedFacts === undefined ? {} : { confirmedFacts: input.confirmedFacts }),
+      ...(input.reshootList === undefined ? {} : { reshootList: input.reshootList }),
+      now: () => this.now(),
+    });
+    return {
+      proposalId: result.proposal.proposal_id,
+      decisions: result.history.map(toDecisionDto),
+    };
+  }
+
+  /** 补证后重新送审：needs_evidence → reviewing。 */
+  async resubmit(input: { accountId: string; proposalId: string }): Promise<ProposalSummaryDto> {
+    const proposal = await resubmitProposal(this.options.root, {
+      accountId: input.accountId,
+      proposalId: input.proposalId,
+      now: () => this.now(),
+    });
+    return toProposalSummaryDto(proposal);
   }
 }

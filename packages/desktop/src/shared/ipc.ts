@@ -808,6 +808,41 @@ export interface DiscussionRoundDto {
   finishedAt: string | null;
 }
 
+export type DecisionOutcomeDto = 'approve' | 'needs_evidence' | 'reject';
+
+export interface ProposalSummaryDto {
+  proposalId: string;
+  accountId: string;
+  title: string;
+  audienceReason: string;
+  status: string;
+  goal: 'traffic' | 'persona' | 'conversion';
+  angleIds: string[];
+  referenceIds: string[];
+  evidenceIds: string[];
+  objections: Array<{ by: string; reason: string; at: string }>;
+  gaps: Array<{ kind: string; note: string }>;
+  decisionId: string | null;
+  updatedAt: string;
+}
+
+export interface DecisionDto {
+  decisionId: string;
+  proposalId: string;
+  decidedBy: string;
+  outcome: DecisionOutcomeDto;
+  reason: string;
+  confirmedFacts: string[];
+  objectionsKept: Array<{ by: string; reason: string }>;
+  reshootList: Array<{ kind: string; note: string }>;
+  decidedAt: string;
+}
+
+export interface DecisionHistoryDto {
+  proposalId: string;
+  decisions: DecisionDto[];
+}
+
 export interface DiscussionRunInput {
   accountId: string;
   goal: 'traffic' | 'persona' | 'conversion';
@@ -939,6 +974,25 @@ export interface MediaDeskApi {
     listAngles(input: { accountId: string }): Promise<UiResult<{ angles: AngleDto[] }>>;
     runDiscussion(input: DiscussionRunInput): Promise<UiResult<DiscussionRoundDto>>;
     keepReference(input: { accountId: string; radarItemId: string }): Promise<UiResult<{ referenceId: string }>>;
+    /** F04 裁决面板：本账号提案列表（跨账号隔离）。 */
+    listProposals(input: { accountId: string }): Promise<UiResult<{ proposals: ProposalSummaryDto[] }>>;
+    /** F04 裁决历史（append-only）。 */
+    decisionHistory(input: {
+      accountId: string;
+      proposalId: string;
+    }): Promise<UiResult<DecisionHistoryDto>>;
+    /** F04 人工裁决：主编执行 approve/needs_evidence/reject。 */
+    decide(input: {
+      accountId: string;
+      proposalId: string;
+      decidedBy: string;
+      outcome: DecisionOutcomeDto;
+      reason: string;
+      confirmedFacts?: string[] | undefined;
+      reshootList?: Array<{ kind: 'missing_shot' | 'missing_fact' | 'missing_time'; note: string }> | undefined;
+    }): Promise<UiResult<DecisionHistoryDto>>;
+    /** F04 补证后重新送审：needs_evidence → reviewing。 */
+    resubmit(input: { accountId: string; proposalId: string }): Promise<UiResult<ProposalSummaryDto>>;
   };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;

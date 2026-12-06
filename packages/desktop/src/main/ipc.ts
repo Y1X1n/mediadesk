@@ -31,12 +31,14 @@ import {
   connectorAccountSchema,
   connectorConnectSchema,
   connectorListSchema,
+  directorDecideSchema,
   dataCenterSummarySchema,
   metricsImportSchema,
   directorDiscussionSchema,
   directorExtractFromReportSchema,
   directorExtractSchema,
   directorKeepReferenceSchema,
+  directorProposalInputSchema,
   directorKeepReportReferenceSchema,
   directorSaveAngleSchema,
   clipboardWriteSchema,
@@ -475,6 +477,34 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(directorDiscussionSchema, payload);
       return director.runDiscussion(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:list-proposals', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return { proposals: await director.listProposals(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decision-history', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.decisionHistory(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decide', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorDecideSchema, payload);
+      return director.decide(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:resubmit', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.resubmit(input);
     });
   });
 
