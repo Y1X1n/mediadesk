@@ -182,3 +182,25 @@ export interface AngleExtractionResult {
   /** 定位无法解析到来源段落、被丢弃的候选（不编造；供 UI 提示）。 */
   droppedCandidates?: Array<{ statement: string; reason: string }>;
 }
+
+export interface FileProposalInput {
+  accountId: string;
+  proposalId: string;
+  /** 幂等映射目录（默认工作区根）。 */
+  appDir?: string;
+  /** 核心事实（缺省用提案标题+受众理由）。 */
+  coreStory?: string;
+  /** 自有素材 ID（带入 step1_brief）。 */
+  ownMediaIds?: string[];
+  /** 时间段（带入 step1_brief）。 */
+  timeRange?: { start_ms: number; end_ms: number };
+  now?: () => Date;
+}
+
+export interface FileProposalResult {
+  proposalId: string;
+  sheetId: string;
+  /** true=本次新建；false=幂等命中既有 sheet。 */
+  created: boolean;
+  sheet: import('@mediadesk/core').Sheet;
+}
