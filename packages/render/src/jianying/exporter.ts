@@ -61,12 +61,13 @@ export interface JianyingExportResult {
   segmentCount: number;
 }
 
-const DRAFT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/;
+// 允许中文草稿名；拒绝路径分隔符、控制字符、空白开头和 . / ..。
+const DRAFT_NAME_PATTERN = /^[^\s./\\:*?"<>|][^/\\:*?"<>|\u0000-\u001f]{0,79}$/u;
 
 function assertDraftName(name: string): void {
-  if (!DRAFT_NAME_PATTERN.test(name)) {
+  if (!DRAFT_NAME_PATTERN.test(name) || name === '.' || name === '..' || name.trim() === '') {
     throw renderError(JIANYING_EXPORT_INVALID, '草稿目录名非法', {
-      remediation: '使用字母/数字开头、仅含字母数字空格 _.- 的名称（≤80 字符）',
+      remediation: '使用不含路径分隔符/控制字符的名称（≤80 字符），且不以空白开头',
       details: { draft_name: name },
     });
   }
