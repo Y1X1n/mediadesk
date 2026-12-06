@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
-import { importReferences } from '@mediadesk/radar';
 import type { Command } from 'commander';
 import { defineCommand } from '../define.js';
 
@@ -46,12 +45,9 @@ export const command = defineCommand({
         details: { field: 'file' },
       });
     }
-    const result = await importReferences({
-      root: ctx.root,
-      content,
-      accountId,
-      ...(ctx.env === undefined ? {} : {}),
-    });
+    // 懒加载雷达包：避免所有 CLI 命令启动时都装载 materials/radar 依赖。
+    const { importReferences } = await import('@mediadesk/radar');
+    const result = await importReferences({ root: ctx.root, content, accountId });
     return {
       data: {
         accountId,
