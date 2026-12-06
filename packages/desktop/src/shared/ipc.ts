@@ -534,9 +534,54 @@ export interface DeconstructCreateSheetResult {
   accountId: string;
 }
 
+export interface ConnectorCapabilityFlagsDto {
+  publish: 'official_api' | 'export_package' | 'none';
+  metrics: boolean;
+  requires_qualification: boolean;
+  requires_oauth: boolean;
+  export_only: boolean;
+}
+
+export interface ConnectorAccountDto {
+  platformAccountId: string;
+  platform: string;
+  displayName: string;
+  authKind: string;
+  credentialRef: string | null;
+  externalId: string | null;
+  status: string;
+  capabilities: ConnectorCapabilityFlagsDto;
+  accountId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectorVerifyResultDto {
+  account: ConnectorAccountDto;
+}
+
+export interface ConnectorConnectInput {
+  platform: string;
+  displayName: string;
+  authKind: string;
+  accountId?: string | undefined;
+  externalId?: string | undefined;
+  fields?: Record<string, string> | undefined;
+  envKeys?: string[] | undefined;
+}
+
 export interface MediaDeskApi {
   app: {
     info(): Promise<UiResult<AppInfoDto>>;
+  };
+  connectors: {
+    list(input?: { accountId?: string | undefined }): Promise<UiResult<{ accounts: ConnectorAccountDto[] }>>;
+    connect(input: ConnectorConnectInput): Promise<UiResult<ConnectorAccountDto>>;
+    verify(input: {
+      platformAccountId: string;
+      accountId?: string | undefined;
+    }): Promise<UiResult<ConnectorVerifyResultDto>>;
+    disconnect(input: { platformAccountId: string }): Promise<UiResult<ConnectorAccountDto>>;
   };
   accounts: {
     list(): Promise<UiResult<AccountsDto>>;

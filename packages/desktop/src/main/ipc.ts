@@ -13,6 +13,7 @@ import type {
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
+import { ConnectorData } from './connectors.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { TaskQueue } from './tasks.js';
@@ -20,6 +21,9 @@ import { createTaskExecutors } from './workflows.js';
 import {
   accountInput,
   artifactPreviewInputSchema,
+  connectorAccountSchema,
+  connectorConnectSchema,
+  connectorListSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
   deconstructCreateSheetSchema,
@@ -95,6 +99,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   const radar = await RadarData.create({ root: context.root, appDir });
   const rewrite = new RewriteData({ root: context.root, appDir });
   const deconstruct = new DeconstructData({ root: context.root, appDir });
+  const connectors = new ConnectorData({ appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -312,6 +317,34 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const filter = parseInput(radarFilterSchema, payload ?? {});
       return radar.exportCsv(stripUndefined(filter));
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorListSchema, payload ?? {});
+      return { accounts: await connectors.list(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:connect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorConnectSchema, payload);
+      return connectors.connect(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:verify', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.verify(input.platformAccountId, input.accountId);
+    });
+  });
+
+  ipcMain.handle('mdesk:connectors:disconnect', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(connectorAccountSchema, payload);
+      return connectors.disconnect(input.platformAccountId);
     });
   });
 }
