@@ -1,0 +1,18 @@
+export {
+  LOCAL_ASR_DEFAULT_MODEL,
+  LOCAL_ASR_DEFAULT_TIMEOUT_MS,
+  LOCAL_ASR_PACKAGES,
+  LOCAL_ASR_PYTHON,
+  LocalWhisperAdapter,
+  defaultSidecarPaths,
+  installCommand,
+  installLocalAsr,
+  requestLocalCancel,
+  shouldFallbackToLocal,
+  venvPython,
+  type InstallLocalAsrOptions,
+  type InstallLocalAsrResult,
+  type LocalWhisperHealth,
+  type LocalWhisperOptions,
+  type SidecarPaths,
+} from './sidecar.js';
