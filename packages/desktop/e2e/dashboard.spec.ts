@@ -331,6 +331,8 @@ test('安全边界、非法 IPC 入参与键盘可达', async () => {
       'connectors',
       'deconstruct',
       'diagnostics',
+      'director',
+      'files',
       'onboarding',
       'radar',
       'rewrite',
