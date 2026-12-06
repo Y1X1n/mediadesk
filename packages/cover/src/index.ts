@@ -29,6 +29,7 @@ export {
 export {
   cjkFontCandidates,
   displayHomePath,
+  hasCjkFont,
   renderCover,
   type CoverArtifact,
   type CoverRasterizer,

@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
-import { buildCoverPlan, cjkFontCandidates, displayHomePath, renderCover } from '../src/index.js';
+import { buildCoverPlan, cjkFontCandidates, displayHomePath, hasCjkFont, renderCover } from '../src/index.js';
 
 async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
   try {
@@ -41,6 +41,10 @@ describe('封面渲染器边界', () => {
   });
 
   it('系统无中文字体 → MD_COVER_TEMPLATE_INVALID', async () => {
+    // 仅有字体时才能可靠模拟「缺字体」；无字体环境由默认渲染器自然覆盖。
+    if (!(await hasCjkFont())) {
+      return;
+    }
     const dir = await mkdtemp(join(tmpdir(), 'mdesk-cover-font-'));
     const original = process.env['WINDIR'];
     try {

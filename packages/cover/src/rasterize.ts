@@ -38,6 +38,11 @@ export function cjkFontCandidates(platform: NodeJS.Platform = process.platform):
   ];
 }
 
+/** 系统是否具备可用中文字体（用于诊断/测试按环境跳过 PNG 渲染）。 */
+export async function hasCjkFont(platform: NodeJS.Platform = process.platform): Promise<boolean> {
+  return (await firstExisting(cjkFontCandidates(platform))) !== undefined;
+}
+
 async function firstExisting(paths: string[]): Promise<string | undefined> {
   for (const path of paths) {
     try {

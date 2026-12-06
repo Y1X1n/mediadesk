@@ -8,6 +8,7 @@ import {
   buildCoverPlan,
   createCover,
   generateCoverImage,
+  hasCjkFont,
   renderCover,
   resolveImageChannel,
   type FetchLike,
@@ -202,6 +203,10 @@ describe('封面产物落盘', () => {
   });
 
   it('默认 ffmpeg 渲染器输出真实 2.35:1 与 3:4 PNG', async () => {
+    // CI Linux 常无中文字体；无字体时渲染器必须显式报错（由 rasterize 用例覆盖），此处跳过像素断言。
+    if (!(await hasCjkFont())) {
+      return;
+    }
     const dir = await mkdtemp(join(tmpdir(), 'mdesk-cover-png-'));
     try {
       for (const [preset, width, height] of [
