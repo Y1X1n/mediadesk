@@ -357,3 +357,11 @@ export const directorDecideSchema = directorProposalInputSchema
       .optional(),
   })
   .strict();
+
+/** 崩溃提示确认：fileName 必须匹配 crash-<ts>.jsonl，防路径穿越。 */
+export const crashAckSchema = z
+  .object({
+    fileName: z.string().regex(/^crash-[A-Za-z0-9._-]+\.jsonl$/),
+  })
+  .strict()
+  .refine((value) => !value.fileName.includes('..'), { message: 'fileName 不得包含 ..' });

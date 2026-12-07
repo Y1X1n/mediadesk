@@ -252,6 +252,10 @@ const api: MediaDeskApi = {
   recovery: {
     crash: () =>
       ipcRenderer.invoke('mdesk:recovery:crash', {}) as Promise<UiResult<CrashSummaryDto | null>>,
+    ackCrash: (input) =>
+      ipcRenderer.invoke('mdesk:recovery:crash-ack', input) as Promise<
+        UiResult<{ fileName: string }>
+      >,
   },
   about: () => ipcRenderer.invoke('mdesk:about', {}) as Promise<UiResult<AboutDto>>,
   rewrite: {

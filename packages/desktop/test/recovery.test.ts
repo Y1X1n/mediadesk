@@ -8,6 +8,8 @@ import {
   licenseStatusLabel,
 } from '@mediadesk/core';
 import { readLatestCrash, recordCrash } from '../src/main/crash.js';
+import { installCrashCapture } from '../src/main/crash.js';
+import { ackCrash, readUnacknowledgedCrash, isValidCrashFileName } from '../src/main/crash.js';
 import {
   cleanLogFiles,
   listLogFiles,
@@ -69,6 +71,137 @@ describe('崩溃捕获（本地脱敏 jsonl）', () => {
       await recordCrash('unhandledRejection', 'string-reason', { type: 'utility' }, { appDir, now: NOW });
       const latest = await readLatestCrash(appDir);
       expect(latest?.message).toBe('string-reason');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('致命异常：先落盘再退出（D1）', () => {
+  /** 假 app/proc：捕获监听器，便于手动触发。 */
+  function fakeDeps(appDir: string) {
+    const appListeners = new Map<string, (...args: unknown[]) => void>();
+    const procListeners = new Map<string, (...args: unknown[]) => void>();
+    const exits: number[] = [];
+    const app = {
+      on(event: string, listener: (...args: never[]) => void) {
+        appListeners.set(event, listener as (...args: unknown[]) => void);
+        return app;
+      },
+      exit(code: number) {
+        exits.push(code);
+      },
+    };
+    const proc = {
+      on(event: string, listener: (...args: never[]) => void) {
+        procListeners.set(event, listener as (...args: unknown[]) => void);
+        return proc;
+      },
+    };
+    installCrashCapture({
+      app,
+      proc,
+      exit: (code) => exits.push(code),
+      appDir,
+      now: NOW,
+    });
+    return { appListeners, procListeners, exits };
+  }
+
+  it('uncaughtException：先写日志（文件已存在且内容完整）后才 exit(1)', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-crash-install-'));
+    try {
+      const { procListeners, exits } = fakeDeps(appDir);
+      const handler = procListeners.get('uncaughtException');
+      expect(handler).toBeDefined();
+
+      handler!(new Error('fatal boom'));
+      // 处理器返回时落盘与退出已完成（await 链）。
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+
+      // 已退出且退出码为 1。
+      expect(exits).toEqual([1]);
+      // 退出时日志已落盘（readLatestCrash 可读回）。
+      const latest = await readLatestCrash(appDir);
+      expect(latest?.kind).toBe('uncaughtException');
+      expect(latest?.message).toContain('fatal boom');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('unhandledRejection：写日志但不退出（不静默）', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-crash-install-'));
+    try {
+      const { procListeners, exits } = fakeDeps(appDir);
+      const handler = procListeners.get('unhandledRejection');
+      expect(handler).toBeDefined();
+
+      handler!('promise-reason');
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 50));
+
+      expect(exits).toEqual([]);
+      const latest = await readLatestCrash(appDir);
+      expect(latest?.kind).toBe('unhandledRejection');
+      expect(latest?.message).toBe('promise-reason');
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('崩溃提示确认（D2）', () => {
+  it('写崩溃 → 读有（带 fileName）→ ack → 读 null；新崩溃仍能提示', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-crash-ack-'));
+    try {
+      const firstFile = await recordCrash(
+        'uncaughtException',
+        new Error('first crash'),
+        {},
+        { appDir, now: () => new Date('2026-06-01T10:00:00.000Z') },
+      );
+      const first = await readUnacknowledgedCrash(appDir);
+      expect(first?.record.message).toBe('first crash');
+      expect(first?.fileName).toMatch(/^crash-.*\.jsonl$/);
+      expect(firstFile.endsWith(first!.fileName)).toBe(true);
+
+      await ackCrash(appDir, first!.fileName);
+      // ack 后不再返回该条。
+      expect(await readUnacknowledgedCrash(appDir)).toBeUndefined();
+
+      // 更晚的一条崩溃仍能提示（不被旧 ack 屏蔽）。
+      await recordCrash(
+        'unhandledRejection',
+        'second crash',
+        {},
+        { appDir, now: () => new Date('2026-06-02T10:00:00.000Z') },
+      );
+      const second = await readUnacknowledgedCrash(appDir);
+      expect(second?.record.message).toBe('second crash');
+      expect(second?.fileName).not.toBe(first?.fileName);
+
+      // ack 文件内容正确。
+      const ack = JSON.parse(await readFile(join(appDir, 'logs', '.crash-ack.json'), 'utf8')) as {
+        schema_version: number;
+        acked: string[];
+      };
+      expect(ack.schema_version).toBe(1);
+      expect(ack.acked).toContain(first!.fileName);
+    } finally {
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('非法 fileName 被拒（路径穿越/非法名），不写 ack 文件', async () => {
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-crash-ack-'));
+    try {
+      for (const bad of ['../crash-evil.jsonl', 'crash-a/../b.jsonl', 'evil.jsonl', 'crash-.jsonl', 'crash-x.txt']) {
+        expect(isValidCrashFileName(bad)).toBe(false);
+        await expect(ackCrash(appDir, bad)).rejects.toThrow();
+      }
+      expect(await readFile(join(appDir, 'logs', '.crash-ack.json'), 'utf8').catch(() => undefined)).toBeUndefined();
+      // 合法名可确认。
+      expect(isValidCrashFileName('crash-2026-06-01T10-00-00-000Z.jsonl')).toBe(true);
     } finally {
       await rm(appDir, { recursive: true, force: true });
     }
