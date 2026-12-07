@@ -1,0 +1,1 @@
+{"ok":true,"command":"proposal discuss","version":"0.1.0","data":{"roundId":"rnd_b0b9ef59","emptyReason":null,"proposals":[{"proposalId":"prp_15ead7f8","title":"志愿者把备用灯借给居民 · 用「志愿者把备用灯借给居民」建立可信度","status":"needs_evidence","evidenceIds":["ev_06f1bff0"],"verify":[{"kind":"speaker","verdict":"mismatch","detail":"角色对调：原片由“志愿者”完成“该片段”，提案写成“维修员”"}],"review":[]}]},"warnings":[]}
