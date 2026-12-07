@@ -42,6 +42,8 @@ export function DeconstructPanel({ accountId, accounts }: Props) {
   const [error, setError] = useState<UiError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [angleMessage, setAngleMessage] = useState<string | null>(null);
+  const [angleBusy, setAngleBusy] = useState(false);
 
   const account = useMemo(
     () => accounts.find((entry) => entry.id === accountId) ?? null,
@@ -163,6 +165,50 @@ export function DeconstructPanel({ accountId, accounts }: Props) {
   };
 
   const validSheets = sheets.filter((sheet) => sheet.valid);
+
+  /**
+   * F02 提取角度：先把拆解报告留作参考（幂等），再从报告段落提取候选角度。
+   * 定位必须落在报告转写内；无报告/无段落时明确拒绝，不伪造时间轴。
+   */
+  const extractAngles = async (): Promise<void> => {
+    if (accountId === null || sheetId.length === 0) {
+      setAngleMessage('请先选择账号与制片单');
+      return;
+    }
+    setAngleBusy(true);
+    setAngleMessage(null);
+    try {
+      const kept = await window.mdesk.director.keepReportReference({ accountId, sheetId });
+      if (!kept.ok) {
+        setAngleMessage(`${kept.error.code}：${kept.error.message}`);
+        return;
+      }
+      const extracted = await window.mdesk.director.extractAnglesFromReport({
+        accountId,
+        referenceId: kept.data.referenceId,
+        sheetId,
+      });
+      if (!extracted.ok) {
+        setAngleMessage(
+          extracted.error.code === 'MD_DIRECTOR_INVALID' ||
+            extracted.error.code === 'MD_DECONSTRUCT_REPORT_INVALID'
+            ? '该拆解暂无可用转写段落：请先生成拆解报告后再提取角度（不伪造时间轴）'
+            : `${extracted.error.code}：${extracted.error.message}`,
+        );
+        return;
+      }
+      const { candidates, dropped } = extracted.data;
+      const parts = [
+        candidates.length === 0
+          ? '未提取到可定位的候选角度'
+          : `已生成 ${String(candidates.length)} 个候选角度（可在编导讨论页确认保存）`,
+        ...(dropped.length > 0 ? [`已丢弃 ${String(dropped.length)} 个定位不可解析的候选`] : []),
+      ];
+      setAngleMessage(parts.join('；'));
+    } finally {
+      setAngleBusy(false);
+    }
+  };
 
   return (
     <section className="deconstruct-page" data-testid="deconstruct-page" aria-label="视频拆解">
@@ -386,8 +432,22 @@ export function DeconstructPanel({ accountId, accounts }: Props) {
             >
               加入选题（新建制片单）
             </button>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="deconstruct-extract-angle"
+              disabled={angleBusy || accountId === null || sheetId.length === 0}
+              onClick={() => void extractAngles()}
+            >
+              {angleBusy ? '提取中…' : '提取角度'}
+            </button>
             <span className="muted">{report.disclaimer}</span>
           </div>
+          {angleMessage !== null && (
+            <p className="form-hint" data-testid="deconstruct-angle-message">
+              {angleMessage}
+            </p>
+          )}
         </div>
       )}
     </section>

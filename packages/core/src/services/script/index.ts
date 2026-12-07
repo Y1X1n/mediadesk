@@ -55,4 +55,16 @@ export type {
   ScriptVariantFailure,
   SelectScriptOptions,
   SelectScriptResult,
-} from './types.js';
+} from './types.js';export {
+  SCRIPT_STALE_VERSION,
+  SCRIPT_VERSION_INVALID,
+  SCRIPT_VERSIONS_DIR,
+  SCRIPT_VERSIONS_INDEX,
+  checkFactsChanged,
+  readScriptVersionContent,
+  readScriptVersionIndex,
+  recordScriptVersion,
+  selectScriptVersion,
+  deriveFactRefs,
+  toTeleprompterText,
+} from './versions.js';

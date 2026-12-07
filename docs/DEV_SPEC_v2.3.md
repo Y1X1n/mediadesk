@@ -94,7 +94,7 @@
 - 结构：`{schema_version:1, date, limits:{...}, used:{asr_minutes, tts_chars, ocr_pages, search_calls, fetch_calls, cny_by_tool}, reservations:[], usage:[]}`。
 - **迁移**：ASR 既有 `asr-YYYY-MM-DD.json` 只读兼容；首次写入 v3 账本时把当日 ASR 用量并入，旧文件保留不再更新。
 - 预留/结算/退回：`reserve → commit | rollback`，`reservation_id` 幂等；超时 15 分钟自动回收。
-- 请求前检查；超限返回 `MD_DS_BUDGET` 并给出"剩余额度/重置时间"，不静默降级。
+- 请求前检查；超限返回 `MD_DS_TOOLS_BUDGET` 并给出"剩余额度/重置时间"，不静默降级。
 
 ## 3. ASR：无时间戳的确定性处理
 
@@ -219,6 +219,19 @@ file=@part-000.wav
 - **Fetch**：`POST /v1/tools/fetch`；输入 URL；**只允许 `https`**，拒绝内网/回环/保留地址（`deny_private_hosts`）；只取公开可访问内容；不携带用户 Cookie；不绕过登录/付费墙/验证码；成功才计费。
 - 三者统一：超时 60 s；429/5xx 退避 ≤2；400 不重试；预算超限拒绝；日志不含正文与 URL 查询串中的敏感参数。
 - 实现：OCR 在 `packages/deepseek-tools/src/ocr.ts`（`recognizeDocument` / `buildOcrMultipart` / `estimatePdfPages`）；CLI `mdesk tools ocr`。
+> **Search/Fetch 官方核验（2026-12-07，来源 https://api-docs.deepseek.com/api/search/、/api/fetch/、/guides/search/）**：
+> - **Search** `POST /v1/tools/search`（JSON）：`query`（1–128 Unicode，非全空白，支持 `site:`/`-site:`/`"..."`/`lang:`/`after:`/`before:`）、`count`（1–50，默认 10）、`ori_question`（1–128，可选）、`localization`（IP，可选）、`need_content`（默认 false）。响应 `{results:[{rerank_score,title,url,snippet,summary,content,site_name,site_icon,date,authority}]}`；无匹配为空数组。
+> - **Fetch** `POST /v1/tools/fetch`（JSON）：`url`（1–8192 字符，HTTP/HTTPS 带 host，**不得含用户名/密码**）。响应 `{title,content}`（Markdown 正文）。
+> - 错误：400/401/402/403（Fetch 安全策略拒绝）/404（不可用/不可提取）/408/413/429/500/504。
+> - 计费：均每 1,000 次**成功**请求 $0.75；Search 空结果、Fetch 无内容/失败/超时**不计费**；`count` 不影响单价。
+> - QPS：账号级 Search 100、Fetch 25（Fetch 另有按域 QPS）。
+> - **OCR 见 §4 末（V23-3 已核验并实现）**。
+
+- **OCR**：`POST /v1/tools/ocr`；输入本地图片/PDF（PDF 按页计费，先本地拆分并记录页数）；输出文本 + 置信度（若官方返回）；落 `public_pool/materials/ocr/{id}.json`；不覆盖原图。计费按页；失败不计费。
+- **Search**：`POST /v1/tools/search`；输入 query + 条数上限；输出结果列表（标题/URL/摘要）；仅存元数据与链接，不存正文；成功才计费（空结果不计费）。作为雷达/拆解的辅助源，受 ADR-0012 白名单约束；雷达可选源默认关闭，无 key 降级为用户导入。
+- **Fetch**：`POST /v1/tools/fetch`；输入 URL；**只允许 `https`**，拒绝内网/回环/保留地址（`deny_private_hosts`，含 DNS 解析后 IP 检查，防 SSRF）；只取公开可访问内容；不携带用户 Cookie；不绕过登录/付费墙/验证码；成功才计费。
+- 三者统一：超时 60 s；429/5xx 退避 ≤2；400 不重试；预算超限拒绝；日志不含正文与 URL 查询串中的敏感参数。
+- 实现：`packages/deepseek-tools/src/search.ts`（`searchWeb`）、`fetch.ts`（`fetchPage` / `assertPublicHttpsUrl` / `isPrivateAddress`）；雷达可选源 `packages/radar/src/deepseek-search-adapter.ts`；CLI `mdesk tools search` / `mdesk tools fetch`。
 
 ## 6. 图像能力与封面降级
 
