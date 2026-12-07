@@ -50,8 +50,9 @@
 ## 验证（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm --filter @mediadesk/publisher --filter @mediadesk/desktop test`：全绿
-- `pnpm test` / `pnpm test:coverage`：见 PR 记录
+- `pnpm --filter @mediadesk/publisher --filter @mediadesk/desktop test`：全绿（publisher 36 / desktop 87）
+- `pnpm test`：977 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.79% / branches 75.99%
 - 未运行 `e2e:desktop`。
 
 ## 已知限制
