@@ -23,6 +23,7 @@
     "@mediadesk/deconstruct": "workspace:*",
     "@mediadesk/director": "workspace:*",
     "@mediadesk/metrics": "workspace:*",
+    "@mediadesk/publisher": "workspace:*",
     "@mediadesk/radar": "workspace:*",
     "@mediadesk/wechat": "workspace:*",
     "react": "19.3.1",

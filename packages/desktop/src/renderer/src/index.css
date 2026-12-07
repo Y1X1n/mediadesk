@@ -2898,3 +2898,116 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* WX3 导入/排版分步（PR #130） */
+/* WX3 导入/排版分步 */
+.wechat-generate {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.wechat-generate summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wechat-generate label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wechat-generate input,
+.wechat-generate textarea,
+.wechat-generate select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 6px 8px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.wechat-generate-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* PUB3 发布中心 */
+.publish-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.publish-capabilities,
+.publish-tasks {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.publish-capabilities {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.publish-capabilities th,
+.publish-capabilities td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.publish-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.publish-task {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+
+.publish-task:last-child {
+  border-bottom: 0;
+}
+
+.publish-task-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.publish-task-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.publish-task-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-badge.success {
+  color: var(--success);
+  border-color: var(--success);
+}

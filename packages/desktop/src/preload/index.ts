@@ -35,10 +35,17 @@ import type {
   SheetDeliveryDto,
   SheetReadDto,
   SheetsDto,
+  PublishCapabilityDto,
+  PublishExportDto,
+  PublishManualCompleteDto,
+  PublishTaskSummaryDto,
   WechatArticlePreviewDto,
   WechatCredentialStatusDto,
+  WechatExportResultDto,
+  WechatGenerateResultDto,
   WechatPublishProgressDto,
   WechatPublishResultDto,
+  WechatReadbackDto,
   TaskDto,
   TaskExportDto,
   TasksDto,
@@ -171,6 +178,26 @@ const api: MediaDeskApi = {
     update: (input: OnboardingUpdateInput) =>
       ipcRenderer.invoke('mdesk:onboarding:update', input) as Promise<UiResult<OnboardingDto>>,
   },
+  publish: {
+    capabilities: () =>
+      ipcRenderer.invoke('mdesk:publish:capabilities', {}) as Promise<
+        UiResult<{ capabilities: PublishCapabilityDto[] }>
+      >,
+    list: () =>
+      ipcRenderer.invoke('mdesk:publish:list', {}) as Promise<UiResult<{ tasks: PublishTaskSummaryDto[] }>>,
+    export: (input) =>
+      ipcRenderer.invoke('mdesk:publish:export', input) as Promise<UiResult<PublishExportDto>>,
+    manualComplete: (input) =>
+      ipcRenderer.invoke('mdesk:publish:manual-complete', input) as Promise<
+        UiResult<PublishManualCompleteDto>
+      >,
+    exportText: (input) =>
+      ipcRenderer.invoke('mdesk:publish:export-text', input) as Promise<
+        UiResult<{ title: string; description: string } | null>
+      >,
+    reveal: (input) =>
+      ipcRenderer.invoke('mdesk:publish:reveal', input) as Promise<UiResult<{ opened: boolean }>>,
+  },
   secure: {
     status: () => ipcRenderer.invoke('mdesk:secure:status', {}) as Promise<UiResult<SecureStatusDto>>,
     set: (input) =>
@@ -183,6 +210,18 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:wechat:status', input) as Promise<UiResult<WechatCredentialStatusDto>>,
     read: (input) =>
       ipcRenderer.invoke('mdesk:wechat:read', input) as Promise<UiResult<WechatArticlePreviewDto>>,
+    generate: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:generate', input) as Promise<UiResult<WechatGenerateResultDto>>,
+    titleCandidates: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:titles', input) as Promise<UiResult<{ titles: string[] }>>,
+    cover: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:cover', input) as Promise<
+        UiResult<{ svg: string; width: number; height: number; ratio: number }>
+      >,
+    export: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:export', input) as Promise<UiResult<WechatExportResultDto>>,
+    readback: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:readback', input) as Promise<UiResult<WechatReadbackDto>>,
     publish: (input) =>
       ipcRenderer.invoke('mdesk:wechat:publish', input) as Promise<UiResult<WechatPublishResultDto>>,
     onProgress: (listener: (event: WechatPublishProgressDto) => void) => {

@@ -63,6 +63,9 @@ export const TTS_CNY_PER_10K_CHARS = 3;
 export const TTS_DISCOUNT_CNY_PER_10K_CHARS = 1.5;
 /** 官方刊例价：OCR 1.5 元/千页。 */
 export const OCR_CNY_PER_1000_PAGES = 1.5;
+/** 官方刊例价：Search/Fetch 各 5 元/千次成功（2026-12-07 核验）。 */
+export const SEARCH_CNY_PER_1000_CALLS = 5;
+export const FETCH_CNY_PER_1000_CALLS = 5;
 
 export const TOOL_UNIT_PRICE = {
   /** 元/分钟。 */
@@ -71,9 +74,9 @@ export const TOOL_UNIT_PRICE = {
   tts_cny_per_char: TTS_CNY_PER_10K_CHARS / 10_000,
   /** 元/页（官方 OCR 1.5 元/千页）。 */
   ocr_cny_per_page: OCR_CNY_PER_1000_PAGES / 1_000,
-  /** 元/次成功请求。 */
-  search_cny_per_call: 5 / 1_000,
-  fetch_cny_per_call: 5 / 1_000,
+  /** 元/次成功请求（Search/Fetch 各 5 元/千次成功）。 */
+  search_cny_per_call: SEARCH_CNY_PER_1000_CALLS / 1_000,
+  fetch_cny_per_call: FETCH_CNY_PER_1000_CALLS / 1_000,
 } as const;
 
 const KINDS: ToolBudgetKind[] = ['asr_minutes', 'tts_chars', 'ocr_pages', 'search_calls', 'fetch_calls'];

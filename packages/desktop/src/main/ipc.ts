@@ -21,6 +21,7 @@ import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { ScriptVersionData } from './script-versions.js';
 import { WechatData } from './wechat.js';
+import { PublishData } from './publish.js';
 import { OnboardingStore } from './onboarding.js';
 import { SecureStore } from './secure.js';
 import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
@@ -55,7 +56,10 @@ import {
   taskFilterSchema,
   taskIdInputSchema,
   taskIdSchema,
+  wechatGenerateSchema,
   wechatPublishSchema,
+  publishTaskInputSchema,
+  publishManualCompleteSchema,
   radarAddTopicSchema,
   radarFilterSchema,
   radarImportSchema,
@@ -146,6 +150,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
       }
     },
   });
+  const publish = new PublishData({ root: context.root, appDir });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -341,6 +346,52 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  ipcMain.handle('mdesk:publish:capabilities', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return { capabilities: publish.capabilities() };
+    });
+  });
+
+  ipcMain.handle('mdesk:publish:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return { tasks: await publish.list() };
+    });
+  });
+
+  ipcMain.handle('mdesk:publish:export', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(publishTaskInputSchema, payload);
+      return publish.exportTask(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:publish:manual-complete', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(publishManualCompleteSchema, payload);
+      return publish.manualComplete(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:publish:export-text', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(publishTaskInputSchema, payload);
+      return publish.exportText(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:publish:reveal', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(publishTaskInputSchema, payload);
+      const { exportDir } = await publish.exportTask(input);
+      // 仅允许打开导出目录（main 生成、path-guard 内），不接收任意路径。
+      const { shell } = await import('electron');
+      const error = await shell.openPath(exportDir);
+      return { opened: error === '' };
+    });
+  });
+
   ipcMain.handle('mdesk:wechat:status', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(accountInput, payload);
@@ -352,6 +403,41 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(sheetInput, payload);
       return wechat.read(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:generate', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(wechatGenerateSchema, payload);
+      return wechat.generate(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:titles', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.titleCandidates(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:cover', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.cover(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:export', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.export(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:readback', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.readback(input);
     });
   });
 

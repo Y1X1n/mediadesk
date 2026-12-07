@@ -3,7 +3,8 @@
   "sources": [
     "https://api-docs.deepseek.com/api/search/",
     "https://api-docs.deepseek.com/api/fetch/",
-    "https://api-docs.deepseek.com/guides/search/"
+    "https://api-docs.deepseek.com/guides/search/",
+    "https://api-docs.deepseek.com/zh-cn/guides/search/"
   ],
   "search": {
     "endpoint": "/v1/tools/search",
@@ -16,7 +17,9 @@
     ],
     "max_query_chars": 128,
     "max_count": 50,
-    "billing": "per 1000 successful requests $0.75; empty results not billed",
+    "max_content_chars": 50000,
+    "billing": "per 1000 successful requests 5 CNY; empty results not billed",
+    "cny_per_1000_successful_calls": 5,
     "qps": 100
   },
   "fetch": {
@@ -25,7 +28,8 @@
       "url"
     ],
     "max_url_chars": 8192,
-    "billing": "per 1000 successful requests $0.75",
+    "billing": "per 1000 successful requests 5 CNY",
+    "cny_per_1000_successful_calls": 5,
     "qps": 25
   },
   "ssrf_examples": {
