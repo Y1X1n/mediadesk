@@ -6,6 +6,9 @@ import { MdeskError } from '@mediadesk/core';
 import {
   DS_SEARCH_MAX_COUNT,
   DS_SEARCH_MAX_QUERY_CHARS,
+  FETCH_CNY_PER_1000_CALLS,
+  SEARCH_CNY_PER_1000_CALLS,
+  TOOL_UNIT_PRICE,
   searchWeb,
   type DsSearchResultItem,
 } from '../src/index.js';
@@ -73,6 +76,10 @@ describe('Search 参数校验', () => {
     expect(
       (await catchMdesk(searchWeb({ client, query: 'ok', oriQuestion: 'q'.repeat(129) }))).message,
     ).toContain('ori_question');
+    expect(SEARCH_CNY_PER_1000_CALLS).toBe(5);
+    expect(FETCH_CNY_PER_1000_CALLS).toBe(5);
+    expect(TOOL_UNIT_PRICE.search_cny_per_call).toBeCloseTo(5 / 1_000, 10);
+    expect(TOOL_UNIT_PRICE.fetch_cny_per_call).toBeCloseTo(5 / 1_000, 10);
   });
 });
 
@@ -102,10 +109,25 @@ describe('Search 结果与计费', () => {
       expect(ledger2.used.search_calls).toBe(1);
       expect(ledger2.reservations).toEqual([]);
 
-      // need_content 透传。
-      const contentClient = clientStub(async () => ({ status: 200, data: { results: [item({ content: '正文' })] } }));
-      await searchWeb({ client: contentClient, query: 'x', needContent: true });
-      expect(contentClient.bodies[0]).toMatchObject({ need_content: true });
+      // need_content / localization / ori_question 透传；正文按上限截断。
+      const contentClient = clientStub(async () => ({
+        status: 200,
+        data: { results: [item({ content: 'x'.repeat(100) })] },
+      }));
+      const limited = await searchWeb({
+        client: contentClient,
+        query: 'x',
+        needContent: true,
+        localization: '203.0.113.9',
+        oriQuestion: '原始问题',
+        maxContentChars: 10,
+      });
+      expect(contentClient.bodies[0]).toMatchObject({
+        need_content: true,
+        localization: '203.0.113.9',
+        ori_question: '原始问题',
+      });
+      expect(limited.results[0]?.content).toHaveLength(10);
     } finally {
       await rm(appDir, { recursive: true, force: true });
     }

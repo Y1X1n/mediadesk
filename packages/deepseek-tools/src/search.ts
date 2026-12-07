@@ -18,13 +18,15 @@ import { DS_TOOLS_FAILED, dsToolsError } from './errors.js';
  * - 响应：`{results:[{rerank_score,title,url,snippet,summary,content,site_name,site_icon,date,authority}]}`；
  *   无匹配返回空数组。
  * - 错误：400/401/402/408/413/429/500/504。
- * - 计费：每 1,000 次成功请求 $0.75；**空结果不计费**；`count` 不影响单价。
+ * - 计费：每 1,000 次成功请求 5 元；**空结果不计费**；`count` 不影响单价。
  * - QPS：账号级 100。
  */
 
 export const DEEPSEEK_SEARCH_ENDPOINT = '/v1/tools/search';
 export const DS_SEARCH_MAX_QUERY_CHARS = 128;
 export const DS_SEARCH_MAX_COUNT = 50;
+/** 搜索结果正文字符上限（need_content=true 时截断，防止单次返回过大）。 */
+export const DS_SEARCH_MAX_CONTENT_CHARS = 50_000;
 
 export interface DsSearchResultItem {
   rerank_score: number;
@@ -46,6 +48,10 @@ export interface DsSearchOptions {
   oriQuestion?: string;
   /** 默认 false：不返回正文（仅元数据+链接）。 */
   needContent?: boolean;
+  /** 本地化搜索结果 IP（官方 localization，可选）。 */
+  localization?: string;
+  /** need_content 正文上限（字符），默认 50000。 */
+  maxContentChars?: number;
   /** 每次成功搜索预算（search_calls）；空结果不计费/不计次。 */
   budget?: ToolBudgetOptions;
   signal?: AbortSignal;
@@ -93,6 +99,9 @@ export async function searchWeb(options: DsSearchOptions): Promise<DsSearchResul
     count,
     need_content: options.needContent === true,
     ...(options.oriQuestion === undefined ? {} : { ori_question: options.oriQuestion }),
+    ...(options.localization === undefined || options.localization.trim() === ''
+      ? {}
+      : { localization: options.localization.trim() }),
   });
 
   let reservation: ToolBudgetReservation | undefined;
@@ -107,7 +116,14 @@ export async function searchWeb(options: DsSearchOptions): Promise<DsSearchResul
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
     const rawResults = response.data?.results;
-    const results = Array.isArray(rawResults) ? rawResults.filter(isResultItem) : [];
+    const maxContentChars = options.maxContentChars ?? DS_SEARCH_MAX_CONTENT_CHARS;
+    const results = (Array.isArray(rawResults) ? rawResults.filter(isResultItem) : []).map((item) => {
+      const content = typeof item.content === 'string' ? item.content : '';
+      return {
+        ...item,
+        content: content.length > maxContentChars ? content.slice(0, maxContentChars) : content,
+      };
+    });
     const billed = results.length > 0;
     // 空结果不计费：退回预留。
     if (options.budget !== undefined && reservation !== undefined) {

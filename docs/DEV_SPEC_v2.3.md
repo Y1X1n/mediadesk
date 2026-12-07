@@ -223,7 +223,7 @@ file=@part-000.wav
 > - **Search** `POST /v1/tools/search`（JSON）：`query`（1–128 Unicode，非全空白，支持 `site:`/`-site:`/`"..."`/`lang:`/`after:`/`before:`）、`count`（1–50，默认 10）、`ori_question`（1–128，可选）、`localization`（IP，可选）、`need_content`（默认 false）。响应 `{results:[{rerank_score,title,url,snippet,summary,content,site_name,site_icon,date,authority}]}`；无匹配为空数组。
 > - **Fetch** `POST /v1/tools/fetch`（JSON）：`url`（1–8192 字符，HTTP/HTTPS 带 host，**不得含用户名/密码**）。响应 `{title,content}`（Markdown 正文）。
 > - 错误：400/401/402/403（Fetch 安全策略拒绝）/404（不可用/不可提取）/408/413/429/500/504。
-> - 计费：均每 1,000 次**成功**请求 $0.75；Search 空结果、Fetch 无内容/失败/超时**不计费**；`count` 不影响单价。
+> - 计费：均每 1,000 次**成功**请求 5 元；Search 空结果、Fetch 无内容/失败/超时**不计费**；`count` 不影响单价。
 > - QPS：账号级 Search 100、Fetch 25（Fetch 另有按域 QPS）。
 > - **OCR 见 §4 末（V23-3 已核验并实现）**。
 
