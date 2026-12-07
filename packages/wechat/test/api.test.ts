@@ -4,6 +4,7 @@ import {
   PUBLISH_STATUS_LABELS,
   WECHAT_ERROR_HINTS,
   WECHAT_LIMITS,
+  WECHAT_TOKEN_REFRESH_AHEAD_MS,
   WechatApiClient,
   type FetchLike,
 } from '../src/index.js';
@@ -55,10 +56,12 @@ describe('公众号凭据与 token', () => {
     expect(client.isConfigured()).toBe(false);
     const error = await catchMdesk(client.getAccessToken());
     expect(error.code).toBe('MD_WECHAT_CREDENTIAL_MISSING');
+    // CLI/调用方按配置类错误退出 3，不伪造成功。
+    expect(error.exitCode).toBe(3);
     expect(recorded).toHaveLength(0);
   });
 
-  it('token 缓存：有效期内复用；过期/force 刷新；过期余量保守', async () => {
+  it('token 缓存：有效期内复用；提前 5 分钟过期/force 刷新', async () => {
     let current = 0;
     const tokens = ['token-1', 'token-2', 'token-3'];
     let calls = 0;
@@ -74,8 +77,12 @@ describe('公众号凭据与 token', () => {
     expect(await client.getAccessToken()).toBe('token-1'); // 缓存
     expect(calls).toBe(1);
 
-    // 超过 (7200-60)s 后过期。
-    current = 7200 * 1000;
+    // 提前 5 分钟（300s）刷新：临界前一毫秒仍复用，到期即刷新。
+    expect(WECHAT_TOKEN_REFRESH_AHEAD_MS).toBe(300_000);
+    current = 7200 * 1000 - WECHAT_TOKEN_REFRESH_AHEAD_MS - 1;
+    expect(await client.getAccessToken()).toBe('token-1');
+    expect(calls).toBe(1);
+    current = 7200 * 1000 - WECHAT_TOKEN_REFRESH_AHEAD_MS;
     expect(await client.getAccessToken()).toBe('token-2');
     expect(calls).toBe(2);
 
@@ -84,6 +91,17 @@ describe('公众号凭据与 token', () => {
     expect(calls).toBe(3);
     // token 不出现在请求路径以外；请求 1 为 /cgi-bin/token。
     expect(recorded[0]?.url).toContain('/cgi-bin/token');
+  });
+
+  it('expires_in 小于提前量时不后延（立即过期并刷新）', async () => {
+    let calls = 0;
+    const { client } = clientWith(async () => {
+      calls += 1;
+      return jsonResponse({ access_token: `short-${String(calls)}`, expires_in: 60 });
+    });
+    expect(await client.getAccessToken()).toBe('short-1');
+    expect(await client.getAccessToken()).toBe('short-2');
+    expect(calls).toBe(2);
   });
 
   it('token 请求返回 errcode → 鉴权错误（40125）', async () => {
