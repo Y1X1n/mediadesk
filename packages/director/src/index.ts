@@ -39,6 +39,7 @@ export {
   describeUnavailable,
   listEvidenceLinks,
   missingEvidenceReason,
+  persistRoundEvidence,
   readEvidenceRecord,
   resolveEvidenceLink,
   saveEvidenceLink,
