@@ -25,6 +25,6 @@
 ## 验证（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test`：全绿（见 PR 描述）
-- `pnpm test:coverage`：全绿（见 PR 描述）
+- `pnpm test`：962 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.87% / branches 75.83%
 - 未运行 `e2e:desktop`（避免弹窗）；实机发布需用户公众号凭据与 IP 白名单手动验收。
