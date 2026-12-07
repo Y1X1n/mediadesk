@@ -451,3 +451,51 @@ describe('复审：钩子/引用必须来自逐字稿，缓存键含评论', () 
     }
   });
 });
+
+describe('估算时间轴显式标注', () => {
+  it('精确输入：报告 timing_mode=exact，结构节点无 estimated（回归）', async () => {
+    const root = await makeRoot();
+    try {
+      const { report } = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), now: NOW,
+      });
+      expect(report.timing_mode).toBe('exact');
+      expect(report.structure.every((node) => node.estimated === undefined)).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('estimated 输入：报告 timing_mode=estimated，镜头建议（结构节点）带 estimated 标记', async () => {
+    const root = await makeRoot();
+    try {
+      const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+      await writeFile(
+        join(sheetDir, 'asr.json'),
+        JSON.stringify({
+          schema_version: 3,
+          sheet_id: SHEET,
+          account_id: ACCOUNT,
+          duration_ms: 8000,
+          timing_mode: 'estimated',
+          timing_source: 'deepseek-asr/char-weight-v1',
+          segments: SEGMENTS.map((segment) => ({ ...segment, timing: 'estimated' })),
+        }),
+        'utf8',
+      );
+      const { report, reportPath } = await deconstruct({
+        root, accountId: ACCOUNT, sheetId: SHEET, engine: engine(), now: NOW,
+      });
+      expect(report.timing_mode).toBe('estimated');
+      expect(report.structure.length).toBeGreaterThan(0);
+      expect(report.structure.every((node) => node.estimated === true)).toBe(true);
+
+      // 落盘报告同样保留标注（读回校验）。
+      const disk = parseDeconstructReport(JSON.parse(await readFile(reportPath, 'utf8')) as unknown);
+      expect(disk.timing_mode).toBe('estimated');
+      expect(disk.structure.every((node) => node.estimated === true)).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

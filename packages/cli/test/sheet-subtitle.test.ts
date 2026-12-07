@@ -86,6 +86,51 @@ describe('mdesk sheet subtitle（S3-3）', () => {
     }
   });
 
+  it('human 摘要标注时间轴：精确；estimated 输入标注估算并写侧车', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-subtitle-cli-'));
+    try {
+      const sheetDir = await seed(root);
+      const exact = runCli(['sheet', 'subtitle', '--account', ACCOUNT, '--sheet', SHEET, '--root', root]);
+      expect(exact.status, exact.stderr).toBe(0);
+      expect(exact.stdout).toContain('时间轴：精确');
+
+      await writeFile(
+        join(sheetDir, 'asr.json'),
+        JSON.stringify({
+          schema_version: 3,
+          sheet_id: SHEET,
+          account_id: ACCOUNT,
+          duration_ms: 4000,
+          timing_mode: 'estimated',
+          timing_source: 'deepseek-asr/char-weight-v1',
+          segments: [
+            { start_ms: 0, end_ms: 2000, text: '开场就抛结果，三小时卖出三十份。', timing: 'estimated' },
+            { start_ms: 2000, end_ms: 4000, text: '再补冲突背景与行动建议。', timing: 'estimated' },
+          ],
+        }),
+        'utf8',
+      );
+      const estimated = runCli([
+        'sheet', 'subtitle', '--account', ACCOUNT, '--sheet', SHEET, '--force', '--root', root, '--json',
+      ]);
+      expect(estimated.status, estimated.stderr).toBe(0);
+      const payload = JSON.parse(estimated.stdout.trim()) as {
+        data: { timingMode: string; metaFile: string | null };
+      };
+      expect(payload.data.timingMode).toBe('estimated');
+      expect(payload.data.metaFile).toBe('asr.srt.meta.json');
+      expect(await readFile(join(sheetDir, 'asr.srt.meta.json'), 'utf8')).toContain('estimated');
+
+      const human = runCli([
+        'sheet', 'subtitle', '--account', ACCOUNT, '--sheet', SHEET, '--force', '--root', root,
+      ]);
+      expect(human.status, human.stderr).toBe(0);
+      expect(human.stdout).toContain('时间轴：估算');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('缺 --sheet 用法错误 2；不存在 sheet 退出非 0 且稳定码', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-subtitle-cli-'));
     try {
