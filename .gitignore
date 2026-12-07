@@ -29,3 +29,6 @@ resources/bin/
 
 # electron-builder 输出（安装包/未打包目录不入库）
 packages/desktop/release*/
+
+# electron-builder 输出（含被占用的 default_app.asar），不入库
+packages/desktop/dist-installer/
