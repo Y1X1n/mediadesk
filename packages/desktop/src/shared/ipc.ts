@@ -165,6 +165,8 @@ export interface SheetDetailDto {
   coreStory: string;
   frameworkRef: string | null;
   awaitingConfirmation: boolean;
+  /** 字幕/逐字稿时间轴来源（有 asr.json 时）；估算时 UI 需标注。 */
+  timingMode: 'exact' | 'estimated' | null;
   steps: SheetStepDto[];
 }
 
@@ -706,6 +708,8 @@ export interface DeconstructStructureDto {
   end_ms: number;
   summary: string;
   quote: string;
+  /** 时间轴估算时该镜头建议按估算切分（UI 需标注）。 */
+  estimated?: boolean;
 }
 
 export interface DeconstructEmotionTurnDto {
@@ -726,6 +730,8 @@ export interface DeconstructReportDto {
   sheetId: string;
   sourceKind: string;
   durationMs: number;
+  /** 时间轴来源：exact / estimated（估算时间不得当作精确时间）。 */
+  timingMode: 'exact' | 'estimated';
   transcriptChars: number;
   segments: number;
   hook: DeconstructHookDto;

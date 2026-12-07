@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { SheetReadDto, TaskDto } from '../../../shared/ipc';
+import { TimingModeBadge } from './timing';
 
 interface Props {
   detail: SheetReadDto;
@@ -87,6 +88,7 @@ export function WorkflowPanel({
     <section className="workflow-panel" data-testid="workflow-panel" aria-label="Step 1–3 生产操作">
       <div className="panel-heading"><h3>生产操作</h3><span className="panel-hint">Step 1–3</span></div>
       {message !== null && <p className="form-hint" data-testid="workflow-message">{message}</p>}
+      <TimingModeBadge mode={detail.sheet.timingMode} />
       {videoDisabled && (
         <p className="form-hint capability-disabled-note" data-testid="video-capability-disabled">
           v3.0 不生成视频、不拆分视频；Step 4–5 仅保留字幕与提词稿。
