@@ -76,7 +76,7 @@
         "locator_kind": "estimated",
         "estimated": true,
         "available": false,
-        "reason": "media_file_missing",
+        "reason": "media_missing",
         "source_description": {
           "title": "自有素材 2",
           "author": null,
@@ -86,7 +86,7 @@
           "local_asset_path": "workspaces/acc_f07_ev/media/own-2.mp4"
         },
         "rebind_path": "workspaces/acc_f07_ev/media/own-2.mp4",
-        "unavailable_reason": "自有素材文件缺失：需重新绑定 workspaces/acc_f07_ev/media/own-2.mp4"
+        "unavailable_reason": "自有素材缺失（文件不存在或未绑定）：需重新绑定 workspaces/acc_f07_ev/media/own-2.mp4"
       },
       {
         "evidence_id": "ev_33334444",
@@ -99,7 +99,7 @@
         "locator_kind": "manual",
         "estimated": false,
         "available": false,
-        "reason": "reference_missing",
+        "reason": "reference_unavailable",
         "source_description": {
           "title": "已下架参考",
           "author": "旧作者",

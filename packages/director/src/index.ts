@@ -49,6 +49,7 @@ export {
 } from './evidence.js';
 export {
   buildSheetDelivery,
+  getDelivery,
   type DeliveryFileView,
   type DeliveryReferenceView,
   type PendingShotView,

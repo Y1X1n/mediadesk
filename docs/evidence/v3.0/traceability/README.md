@@ -17,8 +17,8 @@
   证据不存在/跨账号抛 `MD_DIRECTOR_NOT_FOUND`（不泄露存在性）。
 - 兼容视图：`resolveEvidenceLink(root,{accountId,evidenceId})` →
   `{source_kind,source_id,start_ms,end_ms,quote,shot_note,locator_kind,estimated,available,reason,source_description,rebind_path,unavailable_reason}`。
-- 参考作品：读取 `public_pool/radar/references/items/<ref>.json`；失效时 `available=false, reason=reference_missing`，保留来源说明（标题/作者/来源/观察时间/URL）。
-- 自有素材：读取素材记录/绑定文件；文件缺失时 `reason=media_file_missing` 并给出 `rebind_path`；无绑定文件时 `media_missing`。
+- 参考作品：读取 `public_pool/radar/references/items/<ref>.json`；失效时 `available=false, reason=reference_unavailable`，保留来源说明（标题/作者/来源/观察时间/URL）。
+- 自有素材：读取素材记录/绑定文件；文件缺失或未绑定时 `reason=media_missing` 并给出 `rebind_path`。
 - 估算定位：`locator_kind=estimated` **或** 来源 ASR `timing_mode=estimated`（证据落盘时记录 `source_timing_mode`）→ `locatorKind='estimated'`，notes/UI 显示“估算时间，非精确”。
 - 跨账号：evidence/reference/material 读取均按 account 过滤，其他账号返回 `evidence_missing`。
 
@@ -49,6 +49,6 @@
 ## 全量校验（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test`：974 用例全绿
-- `pnpm test:coverage`：全绿，All files lines 83.74% / branches 75.65%
+- `pnpm test`：975 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.77% / branches 75.69%
 - 未运行 `e2e:desktop`（避免弹窗）。

@@ -191,13 +191,7 @@ export interface DeliveryFactDto {
   locatorKind: 'manual' | 'transcript' | 'estimated' | null;
   estimated: boolean;
   available: boolean;
-  reason:
-    | 'ok'
-    | 'evidence_missing'
-    | 'reference_missing'
-    | 'media_missing'
-    | 'media_file_missing'
-    | null;
+  reason: 'ok' | 'evidence_missing' | 'reference_unavailable' | 'media_missing' | null;
   sourceDescription: {
     title: string | null;
     author: string | null;
