@@ -22,7 +22,7 @@ import { DS_TOOLS_FAILED, DS_TOOLS_DISABLED, dsToolsError } from './errors.js';
  *   `filter_markdown`（默认 true）。
  * - 响应：音频流（`audio/wav`；pcm 为 24 kHz 16-bit 单声道裸流）。单次 ≤30 分钟音频。
  * - 错误：400（无可读文本/内容审核）、429（并发）、503（忙）、504（合成超时）。
- * - 计费：每 1 万字符 $0.45（限时 5 折 $0.225）；中文按 2 计费字符，其他按 1。
+ * - 计费：每 1 万字符 3 元（限时 5 折 1.5 元）；中文按 2 计费字符，其他按 1。
  */
 
 export const DEEPSEEK_TTS_ENDPOINT = '/v1/tools/tts';
