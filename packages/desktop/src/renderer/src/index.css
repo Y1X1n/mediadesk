@@ -2898,3 +2898,44 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* WX3 导入/排版分步（PR #130） */
+/* WX3 导入/排版分步 */
+.wechat-generate {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.wechat-generate summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wechat-generate label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.wechat-generate input,
+.wechat-generate textarea,
+.wechat-generate select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 6px 8px;
+  color: var(--ink);
+  font: inherit;
+}
+
+.wechat-generate-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}

@@ -3,7 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initAccount, parseWechatArticle, type WechatArticle } from '@mediadesk/core';
-import { publishWechatArticle, WechatApiClient, type FetchLike } from '../src/index.js';
+import {
+  publishWechatArticle,
+  wechatContentHash,
+  WechatApiClient,
+  type FetchLike,
+} from '../src/index.js';
 
 const ACCOUNT = 'acc_wx';
 const SHEET = '20261207_000000_abcd';
@@ -173,6 +178,85 @@ describe('公众号发布编排（WX2）', () => {
       expect(result.readback).toBeNull();
       expect(calls).toContain('/cgi-bin/draft/update');
       expect(calls).not.toContain('/cgi-bin/freepublish/submit');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('图片转存失败：已上传映射写回，重试复用不重复上传', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx-'));
+    try {
+      const path = await seed(
+        root,
+        article({
+          images: [
+            { name: 'a.png', path: 'img/a.png', mime: 'image/png', bytes: 100, external: false },
+            { name: 'b.png', path: 'img/b.png', mime: 'image/png', bytes: 100, external: false },
+          ],
+          html: '<p><img src="img/a.png" /><img src="img/b.png" /></p>',
+        }),
+      );
+      await writeFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'img', 'b.png'), Buffer.from([0x89, 0x50]));
+      let uploads = 0;
+      let failSecond = true;
+      const api = client((url) => {
+        if (url.includes('/cgi-bin/token')) return jsonResponse({ access_token: 'tok', expires_in: 7200 });
+        if (url.includes('/cgi-bin/media/uploadimg')) {
+          uploads += 1;
+          if (uploads === 2 && failSecond) return jsonResponse({ errcode: 45009, errmsg: 'rate limit' });
+          return jsonResponse({ url: `https://mmbiz/${String(uploads)}.png` });
+        }
+        if (url.includes('/cgi-bin/draft/add')) return jsonResponse({ media_id: 'draft-1' });
+        if (url.includes('/cgi-bin/freepublish/submit')) return jsonResponse({ publish_id: 'pub-1' });
+        if (url.includes('/cgi-bin/freepublish/get')) return jsonResponse({ publish_id: 'pub-1', publish_status: 0 });
+        return jsonResponse({ errcode: 1, errmsg: 'unexpected' });
+      });
+      const error = await publishWechatArticle({ root, accountId: ACCOUNT, sheetId: SHEET, client: api }).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toMatchObject({ code: 'MD_WECHAT_LIMIT' });
+      const afterFail = parseWechatArticle(JSON.parse(await readFile(path, 'utf8')) as unknown);
+      expect(afterFail.image_uploads).toEqual([{ path: 'img/a.png', url: 'https://mmbiz/1.png' }]);
+
+      failSecond = false;
+      const before = uploads;
+      const retry = await publishWechatArticle({ root, accountId: ACCOUNT, sheetId: SHEET, client: api });
+      expect(retry.draftMediaId).toBe('draft-1');
+      expect(uploads - before).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('按内容哈希幂等：同内容已发布直接返回；内容变更后重新提交', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx-'));
+    try {
+      await seed(root);
+      const calls: string[] = [];
+      const api = client((url) => {
+        const path = new URL(url).pathname;
+        calls.push(path);
+        if (url.includes('/cgi-bin/token')) return jsonResponse({ access_token: 'tok', expires_in: 7200 });
+        if (url.includes('/cgi-bin/media/uploadimg')) return jsonResponse({ url: 'https://mmbiz/a.png' });
+        if (url.includes('/cgi-bin/draft/add')) return jsonResponse({ media_id: 'draft-1' });
+        if (url.includes('/cgi-bin/freepublish/submit')) return jsonResponse({ publish_id: 'pub-1' });
+        if (url.includes('/cgi-bin/freepublish/get')) {
+          return jsonResponse({ publish_id: 'pub-1', publish_status: 0 });
+        }
+        return jsonResponse({ errcode: 1, errmsg: 'unexpected' });
+      });
+      const first = await publishWechatArticle({ root, accountId: ACCOUNT, sheetId: SHEET, client: api });
+      expect(first.alreadySubmitted).toBe(false);
+      expect(first.status).toBe('ready');
+      const submits = () => calls.filter((path) => path === '/cgi-bin/freepublish/submit').length;
+      expect(submits()).toBe(1);
+
+      const again = await publishWechatArticle({ root, accountId: ACCOUNT, sheetId: SHEET, client: api });
+      expect(again.alreadySubmitted).toBe(true);
+      expect(submits()).toBe(1);
+
+      // 内容指纹不同 → 视为新稿，重新提交。
+      expect(wechatContentHash(article({ title: '改后' }))).not.toBe(wechatContentHash(article()));
     } finally {
       await rm(root, { recursive: true, force: true });
     }

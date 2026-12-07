@@ -800,6 +800,8 @@ export interface WechatArticlePreviewDto {
   coverMediaId: string | null;
   publishId: string | null;
   readbackUrl: string | null;
+  /** 最近一次失败原因（如 40164），用于展示降级与重试。 */
+  lastError: string | null;
 }
 
 export type WechatPublishStepDto =
@@ -818,6 +820,49 @@ export interface WechatPublishProgressDto {
   label: string;
   index?: number | undefined;
   total?: number | undefined;
+}
+
+export interface WechatThemePreviewDto {
+  theme: string;
+  label: string;
+  html: string;
+}
+
+export interface WechatGenerateInput {
+  accountId: string;
+  sheetId: string;
+  source: string;
+  title: string;
+  author: string;
+  digest: string;
+  theme: string;
+  humanize?: boolean | undefined;
+}
+
+export interface WechatGenerateResultDto {
+  articleId: string;
+  articlePath: string;
+  title: string;
+  theme: string;
+  titles: string[];
+  images: number;
+  cover: { width: number; height: number; ratio: number };
+  warnings: string[];
+  themes: WechatThemePreviewDto[];
+}
+
+export interface WechatExportResultDto {
+  exportDir: string;
+  zipPath: string;
+  files: string[];
+}
+
+export interface WechatReadbackDto {
+  publishId: string;
+  status: number;
+  statusLabel: string;
+  articleUrl: string | null;
+  failReason: string | null;
 }
 
 export interface WechatPublishInput {
@@ -1107,6 +1152,14 @@ export interface MediaDeskApi {
   wechat: {
     status(input: { accountId: string }): Promise<UiResult<WechatCredentialStatusDto>>;
     read(input: { accountId: string; sheetId: string }): Promise<UiResult<WechatArticlePreviewDto>>;
+    generate(input: WechatGenerateInput): Promise<UiResult<WechatGenerateResultDto>>;
+    titleCandidates(input: { accountId: string; sheetId: string }): Promise<UiResult<{ titles: string[] }>>;
+    cover(input: {
+      accountId: string;
+      sheetId: string;
+    }): Promise<UiResult<{ svg: string; width: number; height: number; ratio: number }>>;
+    export(input: { accountId: string; sheetId: string }): Promise<UiResult<WechatExportResultDto>>;
+    readback(input: { accountId: string; sheetId: string }): Promise<UiResult<WechatReadbackDto>>;
     publish(input: WechatPublishInput): Promise<UiResult<WechatPublishResultDto>>;
     onProgress(listener: (event: WechatPublishProgressDto) => void): () => void;
   };
