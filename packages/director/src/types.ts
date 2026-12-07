@@ -196,6 +196,9 @@ export interface FileProposalInput {
   timeRange?: { start_ms: number; end_ms: number };
   /** 测试注入：替换提案持久化（默认 saveProposal）；用于验证失败回滚。 */
   saveProposalFn?: (proposal: Proposal) => Promise<Proposal>;
+  /** 立项锁等待：尝试次数与间隔（默认 200×25ms≈5s）；测试可缩短。 */
+  lockWaitAttempts?: number;
+  lockWaitMs?: number;
   now?: () => Date;
 }
 

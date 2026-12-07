@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MdeskError, initAccount, parseProposal, parseSheet } from '@mediadesk/core';
+import { MdeskError, acquireLock, initAccount, parseProposal, parseSheet } from '@mediadesk/core';
 import {
   decideProposal,
   fileProposal,
@@ -225,6 +225,58 @@ describe('F05 立项补充分支', () => {
       const recovered = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
       expect(recovered.created).toBe(true);
       expect((await readdir(sheetsDir)).sort()).toEqual([recovered.sheetId]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('非法 accountId：抛 MD_DIRECTOR_INVALID，且不创建任何 .filing-* 目录（N2）', async () => {
+    const root = await setup();
+    try {
+      await approve(root);
+      const badId = '..';
+      const error = await fileProposal(root, {
+        accountId: badId,
+        proposalId: PROPOSAL_ID,
+        now: NOW,
+      }).catch((caught: unknown) => caught);
+      expect((error as MdeskError).code).toBe('MD_DIRECTOR_INVALID');
+      // idempotency 目录内不得出现任何 .filing-* 目录（含字面 .filing-..）。
+      const idemDir = join(root, 'idempotency');
+      const entries = await readdir(idemDir).catch(() => [] as string[]);
+      expect(entries.filter((name) => name.startsWith('.filing-'))).toEqual([]);
+      const literal = await stat(join(idemDir, '.filing-..')).catch(() => undefined);
+      expect(literal).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('锁等待可配置：另一立项持锁时按配置等待；超时抛 MD_LOCK_BUSY 且提示稍后重试（N3）', async () => {
+    const root = await setup();
+    try {
+      await approve(root);
+      // 外部持有同一 filing 锁（模拟另一立项进行中）。
+      const lockPath = join(root, 'idempotency', `.filing-${ACCOUNT}.lock`);
+      await import('node:fs/promises').then((fs) => fs.mkdir(join(root, 'idempotency'), { recursive: true }));
+      const held = await acquireLock({ path: lockPath, command: 'other filing' });
+      try {
+        // 短等待（5×20ms≈100ms）→ 超时，错误提示稍后重试。
+        const busy = await fileProposal(root, {
+          accountId: ACCOUNT,
+          proposalId: PROPOSAL_ID,
+          now: NOW,
+          lockWaitAttempts: 5,
+          lockWaitMs: 20,
+        }).catch((caught: unknown) => caught);
+        expect((busy as MdeskError).code).toBe('MD_LOCK_BUSY');
+        expect((busy as MdeskError).message).toContain('另一立项进行中');
+      } finally {
+        await held.release();
+      }
+      // 释放后可正常立项。
+      const ok = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
+      expect(ok.created).toBe(true);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
