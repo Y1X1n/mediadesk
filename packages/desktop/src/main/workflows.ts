@@ -25,9 +25,16 @@ import {
 import type { TaskExecutorMap, TaskExecutorContext } from './tasks.js';
 import type { TaskRecord } from './tasks.js';
 import { resolveConfirmedFactRefs } from './script-fact-refs.js';
+import { buildProviderEnv, type SecretReader } from './provider-env.js';
 
 /** 真实模型引擎：读取工作区 providers.json（provider 无关）；缺失时抛 MD_CFG_MISSING。 */
-async function loadRealEngine(root: string): Promise<ScriptGenerationEngine> {
+/** 真实模型引擎：读取工作区 providers.json；缺失时抛 MD_CFG_MISSING。
+ *  引导页保存的 key（safeStorage）经 buildProviderEnv 注入通道 env，真实生效。 */
+async function loadRealEngine(
+  root: string,
+  secure: SecretReader | undefined,
+  fetchImpl: typeof fetch | undefined,
+): Promise<ScriptGenerationEngine> {
   const providersPath = join(root, 'config', 'providers.json');
   let text: string;
   try {
@@ -35,11 +42,17 @@ async function loadRealEngine(root: string): Promise<ScriptGenerationEngine> {
   } catch (error) {
     throw new MdeskError('MD_CFG_MISSING', '未配置真实模型通道', {
       cause: error,
-      remediation: '复制 config/providers.example.json 为 config/providers.json 并填写通道与模型',
+      remediation: '点击「一键初始化模型配置」生成模板，或复制 config/providers.example.json 为 config/providers.json',
       details: { field: 'config/providers.json' },
     });
   }
-  return new LlmScriptEngine({ providers: parseProviders(JSON.parse(text) as unknown) });
+  const providers = parseProviders(JSON.parse(text) as unknown);
+  const env = secure === undefined ? process.env : await buildProviderEnv(secure, providers);
+  return new LlmScriptEngine({
+    providers,
+    env,
+    ...(fetchImpl === undefined ? {} : { fetchImpl }),
+  });
 }
 
 const ANGLE_TEXT: Record<ScriptAngle, string> = {
@@ -169,12 +182,14 @@ async function executeScriptGenerate(
   task: TaskRecord,
   context: TaskExecutorContext,
   now: () => Date,
+  secure: SecretReader | undefined,
+  fetchImpl: typeof fetch | undefined,
 ): Promise<Record<string, unknown>> {
   const accountId = textField(task, 'accountId');
   const sheetId = textField(task, 'sheetId');
   // 离线演示用 fixture；正常入口调用真实模型（providers.json，provider 无关）。
   const offline = task.input['offline'] === true;
-  const engine = offline ? createFixtureEngine() : await loadRealEngine(root);
+  const engine = offline ? createFixtureEngine() : await loadRealEngine(root, secure, fetchImpl);
   // 迟到闸门：记录任务启动时的 revision；若之后出现人工修改，结果丢弃。
   const expectedRevision = (await readScriptVersionIndex(root, accountId, sheetId, now)).revision;
   await context.report(10, 'generating', offline ? '正在生成 3 版脚本（离线演示）' : '正在生成 3 版脚本（真实模型）');
@@ -395,12 +410,24 @@ export function createTaskExecutors(options: {
   root: string;
   appDir: string;
   now?: () => Date;
+  /** safeStorage 读取器（引导页保存的 key）；缺省仅用环境变量。 */
+  secure?: SecretReader;
+  /** 测试注入 fetch（不联网）；缺省全局 fetch。 */
+  fetchImpl?: typeof fetch;
 }): TaskExecutorMap {
   const now = options.now ?? (() => new Date());
   const executors: TaskExecutorMap = {
     sheet_new: (task, context) => executeSheetNew(options.root, task, context, now),
     script_generate: (task, context) =>
-      executeScriptGenerate(options.root, options.appDir, task, context, now),
+      executeScriptGenerate(
+        options.root,
+        options.appDir,
+        task,
+        context,
+        now,
+        options.secure,
+        options.fetchImpl,
+      ),
     sheet_select: (task, context) => executeSelectScript(options.root, task, context, now),
     prep_generate: (task, context) => executePrepGenerate(options.root, task, context, now),
   };

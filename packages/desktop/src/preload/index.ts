@@ -212,6 +212,14 @@ const api: MediaDeskApi = {
     remove: (input) =>
       ipcRenderer.invoke('mdesk:secure:remove', input) as Promise<UiResult<SecureStatusDto>>,
   },
+  providers: {
+    status: () =>
+      ipcRenderer.invoke('mdesk:providers:status', {}) as Promise<UiResult<{ configured: boolean }>>,
+    bootstrap: () =>
+      ipcRenderer.invoke('mdesk:providers:bootstrap', {}) as Promise<
+        UiResult<{ path: string; created: boolean; configured: true }>
+      >,
+  },
   wechat: {
     status: (input) =>
       ipcRenderer.invoke('mdesk:wechat:status', input) as Promise<UiResult<WechatCredentialStatusDto>>,

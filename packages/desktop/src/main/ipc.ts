@@ -28,6 +28,7 @@ import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
 import { writeDiagnostics } from './diagnostics.js';
 import { cleanLogFiles, listLogFiles, writeDiagnosticsBundle } from './diagnostics-bundle.js';
 import { readUnacknowledgedCrash, ackCrash } from './crash.js';
+import { bootstrapProvidersConfig, providersConfigExists } from './providers-bootstrap.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
@@ -126,10 +127,12 @@ function broadcastTask(task: TaskDto): void {
 
 export async function registerIpc(context: IpcContext): Promise<void> {
   const appDir = context.appDir ?? process.env['MEDESK_E2E_APP_DIR'] ?? resolveAppStateDir({ env: process.env });
+  // secure 在 queue 之前创建：真实模型任务需从 safeStorage 读取引导页保存的 key。
+  const secure = new SecureStore({ appDir, backend: createElectronSafeStorageBackend() });
   const queue = new TaskQueue({
     root: context.root,
     appDir,
-    executors: createTaskExecutors({ root: context.root, appDir }),
+    executors: createTaskExecutors({ root: context.root, appDir, secure }),
     onEvent: broadcastTask,
   });
   await queue.init();
@@ -137,7 +140,6 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   const rewrite = new RewriteData({ root: context.root, appDir });
   const scriptVersions = new ScriptVersionData(context.root);
   const onboarding = new OnboardingStore({ appDir });
-  const secure = new SecureStore({ appDir, backend: createElectronSafeStorageBackend() });
   // E2E 专用：仅 fixture 模式下暴露给 Playwright 主进程断言真实 safeStorage 往返。
   if (process.env['MEDESK_E2E_FIXTURE'] === '1') {
     (globalThis as unknown as { __mdeskSecureForE2e?: SecureStore }).__mdeskSecureForE2e = secure;
@@ -365,6 +367,21 @@ export async function registerIpc(context: IpcContext): Promise<void> {
       const input = parseInput(secureRemoveSchema, payload);
       await secure.delete(input.name);
       return secure.status();
+    });
+  });
+
+  ipcMain.handle('mdesk:providers:status', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return { configured: await providersConfigExists(context.root) };
+    });
+  });
+
+  ipcMain.handle('mdesk:providers:bootstrap', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      const result = await bootstrapProvidersConfig(context.root);
+      return { path: result.path, created: result.created, configured: true };
     });
   });
 
