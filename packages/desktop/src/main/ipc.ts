@@ -104,6 +104,7 @@ async function invoke<T>(work: () => Promise<T>): Promise<UiResult<T>> {
         ...(normalized.remediation === undefined
           ? {}
           : { remediation: normalized.remediation }),
+        ...(normalized.details === undefined ? {} : { details: normalized.details }),
       },
     };
   }

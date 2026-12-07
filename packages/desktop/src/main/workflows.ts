@@ -5,6 +5,7 @@ import {
   atomicWriteFile,
   atomicWriteJson,
   createSheet,
+  deriveFactRefs,
   generateScriptVariants,
   LlmScriptEngine,
   parseHandbook,
@@ -23,6 +24,7 @@ import {
 } from '@mediadesk/core';
 import type { TaskExecutorMap, TaskExecutorContext } from './tasks.js';
 import type { TaskRecord } from './tasks.js';
+import { resolveConfirmedFactRefs } from './script-fact-refs.js';
 
 /** 真实模型引擎：读取工作区 providers.json（provider 无关）；缺失时抛 MD_CFG_MISSING。 */
 async function loadRealEngine(root: string): Promise<ScriptGenerationEngine> {
@@ -186,6 +188,8 @@ async function executeScriptGenerate(
     signal: context.signal,
   });
   // 保留模型初稿三态：每个成功变体记录为 model 版本（含事实引用）。
+  // 事实引用优先取主编确认事实；无立项提案时按正文派生（保证后续人工改动可复核）。
+  const confirmedFacts = await resolveConfirmedFactRefs(root, accountId, sheetId);
   const recorded: string[] = [];
   for (const artifact of result.variants) {
     const content = [
@@ -204,6 +208,7 @@ async function executeScriptGenerate(
       origin: 'model',
       author: offline ? 'fixture' : 'model',
       content,
+      factRefs: confirmedFacts.length > 0 ? confirmedFacts : deriveFactRefs(content),
       expectedRevision,
       now,
     });

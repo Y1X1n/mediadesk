@@ -6,6 +6,8 @@ export interface UiError {
   code: string;
   message: string;
   remediation?: string | undefined;
+  /** 结构化上下文（如事实复核 changes）；不保证存在。 */
+  details?: unknown;
 }
 
 export type UiResult<T> =
