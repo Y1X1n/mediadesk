@@ -13,9 +13,17 @@ interface SearchFlags {
   query: string | undefined;
   count: string;
   needContent: boolean;
+  localization: string | undefined;
+  oriQuestion: string | undefined;
 }
 
-const flags: SearchFlags = { query: undefined, count: '10', needContent: false };
+const flags: SearchFlags = {
+  query: undefined,
+  count: '10',
+  needContent: false,
+  localization: undefined,
+  oriQuestion: undefined,
+};
 
 async function loadProviders(root: string) {
   const path = join(root, 'config', 'providers.json');
@@ -38,11 +46,21 @@ export const command = defineCommand({
     cmd.requiredOption('--query <text>', '搜索关键词（1–128 字符）');
     cmd.option('--count <n>', '结果条数（1–50）', '10');
     cmd.option('--need-content', '同时返回页面正文（默认仅元数据+链接）');
+    cmd.option('--localization <ip>', '本地化搜索结果 IP（官方 localization）');
+    cmd.option('--ori-question <text>', '触发搜索的用户原始问题（≤128 字符）');
     cmd.hook('preAction', (_thisCommand, actionCommand) => {
-      const opts = actionCommand.opts() as { query?: string; count?: string; needContent?: boolean };
+      const opts = actionCommand.opts() as {
+        query?: string;
+        count?: string;
+        needContent?: boolean;
+        localization?: string;
+        oriQuestion?: string;
+      };
       flags.query = opts.query;
       flags.count = opts.count ?? '10';
       flags.needContent = opts.needContent === true;
+      flags.localization = opts.localization;
+      flags.oriQuestion = opts.oriQuestion;
     });
   },
   async run(_argv, ctx) {
@@ -73,6 +91,8 @@ export const command = defineCommand({
       query: flags.query ?? '',
       count,
       needContent: flags.needContent,
+      ...(flags.localization === undefined ? {} : { localization: flags.localization }),
+      ...(flags.oriQuestion === undefined ? {} : { oriQuestion: flags.oriQuestion }),
       budget: {
         appDir,
         limits: {
