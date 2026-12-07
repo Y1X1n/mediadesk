@@ -65,6 +65,11 @@ export const deconstructCreateSheetSchema = sheetInput
 
 export const clipboardWriteSchema = z.object({ text: z.string().min(1).max(200_000) }).strict();
 
+/** 公众号发布：只接受账号/制片单/动作，不接受任何密钥或本地路径。 */
+export const wechatPublishSchema = sheetInput
+  .extend({ action: z.enum(['draft', 'publish']) })
+  .strict();
+
 export const taskFilterSchema = z
   .object({
     status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),

@@ -670,6 +670,86 @@ export interface ConnectorVerifyResultDto {
   account: ConnectorAccountDto;
 }
 
+export type WechatCredentialState =
+  | 'connected'
+  | 'expired'
+  | 'unverified'
+  | 'manual'
+  | 'disabled'
+  | 'missing';
+
+export interface WechatCredentialStatusDto {
+  configured: boolean;
+  platformAccountId: string | null;
+  displayName: string | null;
+  status: WechatCredentialState;
+  missing: Array<'app_id' | 'app_secret'>;
+  message: string;
+}
+
+export interface WechatArticlePreviewDto {
+  accountId: string;
+  sheetId: string;
+  articleId: string;
+  title: string;
+  author: string;
+  digest: string;
+  theme: string;
+  themeLabel: string;
+  html: string;
+  coverSvg: string;
+  coverWidth: number;
+  coverHeight: number;
+  coverRatio: number;
+  titleCandidates: string[];
+  images: { total: number; local: number; external: number };
+  status: 'draft' | 'ready' | 'exported';
+  draftMediaId: string | null;
+  coverMediaId: string | null;
+  publishId: string | null;
+  readbackUrl: string | null;
+}
+
+export type WechatPublishStepDto =
+  | 'read'
+  | 'upload_image'
+  | 'upload_cover'
+  | 'draft'
+  | 'publish'
+  | 'readback'
+  | 'done';
+
+export interface WechatPublishProgressDto {
+  accountId: string;
+  sheetId: string;
+  step: WechatPublishStepDto;
+  label: string;
+  index?: number | undefined;
+  total?: number | undefined;
+}
+
+export interface WechatPublishInput {
+  accountId: string;
+  sheetId: string;
+  action: 'draft' | 'publish';
+}
+
+export interface WechatPublishResultDto {
+  articleId: string;
+  draftMediaId: string | null;
+  coverMediaId: string | null;
+  publishId: string | null;
+  status: 'draft' | 'ready';
+  readback: { status: number; statusLabel: string; articleUrl: string | null } | null;
+  images: { uploaded: number; total: number; external: number };
+  coverUploaded: boolean;
+  draftPushed: boolean;
+  published: boolean;
+  /** 命中已有发布记录（重复点击/已发布）时为 true。 */
+  alreadySubmitted: boolean;
+  articlePath: string;
+}
+
 export interface TrendPointDto {
   date: string;
   followers: number | null;
@@ -929,6 +1009,12 @@ export interface MediaDeskApi {
     status(): Promise<UiResult<SecureStatusDto>>;
     set(input: { name: string; value: string }): Promise<UiResult<SecureStatusDto>>;
     remove(input: { name: string }): Promise<UiResult<SecureStatusDto>>;
+  };
+  wechat: {
+    status(input: { accountId: string }): Promise<UiResult<WechatCredentialStatusDto>>;
+    read(input: { accountId: string; sheetId: string }): Promise<UiResult<WechatArticlePreviewDto>>;
+    publish(input: WechatPublishInput): Promise<UiResult<WechatPublishResultDto>>;
+    onProgress(listener: (event: WechatPublishProgressDto) => void): () => void;
   };
   diagnostics: {
     export(): Promise<UiResult<DiagnosticsResultDto>>;
