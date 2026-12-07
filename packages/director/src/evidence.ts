@@ -219,6 +219,49 @@ export async function saveEvidenceLink(
   return path;
 }
 
+/** 一轮讨论中某提案的证据（结构等价于 ProposalWithBasis）。 */
+export interface RoundEvidenceInput {
+  evidence_ids: string[];
+  evidence: EvidenceLink[];
+}
+
+/**
+ * 把一轮讨论产生的证据链接落盘（F07 真实链路入口）。
+ * - 只落 `evidence_ids` 中列出的、且属于该账号的 EvidenceLink。
+ * - 来源说明快照仅在首次写入；已存在记录不覆盖（避免参考改名/失效破坏可追溯）。
+ * - 返回实际新落盘数量（重复调用幂等，第二次为 0）。
+ */
+export async function persistRoundEvidence(
+  root: string,
+  accountId: string,
+  proposals: readonly RoundEvidenceInput[],
+  options: { now?: () => Date } = {},
+): Promise<number> {
+  let persisted = 0;
+  for (const entry of proposals) {
+    const wanted = new Set(entry.evidence_ids);
+    for (const link of entry.evidence) {
+      if (!wanted.has(link.evidence_id)) {
+        continue;
+      }
+      // 跨账号隔离：不属于本账号的证据拒绝落盘。
+      if (link.account_id !== accountId) {
+        continue;
+      }
+      const existing = await readEvidenceRecord(root, accountId, link.evidence_id);
+      if (existing !== undefined) {
+        continue;
+      }
+      const description = await describeEvidenceSource(root, link);
+      await saveEvidenceLink(root, link, description, {
+        ...(options.now === undefined ? {} : { now: options.now }),
+      });
+      persisted += 1;
+    }
+  }
+  return persisted;
+}
+
 /** 读取本账号证据；不存在/损坏/跨账号返回 undefined（不泄露存在性）。 */
 export async function readEvidenceRecord(
   root: string,
