@@ -31,6 +31,7 @@ import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
 import { DiscussionPanel } from './components/DiscussionPanel';
 import { WechatPanel } from './components/WechatPanel';
+import { PublishPanel } from './components/PublishPanel';
 import { AppShell, useShellRoute, type ShellRoute } from './shell';
 
 const COLUMNS = [
@@ -528,18 +529,9 @@ export default function App() {
           <ErrorPanel error={fatalError} onRetry={() => void loadAll()} testId="error-panel" />
         </div>
       ) : view === 'publish' ? (
-        <section className="publish-placeholder" data-testid="publish-page" aria-label="发布中心">
-          <h2>视频矩阵发布（规划中）</h2>
-          <p>
-            发布框架由 V22-PUB1（Issue #49）提供：队列、定时、幂等与重试。当前版本默认只展示导出包与人工发布，
-            不提供平台直发按钮。
-          </p>
-          <ul>
-            <li>导出包：标题/正文/封面/媒体按平台规格生成。</li>
-            <li>人工发布：复制文案与素材后由用户自行上传。</li>
-            <li>官方 API 直发：待平台资质与适配器验收后启用。</li>
-          </ul>
-        </section>
+        <div className="panel-area">
+          <PublishPanel />
+        </div>
       ) : view === 'wechat' ? (
         <div className="panel-area">
           <WechatPanel accountId={selectedAccountId} accounts={accounts} />

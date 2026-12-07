@@ -2728,3 +2728,75 @@ kbd {
   flex-wrap: wrap;
   font-size: 13px;
 }
+
+/* PUB3 发布中心 */
+.publish-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.publish-capabilities,
+.publish-tasks {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.publish-capabilities {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.publish-capabilities th,
+.publish-capabilities td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.publish-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+
+.publish-task {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+}
+
+.publish-task:last-child {
+  border-bottom: 0;
+}
+
+.publish-task-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.publish-task-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.publish-task-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-badge.success {
+  color: var(--success);
+  border-color: var(--success);
+}
