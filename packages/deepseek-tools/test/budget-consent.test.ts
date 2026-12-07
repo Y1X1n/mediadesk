@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MdeskError } from '@mediadesk/core';
 import {
+  OCR_CNY_PER_1000_PAGES,
+  TOOL_UNIT_PRICE,
+  TTS_CNY_PER_10K_CHARS,
+  TTS_DISCOUNT_CNY_PER_10K_CHARS,
   commitToolBudget,
   estimateToolCost,
   grantConsent,
@@ -144,6 +148,11 @@ describe('工具预算账本', () => {
       await mkdir(join(options.appDir, 'budget'), { recursive: true });
       await writeFile(toolsBudgetLedgerPath(options), '{broken', 'utf8');
       expect((await catchMdesk(readToolBudget(options))).code).toBe('MD_DS_TOOLS_BUDGET');
+      expect(TTS_CNY_PER_10K_CHARS).toBe(3);
+      expect(TTS_DISCOUNT_CNY_PER_10K_CHARS).toBe(1.5);
+      expect(OCR_CNY_PER_1000_PAGES).toBe(1.5);
+      expect(TOOL_UNIT_PRICE.tts_cny_per_char).toBeCloseTo(3 / 10_000, 10);
+      expect(TOOL_UNIT_PRICE.ocr_cny_per_page).toBeCloseTo(1.5 / 1_000, 10);
       expect(estimateToolCost('tts_chars', 10_000)).toBeCloseTo(3, 6);
       expect(estimateToolCost('ocr_pages', 1000)).toBeCloseTo(1.5, 6);
       expect(estimateToolCost('fetch_calls', 1000)).toBeCloseTo(5, 6);
