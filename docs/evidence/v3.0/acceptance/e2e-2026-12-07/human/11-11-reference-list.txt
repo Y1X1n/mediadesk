@@ -1,0 +1,4 @@
+$ mdesk reference list --account acc_repair --low-fan --root .
+错误 [MD_USAGE]: 命令用法错误: unknown command 'reference'
+建议: 运行 mdesk --help 查看可用命令与参数
+EXIT=2

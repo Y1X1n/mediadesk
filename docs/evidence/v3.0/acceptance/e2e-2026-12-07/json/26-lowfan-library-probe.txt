@@ -1,0 +1,12 @@
+## 说明：CLI 无 reference/radar list 命令（见 10/11 号探针），以下为库级探针（node 直接调用 @mediadesk/radar listReferences），用于验证 F01「粉丝未知不进低粉筛选」的数据层行为；这不是 CLI 通过证据。
+
+$ node -e "import @mediadesk/radar; listReferences({accountId:acc_repair})"
+ALL(2):
+  为什么修灯前先借出一盏灯 [followers=null, fansUnknown=true, ratio=null, published=2026-11-25T09:30:00.000Z, observed=2026-12-06T10:05:00.000Z, license=user_authorized/internal_reference]
+  十分钟修好旧台灯 [followers=800, fansUnknown=false, ratio=0.15, published=2026-11-20T08:00:00.000Z, observed=2026-12-06T10:00:00.000Z, license=user_authorized/internal_reference]
+LOW_FAN<=1000(1):
+  十分钟修好旧台灯 [followers=800, fansUnknown=false, ratio=0.15, published=2026-11-20T08:00:00.000Z, observed=2026-12-06T10:00:00.000Z, license=user_authorized/internal_reference]
+LIKE_FAN_RATIO>=0.05(1):
+  十分钟修好旧台灯 [followers=800, fansUnknown=false, ratio=0.15, published=2026-11-20T08:00:00.000Z, observed=2026-12-06T10:00:00.000Z, license=user_authorized/internal_reference]
+ACC_OTHER(0)
+assert: unknown-fans excluded from low-fan = true

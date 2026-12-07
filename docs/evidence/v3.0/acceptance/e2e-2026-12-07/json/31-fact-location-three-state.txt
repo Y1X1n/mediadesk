@@ -1,0 +1,8 @@
+## 事实定位：可用
+{"evidenceId":"ev_613588b9","available":true,"reason":"ok","startMs":0,"endMs":3000,"locatorKind":"transcript","estimated":false,"sourceTitle":"为什么修灯前先借出一盏灯"}
+## 事实定位：参考失效（保留来源说明）
+{"evidenceId":"ev_613588b9","available":false,"reason":"reference_unavailable","sourceTitle":"为什么修灯前先借出一盏灯","observedAt":"2026-12-06T10:05:00.000Z"}
+## 事实定位：估算（必须标注）
+{"evidenceId":"ev_0000e57a","available":false,"reason":"media_missing","estimated":true,"locatorKind":"estimated","rebindPath":"public_pool/materials/items/m_d27106ef.json"}
+## 说明
+自有素材为 metadata_only（无本地绑定文件），故估算证据显示 media_missing + rebind_path；estimated=true 仍被正确标注。

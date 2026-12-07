@@ -1,0 +1,28 @@
+## 运行时消费者检索（证明 listReferences / allowedSources 无 CLI 或 IPC 调用方）
+$ git grep -n "listReferences" -- packages | grep -v test | grep -v /dist/
+packages/radar/src/index.ts:75:  listReferences,
+packages/radar/src/references.ts:438:export async function listReferences(filter: ReferenceListFilter): Promise<ReferenceListItem[]> {
+
+$ git grep -n "allowedSources" -- packages | grep -v test | grep -v /dist/
+packages/radar/src/references.ts:47:  allowedSources?: readonly string[];
+packages/radar/src/references.ts:327:  const allowed = options.allowedSources === undefined ? undefined : new Set(options.allowedSources);
+
+$ git grep -n "run-discussion" -- packages | grep -v /dist/
+packages/desktop/src/main/ipc.ts:666:  ipcMain.handle('mdesk:director:run-discussion', async (_event, payload: unknown) => {
+packages/desktop/src/preload/index.ts:89:      ipcRenderer.invoke('mdesk:director:run-discussion', input) as Promise<UiResult<DiscussionRoundDto>>,
+
+$ mdesk --help（命令清单，无 discuss/reference/radar list）
+Commands:
+  account [options]    account 命令组
+  angle [options]      angle 命令组
+  corpus [options]     corpus 命令组
+  delivery [options]   delivery 命令组
+  doctor [options]     环境与配置诊断
+  materials [options]  materials 命令组
+  proposal [options]   proposal 命令组
+  radar [options]      radar 命令组
+  script [options]     script 命令组
+  sheet [options]      sheet 命令组
+  tools [options]      tools 命令组
+  wechat [options]     wechat 命令组
+  help [command]       display help for command

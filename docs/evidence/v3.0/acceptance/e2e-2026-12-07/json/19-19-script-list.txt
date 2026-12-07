@@ -1,0 +1,2 @@
+$ mdesk script version --account acc_repair --sheet 20261207_144756_ba34 --list --json --root .
+EXIT=0

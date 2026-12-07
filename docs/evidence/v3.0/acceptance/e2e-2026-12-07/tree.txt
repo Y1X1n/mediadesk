@@ -1,0 +1,59 @@
+# 最终工作区目录结构（相对工作区根；已脱敏，不含绝对路径）
+# 生成：find <workspace> -type f | sed 's|^./||' | sort
+# 说明：run-json 与 run-human 两个工作区结构一致，此处以 run-json 为准。
+
+inputs/                                        # 自建夹具（提交于 evidence/inputs/）
+  references.csv                               # 2 条参考作品（repair_002 故意留空 followers）
+  segments-borrow.json                         # 「为什么修灯前先借出一盏灯」转写段落（含 speaker）
+  segments-fix.json                            # 「十分钟修好旧台灯」转写段落（含 speaker）
+  shorts.json                                  # 三段自有短片 A/B/C（user_authorized）
+  model-v1.md                                  # sheet script 产出的 v1 模型稿（原样复制）
+  human-edit.md                                # 人工修改稿（仅改一句 CTA）
+  unregistered.csv                             # 未登记源探针输入
+
+idempotency/
+  filing.json                                  # 立项幂等映射 sha256(account+proposal) → sheet_id
+
+public_pool/
+  director/
+    angles/acc_repair/
+      ang_397c3596.json                        # 借灯角度 1（time 0–3000ms）
+      ang_c77eee41.json                        # 借灯角度 2（time 3000–6000ms）
+      ang_a300b0a1.json                        # 修灯角度 1（time 0–3000ms）
+      ang_9b501a60.json                        # 修灯角度 2（time 3000–6000ms）
+    decisions/acc_repair/
+      dec_75071104.json                        # 主编 approve（confirmed_facts=2）
+    evidence/acc_repair/
+      ev_613588b9.json                         # 参考证据（0–3000ms，transcript）
+      ev_0000e57a.json                         # 估算定位探针（estimated）
+    proposals/acc_repair/
+      prp_3aa80520.json                        # 库级讨论产物（reviewing → approved → filed）
+      prp_ccbb6419.json                        # 角色对调探针产物
+  materials/items/
+    m_e0d944cd.json                            # A 居民把旧台灯交给维修员（metadata_only）
+    m_d27106ef.json                            # B 志愿者把备用灯借给居民（metadata_only）
+    m_80153553.json                            # C 修理现场，缺成功镜头（metadata_only）
+  radar/references/items/
+    ref_2836615f.json                          # 「为什么修灯前先借出一盏灯」（followers=null）
+    ref_6c552583.json                          # 「十分钟修好旧台灯」（followers=800）
+    ref_460dec72.json                          # 未登记源探针（早期）—— 应被拒绝却已落盘
+    ref_fa7fce22.json                          # 未登记源探针（复现）—— 应被拒绝却已落盘
+
+workspaces/
+  acc_other/
+    handbook.json                              # Mode-2 对照账号（0 私有素材）
+  acc_repair/
+    handbook.json                              # Mode-1 社区修理站
+    sheets/
+      20261207_144756_ba34/                    # 主链路制片单（CLI sheet new）
+        sheet.json
+        variants/v1_conflict.{md,json}         # fixture 三版写稿
+        variants/v2_story.{md,json}
+        variants/v3_data.{md,json}
+        script_versions/index.json             # revision=2, selected=human
+        script_versions/sv_ef43ec77.md         # 模型稿 rev1
+        script_versions/sv_e28a14d6.md         # 人工稿 rev2（定稿）
+      20261207_144800_a053/                    # 历史格式旧单（无 F05/F06 字段）
+        sheet.json
+      20261207_145249_64e8/                    # 库级立项单（proposal/decision/angle 带入）
+        sheet.json

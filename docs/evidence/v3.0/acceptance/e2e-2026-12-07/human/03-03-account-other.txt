@@ -1,0 +1,4 @@
+$ mdesk account init --id acc_other --mode 2 --name 邻里观察 --role 社区观察员 --audience 同城居民  --root .
+警告: master_template 目录不存在：templates/acc_other_master（S3 前可为空）
+已创建账号 acc_other（Mode-2）
+EXIT=0

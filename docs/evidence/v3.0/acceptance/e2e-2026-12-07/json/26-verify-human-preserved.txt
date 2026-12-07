@@ -1,0 +1,8 @@
+# 重开核对：定稿正文是否等于人工修改稿（场景 5）
+# 命令：mdesk delivery read --account acc_repair --sheet 20261207_144756_ba34 --root . --json
+
+# 对比脚本（真实读取上述 JSON 与 inputs/human-edit.md）
+selected_ref=script_versions/sv_e28a14d6.md
+equals_human_edit=true
+contains_manual_sentence=true
+contains_original_sentence=false

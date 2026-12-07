@@ -1,0 +1,2 @@
+$ mdesk account init --id acc_repair --mode 1 --name 社区修理站 --role 社区维修员 --audience 同城居民 --json --root .
+EXIT=0

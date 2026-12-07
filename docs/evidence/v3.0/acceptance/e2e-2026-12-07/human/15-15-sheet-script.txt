@@ -1,0 +1,5 @@
+$ mdesk sheet script --account acc_repair --sheet 20261207_144817_ed9a  --root .
+（离线演示：fixture 引擎，未调用真实模型）
+已生成 3/3 版：v1, v2, v3
+下一步：mdesk sheet select --sheet <sheet_id> --variant v1|v2|v3
+EXIT=0

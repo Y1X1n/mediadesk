@@ -1,0 +1,3 @@
+proposals=0
+emptyReason=已附素材不足以支持可核查的候选题
+tasks=propose:succeeded,verify:skipped,review:skipped

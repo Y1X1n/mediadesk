@@ -1,0 +1,2 @@
+$ mdesk delivery read --account acc_repair --sheet 20261207_144800_a053 --json --root .
+EXIT=0

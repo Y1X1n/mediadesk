@@ -1,0 +1,2 @@
+$ mdesk sheet new --account acc_repair --idea 历史格式：老张修自行车（无 F05/F06 字段的旧单） --goal traffic --json --root .
+EXIT=0
