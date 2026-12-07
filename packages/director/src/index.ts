@@ -30,6 +30,28 @@ export {
   type AngleLocatorResolution,
 } from './angles.js';
 export {
+  EVIDENCE_ROOT,
+  assertEvidenceExists,
+  describeEvidenceSource,
+  describeOwnMedia,
+  describeReference,
+  listEvidenceLinks,
+  missingEvidenceReason,
+  readEvidenceRecord,
+  resolveEvidenceLink,
+  saveEvidenceLink,
+  type EvidenceRecord,
+  type EvidenceResolution,
+  type EvidenceSourceDescription,
+} from './evidence.js';
+export {
+  buildSheetDelivery,
+  type DeliveryFileView,
+  type DeliveryReferenceView,
+  type PendingShotView,
+  type SheetDeliveryView,
+} from './delivery.js';
+export {
   runProposalRound,
   summarizeReview,
 } from './discussion.js';
