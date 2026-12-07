@@ -31,15 +31,18 @@ export {
 } from './angles.js';
 export {
   EVIDENCE_ROOT,
+  EvidenceResolver,
   assertEvidenceExists,
   describeEvidenceSource,
   describeOwnMedia,
   describeReference,
+  describeUnavailable,
   listEvidenceLinks,
   missingEvidenceReason,
   readEvidenceRecord,
   resolveEvidenceLink,
   saveEvidenceLink,
+  type EvidenceLocation,
   type EvidenceRecord,
   type EvidenceResolution,
   type EvidenceSourceDescription,

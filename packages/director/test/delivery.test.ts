@@ -11,8 +11,10 @@ import {
   type EvidenceLink,
 } from '@mediadesk/core';
 import {
+  EvidenceResolver,
   buildSheetDelivery,
   decideProposal,
+  describeUnavailable,
   resolveEvidenceLink,
   saveEvidenceLink,
   saveProposal,
@@ -221,6 +223,76 @@ describe('F07 事实定位与失效提示', () => {
         evidenceId: 'ev_11112222',
       });
       expect(foreign).toMatchObject({ available: false, reason: 'evidence_missing' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('F07 EvidenceResolver（DEV_SPEC §5 接口）', () => {
+  it('locate 返回 camelCase 结构；失效给中文 reason；跨账号抛 NOT_FOUND；ASR estimated 标估算', async () => {
+    const { root } = await setup();
+    try {
+      await seedReference(root);
+      const resolver = new EvidenceResolver(root, NOW);
+      await resolver.save(link({}), { sourceTimingMode: 'exact', description: description() });
+      const ownPath = `workspaces/${ACCOUNT}/media/own-1.mp4`;
+      await mkdir(join(root, 'workspaces', ACCOUNT, 'media'), { recursive: true });
+      await writeFile(join(root, 'workspaces', ACCOUNT, 'media', 'own-1.mp4'), 'video');
+      await resolver.save(
+        link({
+          evidence_id: 'ev_22223333',
+          source_kind: 'own_media',
+          source_id: 'own_1',
+          quote: null,
+          shot_note: '志愿者借出备用灯',
+          locator_kind: 'transcript',
+        }),
+        {
+          sourceTimingMode: 'estimated',
+          description: description({ title: '自有素材 1', local_asset_path: ownPath }),
+        },
+      );
+      await resolver.save(
+        link({
+          evidence_id: 'ev_33334444',
+          source_kind: 'reference',
+          source_id: 'ref_99990000',
+          quote: '已下架原话',
+        }),
+        { description: description({ title: '已下架参考' }) },
+      );
+
+      const ok = await resolver.locate({ accountId: ACCOUNT, evidenceId: 'ev_11112222' });
+      expect(ok).toMatchObject({
+        sourceKind: 'reference',
+        sourceId: REFERENCE_ID,
+        timeRange: { startMs: 0, endMs: 2000 },
+        locatorKind: 'transcript',
+        available: true,
+      });
+      expect(ok.quote).toContain('老客');
+      expect(ok.reason).toBeUndefined();
+
+      // ASR timing_mode=estimated：即使 locator_kind=transcript 也标 estimated。
+      const estimated = await resolver.locate({ accountId: ACCOUNT, evidenceId: 'ev_22223333' });
+      expect(estimated.locatorKind).toBe('estimated');
+      expect(estimated.available).toBe(true);
+
+      const broken = await resolver.locate({ accountId: ACCOUNT, evidenceId: 'ev_33334444' });
+      expect(broken.available).toBe(false);
+      expect(broken.reason).toContain('参考链接已失效');
+      expect(broken.reason).toContain('已下架参考');
+
+      await expect(
+        resolver.locate({ accountId: 'acc_other', evidenceId: 'ev_11112222' }),
+      ).rejects.toMatchObject({ code: 'MD_DIRECTOR_NOT_FOUND' });
+
+      // 素材文件缺失 → 重新绑定说明。
+      const missing = await resolveEvidenceLink(root, { accountId: ACCOUNT, evidenceId: 'ev_22223333' });
+      expect(describeUnavailable({ ...missing, available: false, reason: 'media_file_missing' })).toContain(
+        '重新绑定',
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
     }

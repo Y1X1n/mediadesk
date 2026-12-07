@@ -1,13 +1,17 @@
 import { readFile, stat } from 'node:fs/promises';
 import {
   parseSheet,
+  readScriptVersionContent,
+  readScriptVersionIndex,
   resolveAccountPath,
   resolveSheetPath,
+  toTeleprompterText,
   type Sheet,
 } from '@mediadesk/core';
 import { listDecisions, readProposal } from './decisions.js';
 import {
   describeReference,
+  describeUnavailable,
   resolveEvidenceLink,
   type EvidenceResolution,
   type EvidenceSourceDescription,
@@ -18,6 +22,13 @@ export interface DeliveryFileView {
   label: string;
   path: string | null;
   exists: boolean;
+  /** 定稿来源：script_version 选定稿 / 普通文件 / 缺失。 */
+  source?: 'script_version' | 'file' | 'missing';
+}
+
+/** 交付视图中的事实定位（含不可用中文说明）。 */
+export interface DeliveryFactView extends EvidenceResolution {
+  unavailable_reason: string | null;
 }
 
 export interface PendingShotView {
@@ -44,8 +55,12 @@ export interface SheetDeliveryView {
     shot_list: DeliveryFileView;
   };
   pending_shots: PendingShotView[];
+  /** 定稿正文（script_version 选定稿优先；缺失为 null）。 */
+  final_script_text: string | null;
+  /** 提词稿正文（提词文件优先，否则由定稿经 toTeleprompterText 派生）。 */
+  teleprompter_text: string | null;
   /** 重要事实/证据定位结果（失效/缺失也在列，不静默丢）。 */
-  facts: EvidenceResolution[];
+  facts: DeliveryFactView[];
   basis: {
     proposal_id: string | null;
     decision_id: string | null;
@@ -121,12 +136,45 @@ export async function buildSheetDelivery(
     });
   }
   const notes: string[] = [];
-  const finalPath = sheet.step2_script?.selected_final ?? 'script_final.md';
-  const finalScript = fileView(
-    '定稿',
-    finalPath,
-    await existsFile(root, input.accountId, input.sheetId, finalPath),
-  );
+  // 定稿优先取 script_version 选定稿（F06 三态），回退到 step2_script.selected_final。
+  const versionIndex = await readScriptVersionIndex(root, input.accountId, input.sheetId);
+  let finalScriptText: string | null = null;
+  let finalPath = sheet.step2_script?.selected_final ?? 'script_final.md';
+  let finalSource: DeliveryFileView['source'] = 'missing';
+  if (versionIndex.selected_version_id !== null) {
+    try {
+      finalScriptText = await readScriptVersionContent(
+        root,
+        input.accountId,
+        input.sheetId,
+        versionIndex.selected_version_id,
+      );
+      const selected = versionIndex.versions.find(
+        (version) => version.version_id === versionIndex.selected_version_id,
+      );
+      finalPath = selected?.content_ref ?? finalPath;
+      finalSource = 'script_version';
+    } catch {
+      finalScriptText = null;
+    }
+  }
+  const finalExists =
+    finalScriptText !== null || (await existsFile(root, input.accountId, input.sheetId, finalPath));
+  if (finalScriptText === null && finalExists) {
+    try {
+      finalScriptText = await readFile(
+        resolveSheetPath(root, input.accountId, input.sheetId, finalPath, 'delivery_file'),
+        'utf8',
+      );
+      finalSource = 'file';
+    } catch {
+      finalScriptText = null;
+    }
+  }
+  const finalScript: DeliveryFileView = {
+    ...fileView('定稿', finalPath, finalExists),
+    source: finalExists ? (finalSource === 'missing' ? 'file' : finalSource) : 'missing',
+  };
   if (!finalScript.exists) {
     notes.push('定稿文件缺失：请先在写稿/定稿流程生成 script_final.md');
   }
@@ -139,8 +187,23 @@ export async function buildSheetDelivery(
       ? false
       : await existsFile(root, input.accountId, input.sheetId, teleprompterPath),
   );
+  let teleprompterText: string | null = null;
+  if (teleprompterPath !== null && teleprompter.exists) {
+    try {
+      teleprompterText = await readFile(
+        resolveSheetPath(root, input.accountId, input.sheetId, teleprompterPath, 'delivery_file'),
+        'utf8',
+      );
+    } catch {
+      teleprompterText = null;
+    }
+  }
+  if (teleprompterText === null && finalScriptText !== null) {
+    // 无独立提词稿时由定稿派生（复用 toTeleprompterText，不伪造）。
+    teleprompterText = toTeleprompterText(finalScriptText);
+  }
   if (teleprompterPath === null) {
-    notes.push('历史制片单未登记提词稿（旧单兼容，不报错）');
+    notes.push('历史制片单未登记提词稿（旧单兼容，不报错）；已由定稿派生纯文本');
   } else if (!teleprompter.exists) {
     notes.push('提词稿文件缺失：请重新生成筹备产物');
   }
@@ -191,10 +254,20 @@ export async function buildSheetDelivery(
   if (evidenceIds.length === 0) {
     notes.push('无证据链接：事实定位不可用（可回到编导讨论补齐证据）');
   }
-  const facts = await Promise.all(
-    evidenceIds.map((evidenceId) =>
-      resolveEvidenceLink(root, { accountId: input.accountId, evidenceId }),
-    ),
+  const facts: DeliveryFactView[] = await Promise.all(
+    evidenceIds.map(async (evidenceId) => {
+      const resolution = await resolveEvidenceLink(root, {
+        accountId: input.accountId,
+        evidenceId,
+      });
+      const estimated = resolution.estimated;
+      return {
+        ...resolution,
+        // 估算来源统一标 locator_kind=estimated（DEV_SPEC §5）。
+        locator_kind: estimated ? 'estimated' : resolution.locator_kind,
+        unavailable_reason: describeUnavailable(resolution),
+      };
+    }),
   );
 
   const referenceIds = sheet.step1_brief.reference_ids ?? [];
@@ -235,6 +308,8 @@ export async function buildSheetDelivery(
     status: sheet.status,
     core_story: sheet.step1_brief.core_story,
     files: { final_script: finalScript, teleprompter, shot_list: shotList },
+    final_script_text: finalScriptText,
+    teleprompter_text: teleprompterText,
     pending_shots: pendingShots,
     facts,
     basis: {

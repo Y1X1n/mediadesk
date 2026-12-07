@@ -27,7 +27,21 @@ export interface EvidenceRecord {
   schema_version: 1;
   evidence: EvidenceLink;
   source_description: EvidenceSourceDescription | null;
+  /** 来源时间轴：ASR timing_mode=estimated 时定位必须标注估算。 */
+  source_timing_mode: 'exact' | 'estimated' | null;
   created_at: string;
+}
+
+/** DEV_SPEC §5 EvidenceResolver.locate 返回结构（camelCase）。 */
+export interface EvidenceLocation {
+  sourceKind: 'own_media' | 'reference';
+  sourceId: string;
+  timeRange: { startMs: number; endMs: number };
+  quote?: string;
+  locatorKind: 'manual' | 'transcript' | 'estimated';
+  available: boolean;
+  /** 不可用原因（中文，含保留的来源说明/重新绑定路径）。 */
+  reason?: string;
 }
 
 export interface EvidenceResolution {
@@ -195,7 +209,7 @@ export async function saveEvidenceLink(
   root: string,
   link: EvidenceLink,
   description?: EvidenceSourceDescription | null,
-  options: { now?: () => Date } = {},
+  options: { now?: () => Date; sourceTimingMode?: 'exact' | 'estimated' | null } = {},
 ): Promise<string> {
   const parsed = parseEvidenceLink(link);
   const path = evidencePath(root, parsed.account_id, parsed.evidence_id);
@@ -203,6 +217,7 @@ export async function saveEvidenceLink(
     schema_version: 1,
     evidence: parsed,
     source_description: description ?? null,
+    source_timing_mode: options.sourceTimingMode ?? null,
     created_at: (options.now?.() ?? new Date()).toISOString(),
   };
   await mkdir(dirname(path), { recursive: true });
@@ -223,7 +238,13 @@ export async function readEvidenceRecord(
     if (typeof raw !== 'object' || raw === null) {
       return undefined;
     }
-    const record = raw as { schema_version?: unknown; evidence?: unknown; source_description?: unknown; created_at?: unknown };
+    const record = raw as {
+      schema_version?: unknown;
+      evidence?: unknown;
+      source_description?: unknown;
+      source_timing_mode?: unknown;
+      created_at?: unknown;
+    };
     if (record.schema_version !== 1) {
       return undefined;
     }
@@ -231,10 +252,15 @@ export async function readEvidenceRecord(
     if (evidence.account_id !== accountId) {
       return undefined;
     }
+    const timing =
+      record.source_timing_mode === 'estimated' || record.source_timing_mode === 'exact'
+        ? record.source_timing_mode
+        : null;
     return {
       schema_version: 1,
       evidence,
       source_description: normalizeDescription(record.source_description),
+      source_timing_mode: timing,
       created_at: typeof record.created_at === 'string' ? record.created_at : evidence.created_at,
     };
   } catch {
@@ -274,7 +300,7 @@ export async function resolveEvidenceLink(
     quote: link.quote,
     shot_note: link.shot_note,
     locator_kind: link.locator_kind,
-    estimated: link.locator_kind === 'estimated',
+    estimated: link.locator_kind === 'estimated' || record.source_timing_mode === 'estimated',
     available: false,
     reason: null,
     source_description: record.source_description,
@@ -323,6 +349,92 @@ export async function resolveEvidenceLink(
     source_description: description,
     rebind_path: `public_pool/materials/items/${link.source_id}.json`,
   };
+}
+
+/** 来源不可用的中文说明（UI 不得静默；参考保留说明，素材给重新绑定路径）。 */
+export function describeUnavailable(resolution: EvidenceResolution): string | null {
+  if (resolution.available) {
+    return null;
+  }
+  switch (resolution.reason) {
+    case 'reference_missing': {
+      const description = resolution.source_description;
+      const parts = [
+        description?.title ?? '标题未知',
+        description?.author === null || description?.author === undefined ? null : description.author,
+        description?.source === null || description?.source === undefined ? null : description.source,
+        description?.observed_at === null || description?.observed_at === undefined
+          ? null
+          : `观察于 ${description.observed_at.slice(0, 10)}`,
+      ].filter((part): part is string => part !== null);
+      return `参考链接已失效（保留来源说明：${parts.join(' · ')}）；无法定位原片，请改用可访问来源或重新登记`;
+    }
+    case 'media_file_missing':
+      return `自有素材文件缺失：需重新绑定 ${resolution.rebind_path ?? resolution.source_id ?? '未知素材'}`;
+    case 'media_missing':
+      return `自有素材未登记绑定文件：需重新绑定 ${resolution.rebind_path ?? resolution.source_id ?? '未知素材'}`;
+    case 'evidence_missing':
+      return '证据不存在或不属于该账号';
+    default:
+      return '来源不可用';
+  }
+}
+
+/**
+ * DEV_SPEC §5 EvidenceResolver：按账号 + 证据 ID 定位来源。
+ * - 证据不存在/跨账号 → MD_DIRECTOR_NOT_FOUND（不泄露存在性）。
+ * - 来源失效/素材缺失 → available=false + reason（保留说明/重新绑定路径）。
+ * - ASR timing_mode=estimated 或 locator_kind=estimated → locatorKind='estimated'。
+ */
+export class EvidenceResolver {
+  constructor(
+    private readonly root: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  async locate(input: { accountId: string; evidenceId: string }): Promise<EvidenceLocation> {
+    const record = await readEvidenceRecord(this.root, input.accountId, input.evidenceId);
+    if (record === undefined) {
+      throw directorError(DIRECTOR_NOT_FOUND, missingEvidenceReason(input.evidenceId), {
+        details: { evidence_id: input.evidenceId, account_id: input.accountId },
+      });
+    }
+    const resolution = await resolveEvidenceLink(this.root, input);
+    const estimated =
+      resolution.locator_kind === 'estimated' || record.source_timing_mode === 'estimated';
+    const locatorKind: EvidenceLocation['locatorKind'] = estimated
+      ? 'estimated'
+      : (resolution.locator_kind ?? 'manual');
+    return {
+      sourceKind: resolution.source_kind ?? record.evidence.source_kind,
+      sourceId: resolution.source_id ?? record.evidence.source_id,
+      timeRange: {
+        startMs: resolution.start_ms ?? record.evidence.time_range.start_ms,
+        endMs: resolution.end_ms ?? record.evidence.time_range.end_ms,
+      },
+      ...(resolution.quote === null || resolution.quote === undefined ? {} : { quote: resolution.quote }),
+      locatorKind,
+      available: resolution.available,
+      ...(resolution.available
+        ? {}
+        : { reason: describeUnavailable(resolution) ?? '来源不可用' }),
+    };
+  }
+
+  /** 保存证据并记录来源时间轴（供 locate 判断估算）。 */
+  async save(
+    link: EvidenceLink,
+    options: { sourceTimingMode?: 'exact' | 'estimated' | null; description?: EvidenceSourceDescription | null } = {},
+  ): Promise<string> {
+    const description =
+      options.description === undefined
+        ? await describeEvidenceSource(this.root, link)
+        : options.description;
+    return saveEvidenceLink(this.root, link, description, {
+      now: this.now,
+      ...(options.sourceTimingMode === undefined ? {} : { sourceTimingMode: options.sourceTimingMode }),
+    });
+  }
 }
 
 /** 读取账号内证据列表（跨账号隔离；供交付视图/诊断）。 */
