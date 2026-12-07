@@ -8,6 +8,7 @@ import {
   publishError,
   PUBLISH_ADAPTER_UNAVAILABLE,
   PUBLISH_INVALID,
+  PUBLISH_MANUAL_ONLY,
   PUBLISH_TITLE_TOO_LONG,
 } from './errors.js';
 import type {
@@ -22,6 +23,20 @@ import type {
 export interface PlatformOverride {
   adapter?: PublishAdapterKind;
   titleLimit?: number;
+}
+
+/** 无公开个人发布 API 的平台：只能生成导出包，必须人工上传。 */
+export const MANUAL_ONLY_PLATFORMS = ['xiaohongshu', 'wechat_channels'] as const;
+
+export function isManualOnlyPlatform(platform: PublishPlatform): boolean {
+  return (MANUAL_ONLY_PLATFORMS as readonly string[]).includes(platform);
+}
+
+export function manualOnlyError(platform: PublishPlatform): ReturnType<typeof publishError> {
+  return publishError(PUBLISH_MANUAL_ONLY, `${PUBLISH_PLATFORM_LABELS[platform]} 无公开个人发布 API，请人工上传`, {
+    remediation: '本产品只生成导出包（视频/双封面/文案）；请在平台官方创作者后台人工发布，不支持自动发布',
+    details: { platform, manual_only: true },
+  });
 }
 
 export interface CapabilityOptions {
@@ -169,10 +184,17 @@ export function createFixtureAdapter(options: FixtureAdapterOptions): PublishAda
           timezone: input.timezone,
           idempotency_key: input.idempotencyKey,
         },
-        warnings: capability.official ? [] : ['该平台无公开 API，将生成导出包人工发布'],
+        warnings: isManualOnlyPlatform(options.platform)
+          ? ['无公开个人发布 API，请人工上传；本产品仅生成导出包']
+          : capability.official
+            ? []
+            : ['该平台无公开 API，将生成导出包人工发布'],
       };
     },
     async publish(input: AdapterPrepareInput): Promise<AdapterPublishResult> {
+      if (isManualOnlyPlatform(options.platform)) {
+        throw manualOnlyError(options.platform);
+      }
       if (options.failWith === 'auth') {
         throw publishError(PUBLISH_INVALID, '认证失败', { details: { reason: 'auth' } });
       }

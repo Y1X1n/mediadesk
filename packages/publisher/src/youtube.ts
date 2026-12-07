@@ -30,10 +30,13 @@ import type {
 /**
  * YouTube Data API v3 适配器（V22-PUB2 / Issue #50）。
  *
- * - 上传：`POST https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status`
- *   （OAuth Bearer；标题 ≤100 字符，默认配额 10,000 units/day，一次上传约 1600 units）。
+ * - 上传：`uploadType=resumable` 两段式 ——
+ *   1) `POST /upload/youtube/v3/videos?uploadType=resumable&part=snippet,status` 返回 `Location` 会话 URI；
+ *   2) `PUT <session>` 按 `Content-Range` 分块上传（308 继续）。
+ *   OAuth Bearer；标题 ≤100 字符，默认配额 10,000 units/day，一次上传约 1600 units。
  * - 状态回读：`GET /youtube/v3/videos?part=status&id=<id>`。
  * - 配额错误（403 quotaExceeded / 429）→ MD_PUBLISH_QUOTA_EXCEEDED；认证错误不重试。
+ * - 同一 idempotencyKey 成功后直接返回缓存结果，不重复发起会话/上传。
  */
 
 export interface YouTubeAdapterOptions {
@@ -47,7 +50,11 @@ export interface YouTubeAdapterOptions {
   /** 注入上传端点（测试/代理）；默认官方。 */
   uploadUrl?: string;
   statusUrl?: string;
+  /** resumable 单次 PUT 字节数；默认 8 MiB（YouTube 要求 256KB 对齐，默认值已对齐）。 */
+  chunkSizeBytes?: number;
 }
+
+const DEFAULT_CHUNK_SIZE = 8 * 1024 * 1024;
 
 const DEFAULT_UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/videos';
 const DEFAULT_STATUS = 'https://www.googleapis.com/youtube/v3/videos';
@@ -69,6 +76,7 @@ export class YouTubeAdapter implements PublishAdapter {
   readonly platform: PublishPlatform = 'youtube';
   private readonly http: PublishHttpClient;
   private readonly options: YouTubeAdapterOptions;
+  private readonly completed = new Map<string, AdapterPublishResult>();
 
   constructor(options: YouTubeAdapterOptions) {
     this.options = options;
@@ -105,7 +113,20 @@ export class YouTubeAdapter implements PublishAdapter {
     };
   }
 
+  private throwIfQuota(result: { status: number; body: unknown }): void {
+    if (result.status === 403 && isQuotaBody(result.body)) {
+      throw publishError(PUBLISH_QUOTA_EXCEEDED, 'YouTube 上传配额已用尽', {
+        remediation: '等待配额重置或申请提升；或改用导出包人工上传',
+        details: { platform: 'youtube', status: 403, reason: 'quotaExceeded' },
+      });
+    }
+  }
+
   async publish(input: AdapterPrepareInput): Promise<AdapterPublishResult> {
+    const cached = this.completed.get(input.idempotencyKey);
+    if (cached !== undefined) {
+      return cached;
+    }
     const credentials = assertCredentials('youtube', this.options.credentials);
     const readVideo = this.options.readVideo ?? (async (path: string) => new Uint8Array(await readFile(path)));
     let bytes: Uint8Array;
@@ -124,38 +145,73 @@ export class YouTubeAdapter implements PublishAdapter {
         ...(input.scheduleAt === '' ? {} : { publishAt: input.scheduleAt }),
       },
     };
-    const boundary = `----mediadesk-yt-${externalIdForKey('youtube', input.idempotencyKey)}`;
-    const head = Buffer.from(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-        `--${boundary}\r\nContent-Type: video/mp4\r\n\r\n`,
-      'utf8',
-    );
-    const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
-    const body = new Uint8Array(Buffer.concat([head, Buffer.from(bytes), tail]));
-    const url = `${this.options.uploadUrl ?? DEFAULT_UPLOAD}?uploadType=multipart&part=snippet,status`;
-    const result = await this.http.requestWithRetry(url, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${credentials.accessToken}`,
-        'content-type': `multipart/related; boundary=${boundary}`,
+    // 1) 建立 resumable 会话，官方返回 Location 会话 URI。
+    const init = await this.http.requestWithRetry(
+      `${this.options.uploadUrl ?? DEFAULT_UPLOAD}?uploadType=resumable&part=snippet,status`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${credentials.accessToken}`,
+          'content-type': 'application/json; charset=UTF-8',
+          'x-upload-content-type': 'video/mp4',
+          'x-upload-content-length': String(bytes.byteLength),
+        },
+        body: JSON.stringify(metadata),
       },
-      body,
-    });
-    if (result.status === 403 && isQuotaBody(result.body)) {
-      throw publishError(PUBLISH_QUOTA_EXCEEDED, 'YouTube 上传配额已用尽', {
-        remediation: '等待配额重置或申请提升；或改用导出包人工上传',
-        details: { platform: 'youtube', status: 403, reason: 'quotaExceeded' },
+    );
+    this.throwIfQuota(init);
+    if (init.status < 200 || init.status >= 300) {
+      mapHttpError('youtube', init);
+    }
+    const sessionUri = init.headers.get('location');
+    if (sessionUri === null || sessionUri === '') {
+      throw publishError(PUBLISH_UPLOAD_FAILED, 'YouTube 未返回 resumable 会话地址', {
+        details: { platform: 'youtube', status: init.status },
       });
     }
-    if (result.status < 200 || result.status >= 300) {
-      mapHttpError('youtube', result);
+    // 2) 按 Content-Range 分块 PUT；308 表示继续上传下一段。
+    const chunkSize = Math.max(1, this.options.chunkSizeBytes ?? DEFAULT_CHUNK_SIZE);
+    let offset = 0;
+    let completedBody: unknown;
+    while (offset < bytes.byteLength) {
+      const end = Math.min(offset + chunkSize, bytes.byteLength) - 1;
+      const chunk = bytes.subarray(offset, end + 1);
+      const upload = await this.http.requestWithRetry(sessionUri, {
+        method: 'PUT',
+        headers: {
+          authorization: `Bearer ${credentials.accessToken}`,
+          'content-type': 'video/mp4',
+          'content-range': `bytes ${String(offset)}-${String(end)}/${String(bytes.byteLength)}`,
+        },
+        body: chunk,
+      });
+      this.throwIfQuota(upload);
+      if (upload.status === 308) {
+        offset = end + 1;
+        continue;
+      }
+      if (upload.status < 200 || upload.status >= 300) {
+        mapHttpError('youtube', upload);
+      }
+      completedBody = upload.body;
+      break;
     }
-    const id = typeof result.body === 'object' && result.body !== null ? (result.body as { id?: unknown }).id : undefined;
-    return {
+    if (completedBody === undefined) {
+      throw publishError(PUBLISH_UPLOAD_FAILED, 'YouTube resumable 上传未完成', {
+        details: { platform: 'youtube', uploaded: offset, total: bytes.byteLength },
+      });
+    }
+    const id =
+      typeof completedBody === 'object' && completedBody !== null
+        ? (completedBody as { id?: unknown }).id
+        : undefined;
+    const result: AdapterPublishResult = {
       externalId: typeof id === 'string' && id !== '' ? id : externalIdForKey('youtube', input.idempotencyKey),
       status: 'succeeded',
-      detail: { platform: 'youtube' },
+      detail: { platform: 'youtube', uploadType: 'resumable' },
     };
+    this.completed.set(input.idempotencyKey, result);
+    return result;
   }
 
   async status(externalId: string): Promise<AdapterStatusResult> {

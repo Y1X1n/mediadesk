@@ -24,8 +24,11 @@ export {
 export {
   DEFAULT_RESERVATION_TTL_MS,
   FETCH_CNY_PER_1000_CALLS,
+  OCR_CNY_PER_1000_PAGES,
   SEARCH_CNY_PER_1000_CALLS,
   TOOL_UNIT_PRICE,
+  TTS_CNY_PER_10K_CHARS,
+  TTS_DISCOUNT_CNY_PER_10K_CHARS,
   commitToolBudget,
   estimateToolCost,
   legacyAsrLedgerPath,
