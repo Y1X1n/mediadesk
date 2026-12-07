@@ -43,6 +43,10 @@ export interface GeneratedSubtitles {
   asrFile: string;
   srtFile: string;
   assFile: string;
+  /** SRT 侧车元数据（仅估算时间轴写出；精确时为 null）。 */
+  metaFile: string | null;
+  /** 时间轴来源：exact / estimated（DeepSeek ASR 无时间戳时为 estimated）。 */
+  timingMode: 'exact' | 'estimated';
   cues: number;
   lines: number;
   maxLineWidth: number;
@@ -55,8 +59,19 @@ export interface GeneratedSubtitles {
 export interface SubtitleArtifacts {
   cues: SubtitleCue[];
   segmentation: SegmentationResult;
+  timingMode: 'exact' | 'estimated';
   srt: string;
   ass: string;
+  /** 估算时间轴的 SRT 侧车元数据（精确时为 null，不写盘）。 */
+  meta: SubtitleTimingMeta | null;
+}
+
+/** SRT 侧车元数据：标注估算时间轴，避免播放器把估算时间当精确时间。 */
+export interface SubtitleTimingMeta {
+  schema_version: 1;
+  timing_mode: 'exact' | 'estimated';
+  timing_source: string | null;
+  note: string;
 }
 
 async function readHandbook(root: string, accountId: string): Promise<Handbook> {
@@ -79,11 +94,22 @@ export function buildSubtitles(
       ? {}
       : { maxCharsPerLine: options.maxCharsPerLine }),
   });
+  const timingMode: 'exact' | 'estimated' = asr.timing_mode === 'estimated' ? 'estimated' : 'exact';
+  const estimated = timingMode === 'estimated';
   return {
     cues: segmentation.cues,
     segmentation,
+    timingMode,
     srt: renderSrt(segmentation.cues),
-    ass: renderAss(segmentation.cues, DEFAULT_ASS_STYLE),
+    ass: renderAss(segmentation.cues, DEFAULT_ASS_STYLE, { estimated }),
+    meta: estimated
+      ? {
+          schema_version: 1,
+          timing_mode: 'estimated',
+          timing_source: asr.timing_source ?? null,
+          note: '时间轴为字符权重估算，非精确时间；剪片/对轴请以原片为准。',
+        }
+      : null,
   };
 }
 
@@ -177,8 +203,10 @@ export async function generateSubtitles(
   }
   const srtRelative = 'asr.srt';
   const assRelative = 'asr.ass';
+  const metaRelative = 'asr.srt.meta.json';
   const srtPath = resolveSheetPath(options.root, accountId, options.sheetId, srtRelative, 'srt_file');
   const assPath = resolveSheetPath(options.root, accountId, options.sheetId, assRelative, 'ass_file');
+  const metaPath = resolveSheetPath(options.root, accountId, options.sheetId, metaRelative, 'srt_meta_file');
   const asrPath = resolveSheetPath(
     options.root,
     accountId,
@@ -194,6 +222,10 @@ export async function generateSubtitles(
     await mkdir(dirname(srtPath), { recursive: true });
     await atomicWriteFile(srtPath, artifacts.srt);
     await atomicWriteFile(assPath, artifacts.ass);
+    // SRT 不允许非标准行：估算时间用同名侧车 .meta.json 标注，SRT 本体保持合法格式。
+    if (artifacts.meta !== null) {
+      await atomicWriteJson(metaPath, artifacts.meta);
+    }
   }
   // 跳过时不写指向不存在文件的 srt_file/ass_file（保留人工产物与 segmentation）。
   const next = parseAsr({
@@ -215,6 +247,8 @@ export async function generateSubtitles(
     asrFile: sheet.step4_asr?.asr_segments_file ?? 'asr.json',
     srtFile: srtRelative,
     assFile: assRelative,
+    metaFile: !skipped && artifacts.meta !== null ? metaRelative : null,
+    timingMode: artifacts.timingMode,
     cues: artifacts.cues.length,
     lines: lineWidths.length,
     maxLineWidth: lineWidths.length === 0 ? 0 : Math.max(...lineWidths),
