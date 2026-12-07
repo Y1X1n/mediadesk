@@ -20,6 +20,12 @@
 - `packages/publisher/test/export.test.ts`（5）：账号 exports 路径/包结构/双封面尺寸、尺寸不符与缺视频拒绝、缺文件/损坏 manifest 校验、跨账号隔离、小红书/视频号 manual-only 标记。
 - `packages/publisher/test/publisher.test.ts` / `extra.test.ts`：原队列/导出回归更新为合法 PNG 封面。
 
+## 全量校验（本地实跑）
+
+- `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
+- `pnpm test`：955 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.93% / branches 75.74%
+
 ## 已知限制
 
 - 本机无平台凭据，导出包为离线文件生成；实机由用户人工上传。
