@@ -498,7 +498,7 @@ export default function App() {
       onNavigate={navigate}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       onRefresh={() => void loadAll()}
-      fill={view === 'board'}
+      fill={view === 'board' || view === 'wechat'}
       topbarActions={(
         <>
           <button
