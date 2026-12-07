@@ -11,12 +11,12 @@ interface DeliveryFlags {
 const flags: DeliveryFlags = { account: undefined, sheet: undefined };
 
 /**
- * F07 交付视图：定稿/提词稿/拍摄清单/待补镜头 + 事实定位 + 立项依据。
- * 输出结构化 JSON；失效/缺失/估算定位都会显式列出，不伪造来源与时间。
+ * F07 交付读取：定稿/提词稿/拍摄清单/待补镜头 + 事实定位 + 立项依据。
+ * JSON envelope + human 摘要；失效/缺失/估算定位都会显式列出，不伪造来源与时间。
  */
 export const command = defineCommand({
-  path: ['sheet', 'delivery'],
-  summary: '制片单交付视图：定稿/提词稿/拍摄清单/待补镜头 + 事实定位（F07）',
+  path: ['delivery', 'read'],
+  summary: '制片单交付：定稿/提词稿/拍摄清单/待补镜头 + 事实定位（F07）',
   configure(cmd: Command) {
     cmd.exitOverride();
     cmd.requiredOption('--account <id>', '账号 ID');
@@ -30,7 +30,7 @@ export const command = defineCommand({
   async run(_argv, ctx) {
     if (flags.account === undefined || flags.sheet === undefined) {
       throw new MdeskError('MD_USAGE', '需要 --account 与 --sheet', {
-        remediation: 'mdesk sheet delivery --account <id> --sheet <id>',
+        remediation: 'mdesk delivery read --account <id> --sheet <id>',
       });
     }
     const view = await buildSheetDelivery(ctx.root, {
@@ -40,9 +40,9 @@ export const command = defineCommand({
     const statusLabel = (fact: (typeof view.facts)[number]): string =>
       fact.available
         ? fact.estimated
-          ? `已定位（估算 ${String(fact.start_ms)}–${String(fact.end_ms)}ms）`
+          ? `已定位（估算 ${String(fact.start_ms)}–${String(fact.end_ms)}ms，非精确）`
           : `已定位 ${String(fact.start_ms)}–${String(fact.end_ms)}ms`
-        : `不可用（${fact.reason ?? 'unknown'}）`;
+        : `不可用：${fact.unavailable_reason ?? fact.reason ?? 'unknown'}`;
     return {
       data: view,
       human: [

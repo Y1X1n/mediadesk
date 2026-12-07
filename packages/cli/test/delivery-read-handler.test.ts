@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger, initAccount, parseSheet } from '@mediadesk/core';
 import type { CommandContext, CommandResult } from '../src/define.js';
-import { command as deliveryCommand } from '../src/commands/sheet-delivery.command.js';
+import { command as deliveryCommand } from '../src/commands/delivery-read.command.js';
 
 const ACCOUNT = 'acc_delivery_cli';
 const SHEET = '20260310_120000_f07b';
@@ -29,7 +29,7 @@ function context(root: string): CommandContext {
     json: true,
     verbose: false,
     color: false,
-    command: 'sheet delivery',
+    command: 'delivery read',
     env: {},
     logger: createLogger({ sink: () => undefined }),
   };
@@ -58,7 +58,7 @@ async function seed(root: string): Promise<void> {
   );
 }
 
-describe('sheet delivery handler（F07，进程内）', () => {
+describe('delivery read handler（F07，进程内）', () => {
   it('输出交付视图；无证据/旧单显式提示；缺参用法错误', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-delivery-cli-'));
     try {
