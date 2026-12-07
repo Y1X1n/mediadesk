@@ -178,6 +178,8 @@ export class TaskQueue {
   private readonly runs = new Map<string, { attempt: number; token: string }>();
   private readonly writeChains = new Map<string, Promise<void>>();
   private initialized = false;
+  /** 最近一次启动恢复统计（running→failed / queued 保留）。 */
+  private recovery: { failedFromRunning: number; queuedKept: number; at: string } | null = null;
 
   constructor(options: TaskQueueOptions) {
     this.root = options.root;
@@ -195,6 +197,8 @@ export class TaskQueue {
       return;
     }
     await mkdir(tasksDir(this.appDir), { recursive: true });
+    let failedFromRunning = 0;
+    let queuedKept = 0;
     let files: string[];
     try {
       files = await readdir(tasksDir(this.appDir));
@@ -267,7 +271,10 @@ export class TaskQueue {
               this.now(),
             ),
           );
+          failedFromRunning += 1;
           await this.write(task);
+        } else if (task.status === 'queued') {
+          queuedKept += 1;
         }
         this.tasks.set(task.task_id, task);
       } catch {
@@ -275,6 +282,7 @@ export class TaskQueue {
       }
     }
     this.initialized = true;
+    this.recovery = { failedFromRunning, queuedKept, at: this.now().toISOString() };
     if (this.autoStart) {
       this.pump();
     }
@@ -373,6 +381,11 @@ export class TaskQueue {
     await this.persist(task);
     this.pump();
     return toDto(task);
+  }
+
+  /** 最近一次启动恢复统计（首次 init 后可用；未初始化返回 null）。 */
+  recoverySummary(): { failedFromRunning: number; queuedKept: number; at: string } | null {
+    return this.recovery;
   }
 
   async list(filter: TaskFilterInput = {}): Promise<TaskDto[]> {

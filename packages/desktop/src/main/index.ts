@@ -11,6 +11,7 @@ import {
 } from 'electron';
 import { resolveWorkspaceRoot } from '@mediadesk/core';
 import { registerIpc } from './ipc.js';
+import { recordCrash } from './crash.js';
 
 const PRODUCTION_CSP = [
   "default-src 'self'",
@@ -131,6 +132,37 @@ app.on('web-contents-created', (_event, contents) => {
     event.preventDefault();
   });
 });
+
+/**
+ * 崩溃捕获（S4-3）：只写本地脱敏日志（logs/crash-<ts>.jsonl），不做云端上报；
+ * 记录失败不影响主流程。渲染/子进程崩溃与主进程未捕获异常均覆盖。
+ */
+function installCrashCapture(): void {
+  const capture = (kind: Parameters<typeof recordCrash>[0], error: unknown, details?: Record<string, string | number | boolean | null>): void => {
+    void recordCrash(kind, error, details ?? {}).catch(() => undefined);
+  };
+  app.on('render-process-gone', (_event, _contents, details) => {
+    capture('render-process-gone', new Error(`renderer gone: ${details.reason}`), {
+      reason: details.reason,
+      exitCode: details.exitCode,
+    });
+  });
+  app.on('child-process-gone', (_event, details) => {
+    capture('child-process-gone', new Error(`child gone: ${details.reason}`), {
+      type: details.type,
+      reason: details.reason,
+      exitCode: details.exitCode ?? null,
+    });
+  });
+  process.on('uncaughtException', (error) => {
+    capture('uncaughtException', error);
+  });
+  process.on('unhandledRejection', (reason) => {
+    capture('unhandledRejection', reason);
+  });
+}
+
+installCrashCapture();
 
 void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
