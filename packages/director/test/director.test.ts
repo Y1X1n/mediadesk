@@ -456,6 +456,27 @@ describe('F03 编导讨论：提案/核查/复审', () => {
     expect(result.round.proposal_ids).toEqual([]);
   });
 
+  it('nonce 可注入：同输入同 nonce 得到相同 round_id（可复现，N4）', async () => {
+    const base = {
+      accountId: ACCOUNT,
+      goal: 'traffic' as const,
+      angleIds: ['ang_11112222'],
+      referenceIds: [reference.reference_id],
+      ownMedia: [],
+      references: [reference],
+      angles: [],
+      engine: discussionEngine({ drafts: [] }),
+      now: NOW,
+      nonce: () => 'fixed01',
+    };
+    const first = await runProposalRound({ ...base });
+    const second = await runProposalRound({ ...base });
+    expect(first.round.round_id).toBe(second.round.round_id);
+    // 不同 nonce → 不同 round_id（仍随机/可变）。
+    const other = await runProposalRound({ ...base, nonce: () => 'other02' });
+    expect(other.round.round_id).not.toBe(first.round.round_id);
+  });
+
   it('提案缺依据/证据不指向来源时拒绝（不编造事实）', async () => {
     const noBasis = await catchMdesk(
       runProposalRound({

@@ -7,6 +7,7 @@ import {
   atomicWriteJson,
   createSheet,
   getAccount,
+  isAccountId,
   parseProposal,
   parseSheet,
   resolveAccountPath,
@@ -19,6 +20,10 @@ import { listDecisions, readProposal, saveProposal } from './decisions.js';
 import type { FileProposalInput, FileProposalResult } from './types.js';
 
 export const IDEMPOTENCY_DIR = 'idempotency/filing.json';
+
+/** 立项锁等待：默认约 5s（200 × 25ms），覆盖一次真实立项（含建 sheet）耗时。 */
+const FILING_LOCK_WAIT_ATTEMPTS = 200;
+const FILING_LOCK_WAIT_MS = 25;
 
 /** 立项幂等键：sha256(account_id + proposal_id)。 */
 export function filingKey(accountId: string, proposalId: string): string {
@@ -78,13 +83,22 @@ export async function fileProposal(
   root: string,
   input: FileProposalInput,
 ): Promise<FileProposalResult> {
+  // 账号 ID 校验必须在拼锁路径/建目录之前：非法 id 不得产生任何 .filing-* 目录，
+  // 且应返回 INVALID（而非后续读取的 NOT_FOUND）。
+  if (!isAccountId(input.accountId)) {
+    throw directorError(DIRECTOR_INVALID, 'account_id 格式非法', {
+      details: { field: 'account_id' },
+    });
+  }
   const appDir = input.appDir ?? root;
   // 独立 filing 锁（createSheet 内部会再取账号锁，外层不能持有同一把锁）。
-  // 并发连续点击：短暂等待锁释放后重试（≤50×10ms），最终串行化。
+  // 并发连续点击：等待锁释放后重试（默认 5s，可配置），最终串行化。
   const lockPath = `${appDir}/idempotency/.filing-${input.accountId}.lock`;
   await mkdir(dirname(lockPath), { recursive: true });
+  const lockWaitAttempts = input.lockWaitAttempts ?? FILING_LOCK_WAIT_ATTEMPTS;
+  const lockWaitMs = input.lockWaitMs ?? FILING_LOCK_WAIT_MS;
   let lock: Awaited<ReturnType<typeof acquireLock>> | undefined;
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  for (let attempt = 0; attempt < lockWaitAttempts; attempt += 1) {
     try {
       lock = await acquireLock({
         path: lockPath,
@@ -94,10 +108,16 @@ export async function fileProposal(
       break;
     } catch (error) {
       const busy = error instanceof MdeskError && error.code === 'MD_LOCK_BUSY';
-      if (!busy || attempt === 99) {
+      if (!busy || attempt === lockWaitAttempts - 1) {
+        if (busy) {
+          throw new MdeskError('MD_LOCK_BUSY', '另一立项进行中，请稍后重试', {
+            remediation: '等待其他立项完成后重试（默认最多等待 5 秒）',
+            details: { lock: `.filing-${input.accountId}.lock` },
+          });
+        }
         throw error;
       }
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 10));
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, lockWaitMs));
     }
   }
   const heldLock = lock as Awaited<ReturnType<typeof acquireLock>>;

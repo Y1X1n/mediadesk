@@ -113,7 +113,8 @@ export async function runProposalRound(
 ): Promise<ProposalRoundResult> {
   const now = (options.now ?? (() => new Date()))();
   const stamp = now.toISOString();
-  const roundId = roundIdFor(options.accountId, options.goal, stamp, String(Math.random()).slice(2, 8));
+  const nonce = options.nonce === undefined ? String(Math.random()).slice(2, 8) : options.nonce();
+  const roundId = roundIdFor(options.accountId, options.goal, stamp, nonce);
   const input = {
     accountId: options.accountId,
     goal: options.goal,
