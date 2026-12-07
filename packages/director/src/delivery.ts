@@ -287,10 +287,10 @@ export async function buildSheetDelivery(
     }
   }
   for (const fact of facts) {
-    if (fact.reason === 'reference_missing') {
+    if (fact.reason === 'reference_unavailable') {
       const title = fact.source_description?.title ?? fact.source_id ?? '未知来源';
       notes.push(`事实来源参考已失效：${title}（保留来源说明，不静默丢失）`);
-    } else if (fact.reason === 'media_file_missing' || fact.reason === 'media_missing') {
+    } else if (fact.reason === 'media_missing') {
       notes.push(
         `自有素材缺失：需重新绑定 ${fact.rebind_path ?? fact.source_id ?? '未知素材'}`,
       );
@@ -329,3 +329,6 @@ export async function buildSheetDelivery(
     notes,
   };
 }
+
+/** 规范入口别名（DEV_SPEC §5 任务契约 `getDelivery`）：等价 buildSheetDelivery。 */
+export const getDelivery = buildSheetDelivery;
