@@ -132,6 +132,8 @@ describe('桌面任务队列：并发/持久化/重试取消', () => {
       expect(tasks.find((task) => task.taskId === 't_12345678')?.status).toBe('failed');
       expect(tasks.find((task) => task.taskId === 't_12345678')?.lastError?.code).toBe('MD_TASK_INTERRUPTED');
       expect(tasks.find((task) => task.taskId === 't_87654321')?.status).toBe('queued');
+      // 恢复统计：running→failed 1 条，queued 保留 1 条。
+      expect(queue.recoverySummary()).toMatchObject({ failedFromRunning: 1, queuedKept: 1 });
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });
