@@ -35,6 +35,10 @@ import type {
   SheetDeliveryDto,
   SheetReadDto,
   SheetsDto,
+  PublishCapabilityDto,
+  PublishExportDto,
+  PublishManualCompleteDto,
+  PublishTaskSummaryDto,
   WechatArticlePreviewDto,
   WechatCredentialStatusDto,
   WechatExportResultDto,
@@ -173,6 +177,26 @@ const api: MediaDeskApi = {
     get: () => ipcRenderer.invoke('mdesk:onboarding:get', {}) as Promise<UiResult<OnboardingDto>>,
     update: (input: OnboardingUpdateInput) =>
       ipcRenderer.invoke('mdesk:onboarding:update', input) as Promise<UiResult<OnboardingDto>>,
+  },
+  publish: {
+    capabilities: () =>
+      ipcRenderer.invoke('mdesk:publish:capabilities', {}) as Promise<
+        UiResult<{ capabilities: PublishCapabilityDto[] }>
+      >,
+    list: () =>
+      ipcRenderer.invoke('mdesk:publish:list', {}) as Promise<UiResult<{ tasks: PublishTaskSummaryDto[] }>>,
+    export: (input) =>
+      ipcRenderer.invoke('mdesk:publish:export', input) as Promise<UiResult<PublishExportDto>>,
+    manualComplete: (input) =>
+      ipcRenderer.invoke('mdesk:publish:manual-complete', input) as Promise<
+        UiResult<PublishManualCompleteDto>
+      >,
+    exportText: (input) =>
+      ipcRenderer.invoke('mdesk:publish:export-text', input) as Promise<
+        UiResult<{ title: string; description: string } | null>
+      >,
+    reveal: (input) =>
+      ipcRenderer.invoke('mdesk:publish:reveal', input) as Promise<UiResult<{ opened: boolean }>>,
   },
   secure: {
     status: () => ipcRenderer.invoke('mdesk:secure:status', {}) as Promise<UiResult<SecureStatusDto>>,

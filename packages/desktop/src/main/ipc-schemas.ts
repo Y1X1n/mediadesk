@@ -82,6 +82,13 @@ export const wechatGenerateSchema = sheetInput
   })
   .strict();
 
+/** 发布中心（PUB3）：只接受 publish task ID（pt_xxxxxxxx）与可选备注，不接受路径/密钥。 */
+const publishTaskIdSchema = z.string().regex(/^pt_[a-f0-9]{8}$/);
+export const publishTaskInputSchema = z.object({ taskId: publishTaskIdSchema }).strict();
+export const publishManualCompleteSchema = z
+  .object({ taskId: publishTaskIdSchema, note: z.string().max(500).optional() })
+  .strict();
+
 export const taskFilterSchema = z
   .object({
     status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),

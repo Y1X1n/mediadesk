@@ -764,6 +764,57 @@ export type WechatCredentialState =
   | 'disabled'
   | 'missing';
 
+export interface PublishCapabilityDto {
+  platform: string;
+  label: string;
+  publish: 'official_api' | 'export_package' | 'none';
+  metrics: boolean;
+  requiresQualification: boolean;
+  requiresOauth: boolean;
+  exportOnly: boolean;
+  canDirectPublish: boolean;
+  titleLimit: number;
+  requirements: string[];
+  unavailableReason: string | null;
+}
+
+export interface PublishTaskSummaryDto {
+  taskId: string;
+  platform: string;
+  label: string;
+  title: string;
+  status: string;
+  adapter: 'official_api' | 'export_package' | 'none';
+  exportOnly: boolean;
+  canDirectPublish: boolean;
+  titleLimit: number;
+  scheduledAt: string;
+  attempts: number;
+  maxAttempts: number;
+  error: string | null;
+  exportReady: boolean;
+  exportDir: string | null;
+  exportChecksum: string | null;
+  manualCompleted: boolean;
+  manualCompletedAt: string | null;
+}
+
+export interface PublishExportDto {
+  taskId: string;
+  exportDir: string;
+  relativeDir: string;
+  files: string[];
+  checksum: string;
+  reused: boolean;
+}
+
+export interface PublishManualCompleteDto {
+  taskId: string;
+  completed: true;
+  completedAt: string;
+  duplicate: boolean;
+}
+
 export interface WechatCredentialStatusDto {
   configured: boolean;
   platformAccountId: string | null;
@@ -1142,6 +1193,16 @@ export interface MediaDeskApi {
     status(): Promise<UiResult<SecureStatusDto>>;
     set(input: { name: string; value: string }): Promise<UiResult<SecureStatusDto>>;
     remove(input: { name: string }): Promise<UiResult<SecureStatusDto>>;
+  };
+  publish: {
+    capabilities(): Promise<UiResult<{ capabilities: PublishCapabilityDto[] }>>;
+    list(): Promise<UiResult<{ tasks: PublishTaskSummaryDto[] }>>;
+    export(input: { taskId: string }): Promise<UiResult<PublishExportDto>>;
+    manualComplete(input: { taskId: string; note?: string | undefined }): Promise<UiResult<PublishManualCompleteDto>>;
+    exportText(input: {
+      taskId: string;
+    }): Promise<UiResult<{ title: string; description: string } | null>>;
+    reveal(input: { taskId: string }): Promise<UiResult<{ opened: boolean }>>;
   };
   wechat: {
     status(input: { accountId: string }): Promise<UiResult<WechatCredentialStatusDto>>;
