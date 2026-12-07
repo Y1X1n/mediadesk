@@ -50,6 +50,7 @@ export class XAdapter implements PublishAdapter {
   readonly platform: PublishPlatform = 'x';
   private readonly http: PublishHttpClient;
   private readonly options: XAdapterOptions;
+  private readonly completed = new Map<string, AdapterPublishResult>();
 
   constructor(options: XAdapterOptions) {
     this.options = options;
@@ -80,6 +81,10 @@ export class XAdapter implements PublishAdapter {
   }
 
   async publish(input: AdapterPrepareInput): Promise<AdapterPublishResult> {
+    const cached = this.completed.get(input.idempotencyKey);
+    if (cached !== undefined) {
+      return cached;
+    }
     const credentials = assertCredentials('x', this.options.credentials);
     const base = this.options.apiBase ?? DEFAULT_BASE;
     const readVideo = this.options.readVideo ?? (async (path: string) => new Uint8Array(await readFile(path)));
@@ -135,11 +140,13 @@ export class XAdapter implements PublishAdapter {
       typeof tweetResult.body === 'object' && tweetResult.body !== null
         ? (tweetResult.body as { data?: { id?: unknown } }).data?.id
         : undefined;
-    return {
+    const result: AdapterPublishResult = {
       externalId: typeof tweetId === 'string' && tweetId !== '' ? tweetId : `x_${mediaId}`,
       status: 'succeeded',
       detail: { platform: 'x', mediaId, billing: 'per_call' },
     };
+    this.completed.set(input.idempotencyKey, result);
+    return result;
   }
 
   async status(externalId: string): Promise<AdapterStatusResult> {
