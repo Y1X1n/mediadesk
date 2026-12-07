@@ -2,11 +2,13 @@
   "verified_at": "2026-12-07",
   "tts_sources": [
     "https://api-docs.deepseek.com/api/tts/",
-    "https://api-docs.deepseek.com/guides/tts/"
+    "https://api-docs.deepseek.com/guides/tts/",
+    "https://api-docs.deepseek.com/zh-cn/guides/tts/"
   ],
   "ocr_sources": [
     "https://api-docs.deepseek.com/api/ocr/",
-    "https://api-docs.deepseek.com/guides/ocr/"
+    "https://api-docs.deepseek.com/guides/ocr/",
+    "https://api-docs.deepseek.com/zh-cn/guides/ocr/"
   ],
   "tts": {
     "endpoint": "/v1/tools/tts",
@@ -26,7 +28,9 @@
     ],
     "max_billed_chars": 10000,
     "max_body_bytes": 65536,
-    "billing": "per 10k chars; CJK=2"
+    "billing": "per 10k chars; CJK=2",
+    "cny_per_10k_chars": 3,
+    "discount_cny_per_10k_chars": 1.5
   },
   "ocr": {
     "endpoint": "/v1/tools/ocr",
@@ -40,7 +44,8 @@
     ],
     "max_mib": 100,
     "max_pages": 1000,
-    "billing": "per 1000 pages by page_count"
+    "billing": "per 1000 pages by page_count",
+    "cny_per_1000_pages": 1.5
   },
   "example": {
     "billedChars": 24,
