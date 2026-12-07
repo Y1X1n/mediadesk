@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import type { RenderManifest } from '@mediadesk/core';
+import type { Capabilities, RenderManifest } from '@mediadesk/core';
+import { requireJianyingExport } from '../capabilities.js';
 import { JIANYING_VERSION_UNSUPPORTED, renderError } from '../errors.js';
 import { exportJianyingDraft, type JianyingExportResult } from './exporter.js';
 import { locateDraftRoot, type DraftLocatorOptions } from './draft-locator.js';
@@ -17,6 +18,10 @@ export interface JianyingAdapterOptions extends DraftLocatorOptions {
   versions: JianyingVersionsFile;
   /** 草稿根目录覆盖；缺省按配置/环境变量/平台默认定位。 */
   draftRoot?: string;
+  /** 工作区根：用于读取 config/capabilities.json 能力门；与 capabilities 至少提供一个。 */
+  root?: string;
+  /** 能力覆盖（测试/调用方注入）；提供时不再读盘。 */
+  capabilities?: Capabilities;
 }
 
 export interface JianyingExportRequest {
@@ -74,6 +79,12 @@ export class JianyingAdapter {
         details: { enabled: false, mp4_retained: true },
       });
     }
+    // 能力门：默认禁用；关闭时不读母版、不拷贝、不写草稿（零副作用）。
+    await requireJianyingExport(
+      this.options.root ?? process.cwd(),
+      this.options.env ?? process.env,
+      this.options.capabilities,
+    );
     const draftRoot = request.draftRoot ?? this.options.draftRoot ?? (await locateDraftRoot(this.options)).dir;
     return exportJianyingDraft({
       templateDir: request.templateDir,

@@ -418,6 +418,7 @@ describe('剪映草稿导出（fixture 母版）', () => {
       const adapter = new JianyingAdapter({
         versions: parseJianyingVersions(versions()),
         draftRoot: workspace.draftRoot,
+        capabilities: { video_render: true, jianying_export: true },
       });
       expect(adapter.enabled).toBe(true);
       expect(await adapter.detectVersion(workspace.templateDir)).toEqual({ version: '5.9.0', appVersion: '5.9.0' });
@@ -472,6 +473,7 @@ describe('副轨时间边界（回归：overlay 不得越出段落）', () => {
       const adapter = new JianyingAdapter({
         versions: parseJianyingVersions(versions()),
         draftRoot: workspace.draftRoot,
+        capabilities: { video_render: true, jianying_export: true },
       });
       const okManifest = parseRenderManifest(
         manifest({
@@ -508,6 +510,45 @@ describe('副轨时间边界（回归：overlay 不得越出段落）', () => {
       await expect(
         adapter.exportDraft({ templateDir: workspace.templateDir, draftName: 'overlay-bad', manifest: badManifest }),
       ).rejects.toMatchObject({ code: 'MD_JIANYING_EXPORT_INVALID' });
+    } finally {
+      await rm(workspace.root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('能力门：exportDraft 先校验 jianying_export（N1）', () => {
+  it('能力关闭时抛 MD_CAPABILITY_DISABLED（退出 2）且零导出；开启时放行', async () => {
+    const workspace = await makeWorkspace();
+    try {
+      const gatedOff = new JianyingAdapter({
+        versions: parseJianyingVersions(versions()),
+        draftRoot: workspace.draftRoot,
+        capabilities: { video_render: false, jianying_export: false },
+      });
+      const blocked = await catchMdesk(
+        gatedOff.exportDraft({
+          templateDir: workspace.templateDir,
+          draftName: 'gate-off-draft',
+          manifest: parseRenderManifest(manifest()),
+        }),
+      );
+      expect(blocked.code).toBe('MD_CAPABILITY_DISABLED');
+      expect(blocked.exitCode).toBe(2);
+      // 零导出：未写草稿目录。
+      expect(await exists(join(workspace.draftRoot, 'gate-off-draft', 'draft_content.json'))).toBe(false);
+
+      // 能力开启 + 开关开启 → 正常导出。
+      const gatedOn = new JianyingAdapter({
+        versions: parseJianyingVersions(versions()),
+        draftRoot: workspace.draftRoot,
+        capabilities: { video_render: false, jianying_export: true },
+      });
+      const result = await gatedOn.exportDraft({
+        templateDir: workspace.templateDir,
+        draftName: 'gate-on-draft',
+        manifest: parseRenderManifest(manifest()),
+      });
+      expect(result.draftName).toBe('gate-on-draft');
     } finally {
       await rm(workspace.root, { recursive: true, force: true });
     }
