@@ -96,6 +96,8 @@ export interface PlatformSummary {
   last_observed_at: string | null;
   /** 该平台占比（followers 可计算时）；否则 null。 */
   followers_share: number | null;
+  /** 同步状态：已同步 / 未连接 / 已过期（凭据失效）。 */
+  sync_status: 'synced' | 'not_connected' | 'expired';
 }
 
 export interface DataCenterSummary {

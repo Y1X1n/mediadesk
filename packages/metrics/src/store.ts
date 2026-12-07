@@ -225,6 +225,39 @@ function latestByPlatform(
     .sort((left, right) => right.date.localeCompare(left.date))[0];
 }
 
+/** 作品表现排序：阅读降序 → 播放降序 → 点赞降序；缺失值最后，同值按 work_id 稳定排序。 */
+export function sortWorksByPerformance(works: readonly WorkMetric[]): WorkMetric[] {
+  const desc = (left: number | null, right: number | null): number => {
+    if (left === right) {
+      return 0;
+    }
+    if (left === null) {
+      return 1;
+    }
+    if (right === null) {
+      return -1;
+    }
+    return right - left;
+  };
+  return [...works].sort(
+    (left, right) =>
+      desc(left.reads, right.reads) ||
+      desc(left.plays, right.plays) ||
+      desc(left.likes, right.likes) ||
+      left.work_id.localeCompare(right.work_id),
+  );
+}
+
+function syncStatusFor(
+  account: PlatformAccount,
+  latest: MetricSnapshot | undefined,
+): PlatformSummary['sync_status'] {
+  if (account.status === 'expired' || account.status === 'disabled') {
+    return 'expired';
+  }
+  return latest === undefined ? 'not_connected' : 'synced';
+}
+
 async function readWorks(root: string, accountId: string): Promise<WorkMetric[]> {
   const dir = resolveAccountPath(root, accountId, WORKS_DIR, 'work_metrics');
   let entries: string[];
@@ -280,6 +313,7 @@ export async function summarize(
       daily_new: latest?.daily_new ?? null,
       last_observed_at: latest?.observed_at ?? account.last_sync_at ?? null,
       followers_share: null,
+      sync_status: syncStatusFor(account, latest),
     };
   });
   const totalFollowers = platforms
@@ -293,6 +327,7 @@ export async function summarize(
   }
 
   const lastPoint = trend.at(-1);
+  const rankedWorks = sortWorksByPerformance(works);
   const connected = input.platforms.filter(
     (account) => account.status === 'connected' || account.status === 'manual',
   ).length;
@@ -311,7 +346,7 @@ export async function summarize(
     },
     trend,
     platforms,
-    works: works.map((work) => ({
+    works: rankedWorks.map((work) => ({
       work_id: work.work_id,
       platform: work.platform,
       title: work.title,

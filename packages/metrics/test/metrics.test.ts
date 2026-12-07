@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initAccount } from '@mediadesk/core';
@@ -22,7 +22,11 @@ async function setup() {
   return root;
 }
 
-function platformAccount(id = PA, platform: 'douyin' | 'youtube' = 'douyin') {
+function platformAccount(
+  id = PA,
+  platform: 'douyin' | 'youtube' = 'douyin',
+  status: 'manual' | 'connected' | 'unverified' | 'expired' = 'manual',
+) {
   return {
     schema_version: 1 as const,
     platform_account_id: id,
@@ -36,7 +40,7 @@ function platformAccount(id = PA, platform: 'douyin' | 'youtube' = 'douyin') {
       requires_oauth: false,
       export_only: true,
     },
-    status: 'manual' as const,
+    status,
     account_id: ACCOUNT,
     created_at: '2026-12-01T00:00:00.000Z',
     updated_at: '2026-12-01T00:00:00.000Z',
@@ -215,6 +219,72 @@ describe('CSV/JSON 导入', () => {
       expect(summary.trend).toHaveLength(7);
       expect(summary.works).toEqual([]);
       expect(summary.sync.connected).toBe(2);
+      // 两个平台均有快照 → synced。
+      expect(summary.platforms.find((entry) => entry.platform_account_id === PA)?.sync_status).toBe('synced');
+      expect(summary.platforms.find((entry) => entry.platform_account_id === 'pa_33334444')?.sync_status).toBe(
+        'synced',
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('作品表现排序：阅读降序，缺失最后，再按播放/点赞；同步状态过期/未连接/已同步转换', async () => {
+    const root = await setup();
+    try {
+      const worksDir = join(root, 'workspaces', ACCOUNT, 'metrics', 'works');
+      await mkdir(worksDir, { recursive: true });
+      const work = (id: string, reads: number | null, plays: number | null, likes: number | null) => ({
+        schema_version: 1,
+        account_id: ACCOUNT,
+        platform: 'douyin',
+        work_id: id,
+        title: id,
+        url: null,
+        published_at: null,
+        reads,
+        likes,
+        plays,
+        source: 'user_import',
+        observed_at: '2026-12-07T00:00:00.000Z',
+      });
+      await writeFile(join(worksDir, 'a.json'), JSON.stringify(work('a', 100, 900, 5)));
+      await writeFile(join(worksDir, 'b.json'), JSON.stringify(work('b', 500, 10, 2)));
+      await writeFile(join(worksDir, 'c.json'), JSON.stringify(work('c', null, 999, 1)));
+      await writeFile(join(worksDir, 'd.json'), JSON.stringify(work('d', null, 1, 9)));
+
+      await saveSnapshot(root, {
+        accountId: ACCOUNT,
+        platform: 'douyin',
+        platformAccountId: PA,
+        date: '2026-12-07',
+        followers: 100,
+        source: 'user_import',
+        now: NOW,
+      });
+      const summary = await summarize(root, {
+        accountId: ACCOUNT,
+        platforms: [
+          platformAccount(PA, 'douyin', 'expired'),
+          platformAccount('pa_33334444', 'youtube', 'unverified'),
+        ] as never,
+        windowDays: 7,
+        now: NOW,
+      });
+      expect(summary.works.map((entry) => entry.work_id)).toEqual(['b', 'a', 'c', 'd']);
+      expect(summary.platforms.find((entry) => entry.platform_account_id === PA)?.sync_status).toBe('expired');
+      expect(summary.platforms.find((entry) => entry.platform_account_id === 'pa_33334444')?.sync_status).toBe(
+        'not_connected',
+      );
+
+      // 凭据恢复 connected → 已同步。
+      const recovered = await summarize(root, {
+        accountId: ACCOUNT,
+        platforms: [platformAccount(PA, 'douyin', 'connected')] as never,
+        windowDays: 7,
+        now: NOW,
+      });
+      expect(recovered.platforms[0]?.sync_status).toBe('synced');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

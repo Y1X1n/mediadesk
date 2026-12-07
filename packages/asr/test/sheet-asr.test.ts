@@ -557,6 +557,7 @@ describe('sheet asr：写锁、path-guard 与自定义 adapter 预算', () => {
 describe('sheet asr --provider deepseek：估算时间轴写入 asr.json v3', () => {
   it('deepseek 适配器 → asr.json v3 timing_mode=estimated；结果带 timingMode', async () => {
     const root = await makeRoot();
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-asr-app-'));
     try {
       const providers = parseProviders({
         schema_version: 3,
@@ -588,6 +589,7 @@ describe('sheet asr --provider deepseek：估算时间轴写入 asr.json v3', ()
       };
       const result = await runSheetAsr({
         root,
+        appDir,
         sheetId: SHEET_ID,
         provider: 'deepseek',
         consent: true,
@@ -609,6 +611,7 @@ describe('sheet asr --provider deepseek：估算时间轴写入 asr.json v3', ()
       expect(asr.segments[0]?.timing).toBe('estimated');
     } finally {
       await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
     }
   });
 
