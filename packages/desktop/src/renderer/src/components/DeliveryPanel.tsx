@@ -10,9 +10,8 @@ interface Props {
 const REASON_LABELS: Record<NonNullable<DeliveryFactDto['reason']>, string> = {
   ok: '可定位',
   evidence_missing: '证据不存在',
-  reference_missing: '参考已失效',
-  media_missing: '素材未绑定',
-  media_file_missing: '素材文件缺失',
+  reference_unavailable: '参考已失效',
+  media_missing: '素材缺失（需重新绑定）',
 };
 
 function formatRange(fact: DeliveryFactDto): string {
