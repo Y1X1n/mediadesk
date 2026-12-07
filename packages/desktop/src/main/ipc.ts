@@ -27,7 +27,7 @@ import { SecureStore } from './secure.js';
 import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
 import { writeDiagnostics } from './diagnostics.js';
 import { cleanLogFiles, listLogFiles, writeDiagnosticsBundle } from './diagnostics-bundle.js';
-import { readLatestCrash } from './crash.js';
+import { readUnacknowledgedCrash, ackCrash } from './crash.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
@@ -51,6 +51,7 @@ import {
   createSheetTaskSchema,
   deconstructCreateSheetSchema,
   emptyInput,
+  crashAckSchema,
   parseInput,
   scriptTaskSchema,
   selectTaskSchema,
@@ -507,16 +508,25 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   ipcMain.handle('mdesk:recovery:crash', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
-      const crash = await readLatestCrash(appDir);
-      if (crash === undefined) {
+      const latest = await readUnacknowledgedCrash(appDir);
+      if (latest === undefined) {
         return null;
       }
       return {
-        at: crash.at,
-        kind: crash.kind,
-        message: crash.message,
+        at: latest.record.at,
+        kind: latest.record.kind,
+        message: latest.record.message,
+        fileName: latest.fileName,
         hint: '上次异常退出；已恢复可见任务状态（running 已标记失败需重试，queued 保留）',
       };
+    });
+  });
+
+  ipcMain.handle('mdesk:recovery:crash-ack', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(crashAckSchema, payload);
+      await ackCrash(appDir, input.fileName);
+      return { fileName: input.fileName };
     });
   });
 

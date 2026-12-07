@@ -887,7 +887,13 @@ export default function App() {
               onRetry={(task) => void handleTaskRetry(task)}
               recovery={recovery}
               crashNotice={crashNotice}
-              onDismissCrash={() => setCrashNotice(null)}
+              onDismissCrash={() => {
+                const fileName = crashNotice?.fileName;
+                setCrashNotice(null);
+                if (fileName !== undefined) {
+                  void window.mdesk.recovery.ackCrash({ fileName }).catch(() => undefined);
+                }
+              }}
             />
           </aside>
           </div>

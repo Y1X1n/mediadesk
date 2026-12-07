@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MdeskError } from '@mediadesk/core';
 import {
   artifactPreviewInputSchema,
+  crashAckSchema,
   createSheetTaskSchema,
   parseInput,
   selectTaskSchema,
@@ -121,5 +122,20 @@ describe('IPC 入参 Zod 单测', () => {
         path: 'prep/images/cover.svg',
       }).code,
     ).toBe('MD_SCHEMA_INVALID');
+  });
+
+  it('崩溃确认入参只接受 crash-*.jsonl，拒绝路径穿越/额外字段', () => {
+    expect(parseInput(crashAckSchema, { fileName: 'crash-2026-06-01T10-00-00-000Z.jsonl' })).toEqual({
+      fileName: 'crash-2026-06-01T10-00-00-000Z.jsonl',
+    });
+    for (const invalid of [
+      { fileName: '../crash-evil.jsonl' },
+      { fileName: 'crash-a/../b.jsonl' },
+      { fileName: 'evil.jsonl' },
+      { fileName: 'crash-x.txt' },
+      { fileName: 'crash-ok.jsonl', extra: true },
+    ]) {
+      expect(catchInput(crashAckSchema, invalid).code).toBe('MD_SCHEMA_INVALID');
+    }
   });
 });

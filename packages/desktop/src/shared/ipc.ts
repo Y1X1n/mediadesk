@@ -91,6 +91,8 @@ export interface CrashSummaryDto {
   at: string;
   kind: string;
   message: string;
+  /** 崩溃日志文件名（供确认关闭时回传）。 */
+  fileName: string;
   /** 上次异常退出，任务已恢复/需重试。 */
   hint: string;
 }
@@ -1258,8 +1260,10 @@ export interface MediaDeskApi {
     clean(): Promise<UiResult<{ removed: string[]; kept: number }>>;
   };
   recovery: {
-    /** 最近一次崩溃记录（无则 null）。 */
+    /** 最近一次未确认的崩溃记录（无则 null）。 */
     crash(): Promise<UiResult<CrashSummaryDto | null>>;
+    /** 确认关闭崩溃提示（写 .crash-ack.json，之后不再返回该条）。 */
+    ackCrash(input: { fileName: string }): Promise<UiResult<{ fileName: string }>>;
   };
   about(): Promise<UiResult<AboutDto>>;
   rewrite: {
