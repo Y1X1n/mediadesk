@@ -41,6 +41,12 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  // 创建首个账号（引导步骤）：与现有字段独立，不改 API Key 部分。
+  const [newAccountId, setNewAccountId] = useState('');
+  const [newAccountMode, setNewAccountMode] = useState<1 | 2 | 3>(1);
+  const [newAccountName, setNewAccountName] = useState('');
+  const [newAccountRole, setNewAccountRole] = useState('');
+  const [newAccountAudience, setNewAccountAudience] = useState('');
 
   const load = useCallback(async () => {
     const [onboardingResult, secureResult, aboutResult] = await Promise.all([
@@ -141,6 +147,34 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
     onFinished();
   };
 
+  const createAccount = async (): Promise<void> => {
+    if (newAccountId.trim().length === 0) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await window.mdesk.accounts.create({
+        id: newAccountId.trim(),
+        mode: newAccountMode,
+        ...(newAccountName.trim().length === 0 ? {} : { name: newAccountName.trim() }),
+        ...(newAccountRole.trim().length === 0 ? {} : { role: newAccountRole.trim() }),
+        ...(newAccountAudience.trim().length === 0 ? {} : { audience: newAccountAudience.trim() }),
+      });
+      if (result.ok) {
+        setNewAccountId('');
+        setNewAccountName('');
+        setSaved(`已创建账号 ${result.data.accountId}（Mode-${String(result.data.mode)}）`);
+      } else {
+        setError(result.error);
+      }
+    } catch (caught) {
+      setError(errorFromUnknown(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const state = view?.state;
 
   return (
@@ -217,6 +251,67 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
               保存账号
             </button>
           </label>
+
+          <fieldset className="onboarding-account-create" data-testid="onboarding-account-create">
+            <legend>创建首个账号（桌面内直接创建）</legend>
+            <label>
+              账号 ID
+              <input
+                data-testid="onboarding-create-id"
+                value={newAccountId}
+                onChange={(event) => setNewAccountId(event.target.value)}
+                placeholder="acc_main"
+              />
+            </label>
+            <label>
+              模式
+              <select
+                data-testid="onboarding-create-mode"
+                value={String(newAccountMode)}
+                onChange={(event) => setNewAccountMode(Number(event.target.value) as 1 | 2 | 3)}
+              >
+                <option value="1">Mode-1（个人 IP）</option>
+                <option value="2">Mode-2（门店/企业）</option>
+                <option value="3">Mode-3（矩阵/团队）</option>
+              </select>
+            </label>
+            <label>
+              名称（可选）
+              <input
+                data-testid="onboarding-create-name"
+                value={newAccountName}
+                onChange={(event) => setNewAccountName(event.target.value)}
+                placeholder="门店名/人名"
+              />
+            </label>
+            <label>
+              角色（可选）
+              <input
+                data-testid="onboarding-create-role"
+                value={newAccountRole}
+                onChange={(event) => setNewAccountRole(event.target.value)}
+                placeholder="店主/主理人"
+              />
+            </label>
+            <label>
+              受众（可选）
+              <input
+                data-testid="onboarding-create-audience"
+                value={newAccountAudience}
+                onChange={(event) => setNewAccountAudience(event.target.value)}
+                placeholder="本地顾客"
+              />
+            </label>
+            <button
+              type="button"
+              className="primary-button"
+              data-testid="onboarding-create-account"
+              disabled={busy || newAccountId.trim().length === 0}
+              onClick={() => void createAccount()}
+            >
+              创建账号
+            </button>
+          </fieldset>
 
           <label>
             ASR 模式
