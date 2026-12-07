@@ -2728,3 +2728,55 @@ kbd {
   flex-wrap: wrap;
   font-size: 13px;
 }
+
+/* F07 交付视图 */
+.delivery-view {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.delivery-view h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.delivery-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.delivery-files li {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.delivery-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+.delivery-view details summary {
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.delivery-view details p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
