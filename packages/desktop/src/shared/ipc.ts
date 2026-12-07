@@ -177,6 +177,7 @@ export interface DeliveryFileDto {
   label: string;
   path: string | null;
   exists: boolean;
+  source?: 'script_version' | 'file' | 'missing';
 }
 
 export interface DeliveryFactDto {
@@ -206,6 +207,8 @@ export interface DeliveryFactDto {
     localAssetPath: string | null;
   } | null;
   rebindPath: string | null;
+  /** 不可用中文说明（含保留来源/重新绑定路径），available=true 时为 null。 */
+  unavailableReason: string | null;
 }
 
 export interface PendingShotDto {
@@ -253,6 +256,9 @@ export interface SheetDeliveryDto {
     teleprompter: DeliveryFileDto;
     shotList: DeliveryFileDto;
   };
+  /** 定稿/提词稿正文（缺失为 null）。 */
+  finalScriptText: string | null;
+  teleprompterText: string | null;
   pendingShots: PendingShotDto[];
   facts: DeliveryFactDto[];
   basis: DeliveryBasisDto;

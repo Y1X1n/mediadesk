@@ -2780,3 +2780,121 @@ kbd {
   margin: 4px 0 0;
   font-size: 12px;
 }
+
+/* F07 交付与可追溯 */
+.delivery-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.delivery-panel h4 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.delivery-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.delivery-files li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.delivery-texts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.delivery-script {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.delivery-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.delivery-fact {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 6px 8px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.delivery-fact.active {
+  border-color: var(--accent);
+}
+
+.delivery-fact-quote {
+  font-weight: 600;
+}
+
+.status-badge.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.delivery-fact-detail {
+  border-left: 3px solid var(--accent);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  display: grid;
+  gap: 4px;
+}
+
+.delivery-fact-detail p {
+  margin: 0;
+}
+
+.delivery-unavailable {
+  color: var(--warning);
+}
+
+.delivery-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--warning);
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .delivery-texts {
+    grid-template-columns: 1fr;
+  }
+}

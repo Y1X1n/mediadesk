@@ -29,7 +29,12 @@ function toDescription(
 }
 
 function toFile(file: SheetDeliveryView['files']['final_script']): DeliveryFileDto {
-  return { label: file.label, path: file.path, exists: file.exists };
+  return {
+    label: file.label,
+    path: file.path,
+    exists: file.exists,
+    ...(file.source === undefined ? {} : { source: file.source }),
+  };
 }
 
 function toFact(fact: SheetDeliveryView['facts'][number]): DeliveryFactDto {
@@ -47,6 +52,7 @@ function toFact(fact: SheetDeliveryView['facts'][number]): DeliveryFactDto {
     reason: fact.reason,
     sourceDescription: toDescription(fact.source_description),
     rebindPath: fact.rebind_path,
+    unavailableReason: fact.unavailable_reason,
   };
 }
 
@@ -102,6 +108,8 @@ export async function readSheetDelivery(
       teleprompter: toFile(view.files.teleprompter),
       shotList: toFile(view.files.shot_list),
     },
+    finalScriptText: view.final_script_text,
+    teleprompterText: view.teleprompter_text,
     pendingShots: view.pending_shots.map(toPending),
     facts: view.facts.map(toFact),
     basis: toBasis(view.basis),
