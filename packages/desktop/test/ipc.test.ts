@@ -7,6 +7,8 @@ import {
   selectTaskSchema,
   taskIdInputSchema,
   wechatPublishSchema,
+  publishTaskInputSchema,
+  publishManualCompleteSchema,
 } from '../src/main/ipc-schemas.js';
 
 function catchInput(schema: Parameters<typeof parseInput>[0], payload: unknown): MdeskError {
@@ -76,6 +78,24 @@ describe('IPC 入参 Zod 单测', () => {
       { accountId: 'acc_a', sheetId: '20260101_120000_abcd', action: 'draft', coverPath: 'C:/x.png' },
     ]) {
       expect(catchInput(wechatPublishSchema, invalid).code).toBe('MD_SCHEMA_INVALID');
+    }
+  });
+
+  it('发布中心入参只接受 pt_ 任务 ID 与可选备注，拒绝路径/密钥/多余字段', () => {
+    expect(parseInput(publishTaskInputSchema, { taskId: 'pt_12345678' })).toEqual({
+      taskId: 'pt_12345678',
+    });
+    expect(
+      parseInput(publishManualCompleteSchema, { taskId: 'pt_12345678', note: '已上传小红书' }),
+    ).toMatchObject({ taskId: 'pt_12345678', note: '已上传小红书' });
+    for (const invalid of [
+      { taskId: 't_12345678' },
+      { taskId: 'pt_1234567' },
+      { taskId: 'pt_12345678', path: 'C:/x.mp4' },
+      { taskId: 'pt_12345678', appSecret: 'x' },
+      { taskId: 'pt_12345678', note: 'x'.repeat(501) },
+    ]) {
+      expect(catchInput(publishManualCompleteSchema, invalid).code).toBe('MD_SCHEMA_INVALID');
     }
   });
 
