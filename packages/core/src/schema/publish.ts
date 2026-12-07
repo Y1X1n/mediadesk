@@ -96,6 +96,8 @@ export const publishTaskSchema = z
     created_at: isoUtcSchema,
     started_at: isoUtcSchema.nullable().optional(),
     finished_at: isoUtcSchema.nullable().optional(),
+    /** 自动重试到期时间（failed + 可重试时写入；成功/取消/耗尽后为 null）。 */
+    next_retry_at: isoUtcSchema.nullable().optional(),
     updated_at: isoUtcSchema,
   })
   .strict()
