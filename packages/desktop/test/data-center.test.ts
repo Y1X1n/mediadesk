@@ -80,10 +80,12 @@ describe('桌面数据中心数据层（F39）', () => {
       expect(douyin?.followers).toBe(1000);
       expect(douyin?.reads).toBeNull();
       expect(douyin?.followersShare).toBe(1);
+      expect(douyin?.syncStatus).toBe('synced');
       // 未同步的平台保持 N/A。
       const youtube = summary.platforms.find((entry) => entry.platformAccountId === 'pa_33334444');
       expect(youtube?.followers).toBeNull();
       expect(youtube?.followersShare).toBeNull();
+      expect(youtube?.syncStatus).toBe('not_connected');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

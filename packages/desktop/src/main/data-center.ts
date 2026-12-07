@@ -35,6 +35,7 @@ function toPlatformDto(entry: DataCenterSummary['platforms'][number]): PlatformS
     dailyNew: entry.daily_new,
     lastObservedAt: entry.last_observed_at,
     followersShare: entry.followers_share,
+    syncStatus: entry.sync_status,
   };
 }
 

@@ -13,6 +13,12 @@ function formatPercent(value: number | null): string {
   return value === null ? 'N/A' : `${(value * 100).toFixed(1)}%`;
 }
 
+const SYNC_STATUS_LABELS: Record<DataCenterSummaryDto['platforms'][number]['syncStatus'], string> = {
+  synced: '已同步',
+  not_connected: '未连接',
+  expired: '已过期',
+};
+
 /**
  * 数据中心（数据总览）：时间序列 + 渠道汇总 + 作品表现。
  * 缺失指标显示 N/A（null 不填零）；空/未连接/错误态显式提示，不伪造数据。
@@ -158,6 +164,7 @@ export function DataCenterPanel({ accountId }: Props) {
                   <th>阅读</th>
                   <th>播放</th>
                   <th>占比</th>
+                  <th>同步状态</th>
                   <th>最近同步</th>
                 </tr>
               </thead>
@@ -169,11 +176,18 @@ export function DataCenterPanel({ accountId }: Props) {
                     <td>{formatNumber(entry.reads)}</td>
                     <td>{formatNumber(entry.plays)}</td>
                     <td>{formatPercent(entry.followersShare)}</td>
+                    <td data-testid="data-center-platform-sync">{SYNC_STATUS_LABELS[entry.syncStatus]}</td>
                     <td>{entry.lastObservedAt === null ? 'N/A' : entry.lastObservedAt.slice(0, 10)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          )}
+
+          {summary.platforms.length > 0 && summary.platforms.every((entry) => entry.syncStatus !== 'synced') && (
+            <p className="muted" data-testid="data-center-unconnected">
+              平台账号尚未同步指标；过期账号请重新授权，或导入 CSV/JSON 补录（缺失显示 N/A，不填零）。
+            </p>
           )}
 
           <div className="panel-heading">

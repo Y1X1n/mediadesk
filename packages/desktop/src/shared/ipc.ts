@@ -688,6 +688,7 @@ export interface PlatformSummaryDto {
   dailyNew: number | null;
   lastObservedAt: string | null;
   followersShare: number | null;
+  syncStatus: 'synced' | 'not_connected' | 'expired';
 }
 
 export interface DataCenterWorkDto {
