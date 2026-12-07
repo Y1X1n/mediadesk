@@ -222,10 +222,8 @@ export const command = defineCommand({
     });
   },
   async run(_argv, ctx) {
+    // --account/--goal/--angles/--references 由 commander requiredOption 保证非空。
     const accountId = flags.account ?? '';
-    if (accountId.length === 0) {
-      throw new MdeskError('MD_USAGE', '需要 --account', { details: { field: 'account_id' } });
-    }
     const goal = flags.goal ?? '';
     if (!GOALS.has(goal)) {
       throw new MdeskError('MD_USAGE', '--goal 必须为 traffic|persona|conversion', {

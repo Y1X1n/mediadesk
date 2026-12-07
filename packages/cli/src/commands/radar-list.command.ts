@@ -52,10 +52,8 @@ export const command = defineCommand({
     });
   },
   async run(_argv, ctx) {
+    // --account 由 commander requiredOption 保证非空。
     const accountId = flags.account ?? '';
-    if (accountId.length === 0) {
-      throw new MdeskError('MD_USAGE', '需要 --account', { details: { field: 'account_id' } });
-    }
     const minLikes = parseNonNegInt(flags.minLikes, 'min-likes');
     const limit = parseNonNegInt(flags.limit, 'limit');
 
