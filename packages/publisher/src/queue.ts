@@ -64,6 +64,8 @@ export interface PublishQueueOptions extends CapabilityOptions {
   fileExists?: (path: string) => Promise<boolean>;
   /** 自动启动定时器（默认真实调度）；测试可关。 */
   autoStart?: boolean;
+  /** 退避序列（毫秒）；默认 PUBLISH_RETRY_DELAYS_MS（1m/5m/15m），测试可注入短序列。 */
+  retryDelaysMs?: readonly number[];
 }
 
 function tasksDir(appDir?: string): string {
@@ -172,6 +174,8 @@ export class PublishQueue {
         // 损坏任务跳过；不阻断队列加载。
       }
     }
+    // 重启恢复：为已持久化的待重试任务重新装载定时器。
+    this.restoreRetryTimers();
   }
 
   private async persist(task: PublishTask): Promise<void> {
@@ -369,6 +373,7 @@ export class PublishQueue {
       error: null,
       started_at: null,
       finished_at: null,
+      next_retry_at: null,
     });
   }
 
@@ -414,6 +419,7 @@ export class PublishQueue {
           status: 'uncertain',
           external_id: result.externalId,
           finished_at: this.now().toISOString(),
+          next_retry_at: null,
         });
         return { task: running, adapter: running.adapter, attempted: true };
       }
@@ -421,6 +427,7 @@ export class PublishQueue {
         status: 'succeeded',
         external_id: result.externalId,
         finished_at: this.now().toISOString(),
+        next_retry_at: null,
       });
       return { task: running, adapter: running.adapter, attempted: true };
     } catch (error) {
@@ -438,10 +445,15 @@ export class PublishQueue {
           : { remediation: redactText(normalized.remediation) }),
         retryable,
       };
+      // 可重试时写入 next_retry_at（落盘），保证定时器/重启都能据此恢复。
+      const nextRetryAt = canRetry
+        ? new Date(this.now().getTime() + this.retryDelay(attempts - 1)).toISOString()
+        : null;
       running = await this.update(running, {
         status: 'failed',
         error: taskError,
         finished_at: this.now().toISOString(),
+        next_retry_at: nextRetryAt,
       });
       if (canRetry) {
         this.scheduleRetry(running.task_id, attempts - 1);
@@ -450,34 +462,94 @@ export class PublishQueue {
     }
   }
 
-  /** 指数退避重试（1m/5m/15m）；仅可重试错误；最多 3 次。 */
+  /** 退避时长（毫秒）：默认 1m/5m/15m；测试可注入短序列。 */
+  private retryDelay(delayIndex: number): number {
+    const delays = this.options.retryDelaysMs ?? PUBLISH_RETRY_DELAYS_MS;
+    const index = Math.min(Math.max(delayIndex, 0), delays.length - 1);
+    return delays[index] as number;
+  }
+
+  /**
+   * 指数退避重试（默认 1m/5m/15m）；仅可重试错误；最多 3 次。
+   * 定时器到期执行 runDue，后者会把到期 failed 任务重新入队并执行。
+   */
   private scheduleRetry(taskId: string, delayIndex: number): void {
     if (this.options.autoStart === false) {
       return;
     }
-    const delay = PUBLISH_RETRY_DELAYS_MS[Math.min(delayIndex, PUBLISH_RETRY_DELAYS_MS.length - 1)] as number;
+    this.armRetryTimer(taskId, this.retryDelay(delayIndex));
+  }
+
+  private armRetryTimer(taskId: string, delayMs: number): void {
+    const existing = this.timers.get(taskId);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+    }
     const timer = setTimeout(() => {
       this.timers.delete(taskId);
       void this.runDue().catch(() => undefined);
-    }, delay);
+    }, Math.max(0, delayMs));
     timer.unref?.();
     this.timers.set(taskId, timer);
   }
 
-  /** 调度一轮：按 schedule_at 与并行上限 ≤3 执行到期的 queued 任务。 */
+  /** 重启恢复：为持久化的待重试任务重新装载定时器（到期立即触发）。 */
+  private restoreRetryTimers(): void {
+    if (this.options.autoStart === false) {
+      return;
+    }
+    const nowMs = this.now().getTime();
+    for (const task of this.tasks.values()) {
+      if (task.status !== 'failed' || task.next_retry_at == null) {
+        continue;
+      }
+      if (task.attempts >= task.max_attempts || task.error?.retryable !== true) {
+        continue;
+      }
+      const at = Date.parse(task.next_retry_at);
+      if (!Number.isFinite(at)) {
+        continue;
+      }
+      this.armRetryTimer(task.task_id, at - nowMs);
+    }
+  }
+
+  /**
+   * 调度一轮：执行到期的 queued 任务，以及到期且可自动重试的 failed 任务
+   * （failed + retryable + attempts < max_attempts + next_retry_at ≤ now）。
+   * 自动重试先 retry（queued）再 runTask；并行上限 ≤3。
+   */
   async runDue(options: PublishTickOptions = {}): Promise<PublishTask[]> {
     await this.init();
     const nowMs = this.now().getTime();
-    const due = [...this.tasks.values()]
-      .filter((task) => task.status === 'queued')
-      .filter((task) =>
-        options.onlyDue === false ? true : Date.parse(task.schedule_at) <= nowMs,
+    const tasks = [...this.tasks.values()];
+    const isDue = (task: PublishTask): boolean =>
+      options.onlyDue === false || Date.parse(task.schedule_at) <= nowMs;
+    const queued = tasks.filter((task) => task.status === 'queued' && isDue(task));
+    const retryDue = tasks.filter((task) => {
+      if (task.status !== 'failed' || task.error?.retryable !== true) {
+        return false;
+      }
+      if (task.attempts >= task.max_attempts || task.next_retry_at == null) {
+        return false;
+      }
+      const at = Date.parse(task.next_retry_at);
+      return Number.isFinite(at) && (options.onlyDue === false || at <= nowMs);
+    });
+    const due = [...queued, ...retryDue]
+      .sort((left, right) =>
+        (left.next_retry_at ?? left.schedule_at).localeCompare(
+          right.next_retry_at ?? right.schedule_at,
+        ),
       )
-      .sort((left, right) => left.schedule_at.localeCompare(right.schedule_at))
       .slice(0, PUBLISH_PARALLEL_LIMIT);
     const results: PublishTask[] = [];
     for (const task of due) {
-      const result = await this.runTask(task.task_id);
+      let runnable = task;
+      if (task.status === 'failed') {
+        runnable = await this.retry(task.task_id);
+      }
+      const result = await this.runTask(runnable.task_id);
       results.push(result.task);
     }
     return results;
