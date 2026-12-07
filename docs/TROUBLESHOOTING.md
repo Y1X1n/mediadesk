@@ -134,7 +134,7 @@
 | `MD_RENDER_VALIDATION` | manifest 校验失败（时间戳/素材/时长） |
 | `MD_RENDER_TIMEOUT` / `MD_RENDER_FAILED` | 渲染失败；保留中间件后重试 |
 
-> v3.0 不提供视频生成；渲染/剪映入口应返回 `MD_FEATURE_DISABLED`（退出 1）。若仍可执行，检查 `features.video_render` 配置。
+> v3.0 不提供视频生成；渲染/剪映入口应返回 `MD_CAPABILITY_DISABLED`（退出 2）。若仍可执行，检查 `features.video_render` 配置。
 
 ## 8. 平台接入错误
 
@@ -175,5 +175,10 @@ mdesk doctor --root <root> --json > doctor.json
 node -e "console.log(process.version, process.platform, process.arch)"
 ```
 
-- 日志：`~/.mediadesk/logs/`（JSONL，7 天轮转）。
+- 日志（均在应用状态目录下）：
+  - `logs/tasks/<taskId>.jsonl`：任务日志；
+  - `logs/script-dedup-audit.jsonl`：查重审计；
+  - `logs/materials-audit.jsonl`：素材审计；
+  - `logs/radar-audit.jsonl`：雷达审计。
+  - 没有统一日志聚合与自动轮转；请按文件自行归档/清理。
 - 提交问题时附：命令、退出码、`error.code`、脱敏日志片段；**不要**附 key、音频、成片、用户原文。

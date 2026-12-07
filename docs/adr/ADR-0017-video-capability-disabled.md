@@ -11,7 +11,7 @@ v2.1–v2.2 已实现 FFmpeg 成片管线、剪映草稿导出与渲染队列。
 ## 决策
 
 1. **保留代码**：`packages/render`、剪映适配器、相关 CLI 与桌面入口不删除。
-2. **默认禁用**：配置 `features.video_render=false`、`features.jianying_export=false`；CLI 返回 `MD_FEATURE_DISABLED`（退出 1）；桌面不展示入口，历史链接显示禁用说明。
+2. **默认禁用**：配置 `features.video_render=false`、`features.jianying_export=false`；CLI 返回 `MD_CAPABILITY_DISABLED`（退出 2）；桌面不展示入口，历史链接显示禁用说明。
 3. **文档声明**：README、PRD v3.0、STATUS 明确"不生成/不拆分视频"。
 4. **恢复条件**：修改配置 + 本 ADR 复审 + 真实样例验收（ffprobe/剪映打开）+ 产品确认；不得仅改开关上线。
 5. 禁用不影响既有文本链路：定稿、提词稿、拍摄清单、证据定位照常。
