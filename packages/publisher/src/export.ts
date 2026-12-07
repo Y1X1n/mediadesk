@@ -292,7 +292,10 @@ export async function exportPackage(options: ExportPackageOptions): Promise<Expo
   } catch (error) {
     if (
       error instanceof MdeskError &&
-      (error.code === 'MD_PUBLISH_MEDIA_MISSING' || error.code === 'MD_PUBLISH_EXPORT_FAILED')
+      (error.code === 'MD_PUBLISH_MEDIA_MISSING' ||
+        error.code === 'MD_PUBLISH_EXPORT_FAILED' ||
+        error.code === 'MD_PATH_ESCAPE' ||
+        error.code === 'MD_ACC_INVALID_ID')
     ) {
       throw error;
     }
