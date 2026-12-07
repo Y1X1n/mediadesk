@@ -6,10 +6,30 @@ export {
   PUBLISH_RATE_LIMITED,
   PUBLISH_TASK_INVALID,
   PUBLISH_TASK_NOT_FOUND,
+  PUBLISH_TITLE_LIMIT,
   PUBLISH_TITLE_TOO_LONG,
   publishError,
   type PublishErrorCode,
 } from './errors.js';
+export {
+  publishCapabilityFor,
+  publishCapabilityMatrix,
+  type PublishCapabilityView,
+} from './capabilities.js';
+export {
+  MANUAL_COMPLETION_FILE,
+  markManualCompleted,
+  readManualCompletions,
+  type ManualCompletionEntry,
+  type MarkManualCompletedInput,
+} from './manual.js';
+export {
+  exportTask,
+  readExportManifest,
+  readExportText,
+  type ExportTaskOptions,
+  type ExportTaskResult,
+} from './export-service.js';
 export {
   MANUAL_ONLY_PLATFORMS,
   capabilityFor,
