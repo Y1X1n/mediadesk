@@ -196,6 +196,7 @@ export async function loadSourceFromSheet(
     sheetId: options.sheetId,
     segments,
     durationMs: asr.duration_ms,
+    timingMode: asr.timing_mode ?? 'exact',
     sourceHash: sourceHashOf(segments, asr.duration_ms),
     comments: assertAuthorizedComments(options.comments),
   };
@@ -210,6 +211,7 @@ export function buildProvidedSource(
     durationMs: number;
     comments?: readonly unknown[];
     kind?: 'local_file' | 'authorized_export';
+    timingMode?: 'exact' | 'estimated';
   },
 ): DeconstructSource {
   assertIds(input.accountId, input.sheetId);
@@ -231,6 +233,7 @@ export function buildProvidedSource(
     sheetId: input.sheetId,
     segments,
     durationMs: input.durationMs,
+    timingMode: input.timingMode ?? 'exact',
     sourceHash: sourceHashOf(segments, input.durationMs),
     comments: assertAuthorizedComments(input.comments),
   };
@@ -241,10 +244,12 @@ export function cacheKey(input: {
   sheetId: string;
   sourceHash: string;
   commentsHash?: string;
+  /** 时间轴来源参与缓存键：exact/estimated 不共用报告（标注不同）。 */
+  timingMode?: 'exact' | 'estimated';
 }): string {
   return createHash('sha256')
     .update(
-      `deconstruct\n${input.accountId}\n${input.sheetId}\n${input.sourceHash}\n${input.commentsHash ?? ''}\n${DECONSTRUCT_PARAMS_VERSION}`,
+      `deconstruct\n${input.accountId}\n${input.sheetId}\n${input.sourceHash}\n${input.commentsHash ?? ''}\n${input.timingMode ?? 'exact'}\n${DECONSTRUCT_PARAMS_VERSION}`,
     )
     .digest('hex');
 }
@@ -402,6 +407,7 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
     sheetId: source.sheetId,
     sourceHash: source.sourceHash,
     commentsHash: commentsHashOf(comments),
+    timingMode: source.timingMode ?? 'exact',
   });
   if (options.cache !== undefined) {
     const cached = await options.cache.get(key);
@@ -462,6 +468,12 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       text: segment.text,
       chars: Array.from(segment.text).length,
     }));
+    const timingMode = source.timingMode ?? 'exact';
+    const estimated = timingMode === 'estimated';
+    // 估算时间轴：镜头建议（结构节点）显式标注 estimated，禁止当作精确切分。
+    const structure = estimated
+      ? analysis.structure.map((node) => ({ ...node, estimated: true }))
+      : analysis.structure;
     const baseReport = parseDeconstructReport({
       schema_version: 1,
       account_id: source.accountId,
@@ -469,13 +481,14 @@ export async function deconstruct(options: DeconstructOptions): Promise<Deconstr
       source_kind: source.kind,
       source_hash: source.sourceHash,
       duration_ms: source.durationMs,
+      timing_mode: timingMode,
       transcript: {
         segments,
         chars: Array.from(transcriptText).length,
         text: transcriptText,
       },
       hook: analysis.hook,
-      structure: analysis.structure,
+      structure,
       emotion_turns: analysis.emotion_turns,
       conversion: analysis.conversion,
       comments_used: comments.length,

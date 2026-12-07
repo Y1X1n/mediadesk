@@ -6,6 +6,7 @@ import type {
   SheetSummaryDto,
   UiError,
 } from '../../../shared/ipc';
+import { EstimatedNodeBadge, TimingModeBadge } from './timing';
 
 interface Props {
   accountId: string | null;
@@ -300,6 +301,9 @@ export function DeconstructPanel({ accountId, accounts }: Props) {
                 {report.cacheHit ? ' · 缓存命中' : ''}
               </span>
             </div>
+            {report.timingMode === 'estimated' && (
+              <TimingModeBadge mode={report.timingMode} scope="逐字稿" />
+            )}
             <p className="deconstruct-hook" data-testid="deconstruct-hook">
               「{report.hook.text}」
               <span className="muted"> — {report.hook.why}</span>
@@ -311,6 +315,7 @@ export function DeconstructPanel({ accountId, accounts }: Props) {
                   <span>
                     {node.start_ms}–{node.end_ms}ms
                   </span>
+                  {node.estimated === true && <EstimatedNodeBadge />}
                   <span>{node.summary}</span>
                   <em className="muted">「{node.quote}」</em>
                 </li>

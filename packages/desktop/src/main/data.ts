@@ -4,6 +4,7 @@ import {
   getAccount,
   isSheetId,
   listAccounts,
+  parseAsr,
   parseSheet,
   parseScriptVariant,
   resolveAccountPath,
@@ -172,6 +173,28 @@ async function checkArtifact(
     exists = false;
   }
   return { label, path: relativePath, exists };
+}
+
+/** 读取 asr.json 的 timing_mode（无 asr 文件时返回 null；旧文件视为 exact）。 */
+async function readAsrTimingMode(
+  root: string,
+  accountId: string,
+  sheetId: string,
+  relative: string | undefined,
+): Promise<'exact' | 'estimated' | null> {
+  if (relative === undefined) {
+    return null;
+  }
+  try {
+    const asr = parseAsr(
+      JSON.parse(
+        await readFile(resolveSheetPath(root, accountId, sheetId, relative, 'asr_segments_file'), 'utf8'),
+      ) as unknown,
+    );
+    return asr.timing_mode === 'estimated' ? 'estimated' : 'exact';
+  } catch {
+    return null;
+  }
 }
 
 function buildSteps(sheet: Sheet): SheetStepDto[] {
@@ -364,6 +387,7 @@ export async function readSheetDetail(
     coreStory: sheet.step1_brief.core_story,
     frameworkRef: sheet.step1_brief.framework_ref ?? null,
     awaitingConfirmation,
+    timingMode: await readAsrTimingMode(root, accountId, sheetId, sheet.step4_asr?.asr_segments_file),
     steps: buildSteps(sheet),
   };
   return {

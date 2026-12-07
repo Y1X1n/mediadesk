@@ -103,6 +103,55 @@ describe('mdesk sheet deconstruct（V22-DEC1 fixture）', () => {
     }
   });
 
+  it('human 摘要标注时间轴：精确；estimated 输入标注估算', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-deconstruct-cli-'));
+    try {
+      const sheetDir = await seed(root);
+      const exact = runCli([
+        'sheet', 'deconstruct', '--account', ACCOUNT, '--sheet', SHEET, '--root', root,
+      ]);
+      expect(exact.status, exact.stderr).toBe(0);
+      expect(exact.stdout).toContain('时间轴：精确');
+
+      await writeFile(
+        join(sheetDir, 'asr.json'),
+        JSON.stringify({
+          schema_version: 3,
+          sheet_id: SHEET,
+          account_id: ACCOUNT,
+          duration_ms: 6000,
+          timing_mode: 'estimated',
+          timing_source: 'deepseek-asr/char-weight-v1',
+          segments: [
+            { start_ms: 0, end_ms: 2000, text: '三小时卖出三十份。', timing: 'estimated' },
+            { start_ms: 2000, end_ms: 4000, text: '后厨人手不够。', timing: 'estimated' },
+            { start_ms: 4000, end_ms: 6000, text: '把备料拆成三段，关注我。', timing: 'estimated' },
+          ],
+        }),
+        'utf8',
+      );
+      // 覆盖已有报告：删除旧报告触发重算。
+      await rm(join(sheetDir, 'deconstruct_report.json'), { force: true });
+      const estimated = runCli([
+        'sheet', 'deconstruct', '--account', ACCOUNT, '--sheet', SHEET, '--root', root, '--json',
+      ]);
+      expect(estimated.status, estimated.stderr).toBe(0);
+      const payload = JSON.parse(estimated.stdout.trim()) as {
+        data: { timingMode: string; structure: Array<{ estimated?: boolean }> };
+      };
+      expect(payload.data.timingMode).toBe('estimated');
+      expect(payload.data.structure.every((node) => node.estimated === true)).toBe(true);
+
+      const shown = runCli([
+        'sheet', 'deconstruct', '--account', ACCOUNT, '--sheet', SHEET, '--show', '--root', root,
+      ]);
+      expect(shown.status, shown.stderr).toBe(0);
+      expect(shown.stdout).toContain('时间轴：估算');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('链接仅拒绝抓取；缺 --sheet 用法错误；缺报告 --show 稳定码', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-deconstruct-cli-'));
     try {

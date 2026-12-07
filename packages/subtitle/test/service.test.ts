@@ -183,4 +183,71 @@ describe('字幕服务：写盘、segmentation 与人工微调保护', () => {
       expect(artifacts.cues[index]!.startMs).toBeGreaterThanOrEqual(artifacts.cues[index - 1]!.endMs);
     }
   });
+
+  it('精确时间轴：timingMode=exact、不写侧车、ASS 无估算注释（回归）', async () => {
+    const root = await makeRoot();
+    try {
+      const result = await generateSubtitles({ root, sheetId: SHEET });
+      expect(result.timingMode).toBe('exact');
+      expect(result.metaFile).toBeNull();
+      const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+      expect(await readFile(join(sheetDir, 'asr.srt.meta.json'), 'utf8').catch(() => undefined)).toBeUndefined();
+      const ass = await readFile(join(sheetDir, 'asr.ass'), 'utf8');
+      expect(ass).not.toContain('估算');
+      expect(buildSubtitles(parseAsr(ASR)).timingMode).toBe('exact');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('估算时间轴：timingMode=estimated、写 SRT 侧车、ASS Comment 标注、SRT 仍合法', async () => {
+    const root = await makeRoot();
+    try {
+      const sheetDir = join(root, 'workspaces', ACCOUNT, 'sheets', SHEET);
+      const estimatedAsr = {
+        ...ASR,
+        schema_version: 3,
+        timing_mode: 'estimated',
+        timing_source: 'deepseek-asr/char-weight-v1',
+        segments: ASR.segments.map((segment) => ({ ...segment, timing: 'estimated' })),
+      };
+      await writeFile(join(sheetDir, 'asr.json'), JSON.stringify(parseAsr(estimatedAsr)), 'utf8');
+
+      const result = await generateSubtitles({ root, sheetId: SHEET });
+      expect(result.timingMode).toBe('estimated');
+      expect(result.metaFile).toBe('asr.srt.meta.json');
+
+      // 侧车元数据写出。
+      const meta = JSON.parse(
+        await readFile(join(sheetDir, 'asr.srt.meta.json'), 'utf8'),
+      ) as { schema_version: number; timing_mode: string; timing_source: string | null };
+      expect(meta).toMatchObject({
+        schema_version: 1,
+        timing_mode: 'estimated',
+        timing_source: 'deepseek-asr/char-weight-v1',
+      });
+
+      // SRT 本体仍是合法格式：序号/时间轴/文本，无非标准行。
+      const srt = await readFile(join(sheetDir, 'asr.srt'), 'utf8');
+      const blocks = srt.trim().split('\n\n');
+      expect(blocks).toHaveLength(result.cues);
+      for (const [index, block] of blocks.entries()) {
+        const lines = block.split('\n');
+        expect(lines[0]).toBe(String(index + 1));
+        expect(lines[1]).toMatch(/^\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3}$/);
+        expect(lines.length).toBeGreaterThanOrEqual(3);
+      }
+      expect(srt).not.toContain('估算');
+
+      // ASS 用标准 Comment 行标注，Dialogue 不受污染。
+      const ass = await readFile(join(sheetDir, 'asr.ass'), 'utf8');
+      expect(ass).toContain('Comment:');
+      expect(ass).toContain('时间轴为估算');
+      const dialogueLines = ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
+      expect(dialogueLines.length).toBe(result.cues);
+      expect(dialogueLines.every((line) => !line.includes('估算'))).toBe(true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

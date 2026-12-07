@@ -24,4 +24,5 @@ export {
   type GenerateSubtitlesOptions,
   type GeneratedSubtitles,
   type SubtitleArtifacts,
+  type SubtitleTimingMeta,
 } from './service.js';

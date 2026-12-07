@@ -65,7 +65,11 @@ function escapeAssText(value: string): string {
 }
 
 /** ASS：1080×1920 竖屏模板，样式来自 DEFAULT_ASS_STYLE；文本经转义防注入。 */
-export function renderAss(cues: SubtitleCue[], style: AssStyle = DEFAULT_ASS_STYLE): string {
+export function renderAss(
+  cues: SubtitleCue[],
+  style: AssStyle = DEFAULT_ASS_STYLE,
+  options: { estimated?: boolean } = {},
+): string {
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -80,6 +84,10 @@ export function renderAss(cues: SubtitleCue[], style: AssStyle = DEFAULT_ASS_STY
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    // 估算时间轴：用标准 Comment 行标注（Events 段），不污染 Dialogue，播放器仍按常规解析。
+    ...(options.estimated === true
+      ? ['Comment: 0,0:00:00.00,0:00:00.00,Default,,0,0,0,,时间轴为估算，非精确']
+      : []),
   ];
   const events = cues.map((cue) =>
     `Dialogue: 0,${assTime(cue.startMs)},${assTime(cue.endMs)},Default,,0,0,0,,${escapeAssText(

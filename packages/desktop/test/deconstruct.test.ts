@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +11,10 @@ import {
   LedgerDeconstructCredits,
 } from '../src/main/deconstruct.js';
 import { CreditsLedger } from '@mediadesk/credits';
+import {
+  EstimatedNodeBadge,
+  TimingModeBadge,
+} from '../src/renderer/src/components/timing.js';
 
 const SHEET = '20260102_120000_abcd';
 const NOW = () => new Date('2026-01-03T03:04:05.000Z');
@@ -109,6 +115,50 @@ describe('桌面拆解数据层：3 版/评分/缓存免扣/选题', () => {
       const report = await data.readReport('acc_decui', SHEET);
       expect(report.hook.text).toContain('三小时卖出三十份');
       expect(report.variants).toHaveLength(3);
+      // 默认 asr 无 timing_mode → 精确时间轴（回归）。
+      expect(report.timingMode).toBe('exact');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(appDir, { recursive: true, force: true });
+    }
+  });
+
+  it('估算时间轴：报告 DTO timingMode=estimated、镜头建议带 estimated（渲染徽标）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-dec-ui-'));
+    const appDir = await mkdtemp(join(tmpdir(), 'mdesk-dec-ui-app-'));
+    try {
+      const sheetDir = await seed(root);
+      await writeFile(
+        join(sheetDir, 'asr.json'),
+        JSON.stringify({
+          schema_version: 3,
+          sheet_id: SHEET,
+          account_id: 'acc_decui',
+          duration_ms: 8000,
+          timing_mode: 'estimated',
+          timing_source: 'deepseek-asr/char-weight-v1',
+          segments: [
+            { start_ms: 0, end_ms: 2500, text: '三小时卖出三十份，我却差点关门。', timing: 'estimated' },
+            { start_ms: 2500, end_ms: 5000, text: '老客带新客排队，后厨人手不够。', timing: 'estimated' },
+            { start_ms: 5000, end_ms: 8000, text: '把备料拆成三段，先做能立刻出餐的。', timing: 'estimated' },
+          ],
+        }),
+        'utf8',
+      );
+      const data = new DeconstructData({ root, appDir, now: NOW });
+      const report = await data.run('acc_decui', SHEET);
+      expect(report.timingMode).toBe('estimated');
+      expect(report.structure.every((node) => node.estimated === true)).toBe(true);
+
+      // 徽标组件：estimated 渲染，exact/null 不渲染。
+      const badge = renderToStaticMarkup(createElement(TimingModeBadge, { mode: 'estimated' }));
+      expect(badge).toContain('data-testid="timing-mode-badge"');
+      expect(badge).toContain('估算时间，非精确');
+      expect(renderToStaticMarkup(createElement(TimingModeBadge, { mode: 'exact' }))).toBe('');
+      expect(renderToStaticMarkup(createElement(TimingModeBadge, { mode: null }))).toBe('');
+      expect(renderToStaticMarkup(createElement(EstimatedNodeBadge))).toContain(
+        'data-testid="deconstruct-node-estimated"',
+      );
     } finally {
       await rm(root, { recursive: true, force: true });
       await rm(appDir, { recursive: true, force: true });
