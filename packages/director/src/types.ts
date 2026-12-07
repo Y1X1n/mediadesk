@@ -194,6 +194,8 @@ export interface FileProposalInput {
   ownMediaIds?: string[];
   /** 时间段（带入 step1_brief）。 */
   timeRange?: { start_ms: number; end_ms: number };
+  /** 测试注入：替换提案持久化（默认 saveProposal）；用于验证失败回滚。 */
+  saveProposalFn?: (proposal: Proposal) => Promise<Proposal>;
   now?: () => Date;
 }
 

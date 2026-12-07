@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   MdeskError,
@@ -101,6 +101,8 @@ export async function fileProposal(
     }
   }
   const heldLock = lock as Awaited<ReturnType<typeof acquireLock>>;
+  const persistProposal =
+    input.saveProposalFn ?? ((value: Proposal): Promise<Proposal> => saveProposal(root, value));
   try {
     const proposal = await readProposal(root, input.accountId, input.proposalId);
     if (proposal === undefined) {
@@ -143,10 +145,7 @@ export async function fileProposal(
       if (existing !== undefined) {
         // 幂等映射命中：回填 proposal.sheet_id（若缺失）并返回既有 sheet。
         if (proposal.sheet_id !== mapped) {
-          await saveProposal(
-            root,
-            parseProposalSafe({ ...proposal, sheet_id: mapped, status: 'filed' }),
-          );
+          await persistProposal(parseProposalSafe({ ...proposal, sheet_id: mapped, status: 'filed' }));
         }
         return { proposalId: proposal.proposal_id, sheetId: mapped, created: false, sheet: existing };
       }
@@ -170,39 +169,58 @@ export async function fileProposal(
       goal: proposal.goal,
       now,
     });
-    // 带入引用与裁决记录（旧 sheet 结构可选字段，不影响读取）。
-    const enriched: Sheet = parseSheet({
-      ...created.sheet,
-      updated_at: now().toISOString(),
-      step1_brief: {
-        ...created.sheet.step1_brief,
-        angle_ids: proposal.angle_ids,
-        reference_ids: proposal.reference_ids,
-        evidence_ids: proposal.evidence_ids,
-        proposal_id: proposal.proposal_id,
-        decision_id: approval.decision_id,
-        ...(input.ownMediaIds === undefined ? {} : { own_media_ids: input.ownMediaIds }),
-        ...(input.timeRange === undefined ? {} : { time_range: input.timeRange }),
-      },
-    });
-    await atomicWriteJson(
-      resolveAccountPath(root, input.accountId, `sheets/${created.sheetId}/sheet.json`, 'sheet'),
-      enriched,
+    // 本次新建的 sheet 目录：后续任一步失败必须整体回滚，避免留下孤儿 sheet。
+    const createdSheetDir = resolveAccountPath(
+      root,
+      input.accountId,
+      `sheets/${created.sheetId}`,
+      'sheet_dir',
     );
+    let proposalFiled = false;
+    try {
+      // 带入引用与裁决记录（旧 sheet 结构可选字段，不影响读取）。
+      const enriched: Sheet = parseSheet({
+        ...created.sheet,
+        updated_at: now().toISOString(),
+        step1_brief: {
+          ...created.sheet.step1_brief,
+          angle_ids: proposal.angle_ids,
+          reference_ids: proposal.reference_ids,
+          evidence_ids: proposal.evidence_ids,
+          proposal_id: proposal.proposal_id,
+          decision_id: approval.decision_id,
+          ...(input.ownMediaIds === undefined ? {} : { own_media_ids: input.ownMediaIds }),
+          ...(input.timeRange === undefined ? {} : { time_range: input.timeRange }),
+        },
+      });
+      await atomicWriteJson(
+        resolveAccountPath(root, input.accountId, `sheets/${created.sheetId}/sheet.json`, 'sheet'),
+        enriched,
+      );
 
-    const filed = parseProposalSafe({
-      ...proposal,
-      status: 'filed',
-      sheet_id: created.sheetId,
-      updated_at: now().toISOString(),
-    });
-    await saveProposal(root, filed);
-    await writeIdempotency(appDir, {
-      schema_version: 1,
-      filings: { ...idempotency.filings, [key]: created.sheetId },
-    });
+      const filed = parseProposalSafe({
+        ...proposal,
+        status: 'filed',
+        sheet_id: created.sheetId,
+        updated_at: now().toISOString(),
+      });
+      await persistProposal(filed);
+      proposalFiled = true;
+      await writeIdempotency(appDir, {
+        schema_version: 1,
+        filings: { ...idempotency.filings, [key]: created.sheetId },
+      });
 
-    return { proposalId: proposal.proposal_id, sheetId: created.sheetId, created: true, sheet: enriched };
+      return { proposalId: proposal.proposal_id, sheetId: created.sheetId, created: true, sheet: enriched };
+    } catch (error) {
+      // 回滚：删除本次新建的 sheet（只删这一张，不触碰旧 sheet），保留原错误码。
+      await rm(createdSheetDir, { recursive: true, force: true }).catch(() => undefined);
+      // 若提案已写成 filed 但后续步骤失败，恢复原状态，避免“filed 但 sheet 已删”的死状态。
+      if (proposalFiled) {
+        await persistProposal(proposal).catch(() => undefined);
+      }
+      throw error;
+    }
   } finally {
     await heldLock.release().catch(() => undefined);
   }
