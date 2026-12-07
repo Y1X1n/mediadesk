@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-export type ShellRoute = 'board' | 'radar' | 'deconstruct' | 'rewrite' | 'discuss' | 'publish';
+export type ShellRoute = 'board' | 'radar' | 'deconstruct' | 'rewrite' | 'discuss' | 'publish' | 'wechat';
 
 export interface ShellNavItem {
   route: ShellRoute;
@@ -40,6 +40,7 @@ export const SHELL_NAV: ShellNavGroup[] = [
     label: '发布中心',
     items: [
       { route: 'publish', label: '视频矩阵发布', testId: 'nav-publish' },
+      { route: 'wechat', label: '公众号发布', testId: 'nav-wechat' },
     ],
   },
 ];
@@ -51,9 +52,10 @@ export const ROUTE_LABELS: Record<ShellRoute, string> = {
   rewrite: '短视频文案',
   discuss: '编导讨论',
   publish: '视频矩阵发布',
+  wechat: '公众号发布',
 };
 
-const ROUTES: ShellRoute[] = ['board', 'radar', 'deconstruct', 'rewrite', 'discuss', 'publish'];
+const ROUTES: ShellRoute[] = ['board', 'radar', 'deconstruct', 'rewrite', 'discuss', 'publish', 'wechat'];
 
 /** 解析 `#/route`；非法/未知返回 null（调用方回落看板）。 */
 export function parseShellHash(hash: string): ShellRoute | null {
@@ -133,6 +135,8 @@ export function routeEyebrow(route: ShellRoute): string {
       return '提案与核查';
     case 'publish':
       return '发布与导出';
+    case 'wechat':
+      return '公众号发布';
     default:
       return '工作台';
   }
@@ -152,6 +156,8 @@ export function routeDescription(route: ShellRoute): string {
       return '选择角度与素材，提案→核查→复审；候选题可展开依据，允许零产出。';
     case 'publish':
       return '发布框架规划中：默认只展示导出包与人工发布，不提供平台直发。';
+    case 'wechat':
+      return '预览公众号草稿与 2.35:1 封面，推送草稿或提交发布，并回读校验图片/封面/草稿状态。';
     default:
       return '';
   }
