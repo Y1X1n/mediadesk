@@ -200,6 +200,7 @@ export const command = defineCommand({
         accountId,
         sheetId,
         versionId: flags.select,
+        ...(flags.confirmFacts ? { confirmFacts: true } : {}),
       });
       return {
         data: { version: selected.version, index: selected.index, factChanges },

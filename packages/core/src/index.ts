@@ -231,6 +231,7 @@ export type {
   SelectVersionResult,
 } from './services/script/types.js';
 export {
+  SCRIPT_FACT_REVIEW_REQUIRED,
   SCRIPT_STALE_VERSION,
   SCRIPT_VERSION_INVALID,
   SCRIPT_VERSIONS_DIR,
