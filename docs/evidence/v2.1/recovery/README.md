@@ -46,7 +46,8 @@
 ## 全量校验（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test` / `pnpm test:coverage`：见 PR 记录
+- `pnpm test`：985 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.40% / branches 75.53%
 - 未运行 `e2e:desktop`（避免弹窗）。
 
 ## 无法在本机验证
