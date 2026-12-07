@@ -39,6 +39,25 @@ export function createFixtureAngleEngine(): AngleEngine {
  * 离线 fixture 讨论引擎：提案=角度×参考作品；核查只依据已附素材；
  * 复审检查标题/受众重复。所有输出确定性（无随机），便于测试与验收。
  */
+
+/** 两段文本的最长公共子串长度（用于在不依赖 action_object 时定位同源片段）。 */
+function sharedFragment(left: string, right: string): number {
+  if (left.length === 0 || right.length === 0) {
+    return 0;
+  }
+  let best = 0;
+  for (let start = 0; start < left.length; start += 1) {
+    for (let length = best + 1; start + length <= left.length; length += 1) {
+      if (right.includes(left.slice(start, start + length))) {
+        best = length;
+      } else {
+        break;
+      }
+    }
+  }
+  return best;
+}
+
 export function createFixtureDiscussionEngine(): DiscussionEngine {
   return {
     async propose(input: DiscussionInput): Promise<ProposalDraft[]> {
@@ -133,7 +152,11 @@ export function createFixtureDiscussionEngine(): DiscussionEngine {
               },
         );
       }
-      // 角色/动作/对象核对：只在已附素材含 speaker/action_object 时进行，避免凭空断言。
+      // 角色核对（PRD §7 上线门槛：角色颠倒必须有可见提示）。
+      // 只要证据声明了 speaker 就核对，不再要求 action_object 非空——
+      // 默认讨论路径从参考段落构造证据时 action_object 为 null，旧逻辑会跳过核对。
+      // 定位策略：优先用 action_object 匹配动作；否则用引用原话与素材文本的最长公共片段定位，
+      // 避免把不相干素材硬拿来比对（误报）。
       const speaker = evidence.speaker ?? null;
       const actionObject = evidence.action_object ?? null;
       const actionOf = (segment: OwnMediaSegment): string | null =>
@@ -141,34 +164,41 @@ export function createFixtureDiscussionEngine(): DiscussionEngine {
       const mentionsAction = (segment: OwnMediaSegment): boolean =>
         actionObject !== null &&
         (actionOf(segment) === actionObject || (segment.text ?? '').includes(actionObject));
-      if (speaker !== null && actionObject !== null) {
-        const hit = media.find(mentionsAction);
-        if (hit === undefined) {
+      const overlapsQuote = (segment: OwnMediaSegment): boolean =>
+        quote.length > 0 && (segment.text ?? '').length > 0 && sharedFragment(quote, segment.text ?? '') >= 4;
+
+      if (speaker !== null) {
+        const hit =
+          actionObject !== null
+            ? media.find(mentionsAction)
+            : media.find(overlapsQuote);
+        if (actionObject !== null && hit === undefined) {
           findings.push({
             kind: 'object',
             verdict: 'missing_evidence',
             detail: `动作/对象“${actionObject}”未在已附素材中找到`,
             basis: `已附素材：${media.map((segment) => segment.text ?? '').join(' / ')}`,
           });
-        } else if (hit.speaker !== undefined && hit.speaker !== speaker) {
-          // 角色对调：同一动作/对象，提案把执行者写成了别人。
+        } else if (hit !== undefined && hit.speaker !== undefined && hit.speaker !== speaker) {
+          // 角色对调：同一动作/原话，提案把执行者写成了别人。
+          const what = actionObject ?? '该片段';
           findings.push({
             kind: 'speaker',
             verdict: 'mismatch',
-            detail: `角色对调：原片由“${hit.speaker}”完成“${actionObject}”，提案写成“${speaker}”`,
+            detail: `角色对调：原片由“${hit.speaker}”完成“${what}”，提案写成“${speaker}”`,
             locator: {
               source_kind: 'own_media',
               source_id: hit.media_id,
               start_ms: hit.start_ms,
               end_ms: hit.end_ms,
             },
-            basis: `素材 ${formatMs(hit.start_ms)}–${formatMs(hit.end_ms)}：${hit.speaker} · ${hit.text ?? actionObject}`,
+            basis: `素材 ${formatMs(hit.start_ms)}–${formatMs(hit.end_ms)}：${hit.speaker} · ${hit.text ?? what}`,
           });
-        } else {
+        } else if (hit !== undefined) {
           findings.push({
             kind: 'speaker',
             verdict: 'ok',
-            detail: `角色与动作一致：${speaker} · ${actionObject}`,
+            detail: `角色与素材一致：${speaker}${actionObject === null ? '' : ` · ${actionObject}`}`,
             locator: {
               source_kind: 'own_media',
               source_id: hit.media_id,
@@ -178,6 +208,8 @@ export function createFixtureDiscussionEngine(): DiscussionEngine {
             basis: `素材 ${formatMs(hit.start_ms)}–${formatMs(hit.end_ms)} 匹配`,
           });
         }
+        // hit 为 undefined 且无 action_object：素材里找不到可比对片段，
+        // 不做断言（不凭空认定对或错），交由数字核对与人工复核。
       }
       if (findings.length === 0) {
         findings.push({
