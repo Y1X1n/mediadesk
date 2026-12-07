@@ -32,8 +32,8 @@
 ## 全量校验（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test`：848 用例全绿
-- `pnpm test:coverage`：全绿，All files lines 84.01% / branches 75.45%
+- `pnpm test`：949 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.91% / branches 75.75%
 - 未运行 `e2e:desktop`（避免弹窗）；实机需用户 AppID/AppSecret 与 IP 白名单手动验收。
 
 ## 已知限制
