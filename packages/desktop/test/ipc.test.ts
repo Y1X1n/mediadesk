@@ -6,6 +6,7 @@ import {
   parseInput,
   selectTaskSchema,
   taskIdInputSchema,
+  wechatPublishSchema,
 } from '../src/main/ipc-schemas.js';
 
 function catchInput(schema: Parameters<typeof parseInput>[0], payload: unknown): MdeskError {
@@ -54,6 +55,28 @@ describe('IPC 入参 Zod 单测', () => {
     expect(
       catchInput(taskIdInputSchema, { taskId: 't_12345678', extra: true }).code,
     ).toBe('MD_SCHEMA_INVALID');
+  });
+
+  it('公众号发布入参只接受账号/制片单/动作，拒绝密钥与路径字段', () => {
+    expect(
+      parseInput(wechatPublishSchema, {
+        accountId: 'acc_a',
+        sheetId: '20260101_120000_abcd',
+        action: 'publish',
+      }),
+    ).toEqual({
+      accountId: 'acc_a',
+      sheetId: '20260101_120000_abcd',
+      action: 'publish',
+    });
+    for (const invalid of [
+      { accountId: 'acc_a', sheetId: '20260101_120000_abcd', action: 'delete' },
+      { accountId: 'acc_a', sheetId: '20260101_120000_abcd', action: 'draft', appSecret: 'x' },
+      { accountId: 'acc_a', sheetId: '../escape', action: 'draft' },
+      { accountId: 'acc_a', sheetId: '20260101_120000_abcd', action: 'draft', coverPath: 'C:/x.png' },
+    ]) {
+      expect(catchInput(wechatPublishSchema, invalid).code).toBe('MD_SCHEMA_INVALID');
+    }
   });
 
   it('script/select/artifact 入参严格校验', () => {
