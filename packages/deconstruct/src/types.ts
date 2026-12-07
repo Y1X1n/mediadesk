@@ -29,6 +29,8 @@ export interface DeconstructSource {
   /** 逐字稿来源段（毫秒）；来自 ASR 或用户授权导出。 */
   segments: DeconstructSegment[];
   durationMs: number;
+  /** 时间轴来源；缺省视为 exact（授权导出通常为精确时间）。 */
+  timingMode?: 'exact' | 'estimated';
   /** 源内容哈希；缓存键组成部分。 */
   sourceHash: string;
   /** 仅授权评论（官方 API/用户导出）。 */

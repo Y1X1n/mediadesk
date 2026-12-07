@@ -45,6 +45,8 @@ const structureNodeSchema = z
     end_ms: z.number().int().min(1),
     summary: z.string().min(1).max(300),
     quote: z.string().min(1).max(300),
+    /** 时间轴为估算时标记：该镜头建议按估算时间切分，不得当作精确时间。 */
+    estimated: z.boolean().optional(),
   })
   .strict();
 
@@ -136,6 +138,8 @@ export const deconstructReportSchema = z
     source_kind: z.enum(DECONSTRUCT_SOURCE_KINDS),
     source_hash: z.string().regex(/^[a-f0-9]{64}$/),
     duration_ms: z.number().int().min(1),
+    /** 时间轴来源：exact / estimated（DeepSeek ASR 无时间戳）。旧报告缺省视为 exact。 */
+    timing_mode: z.enum(['exact', 'estimated']).optional(),
     transcript: z
       .object({
         segments: z.array(transcriptSegmentSchema).min(1),
