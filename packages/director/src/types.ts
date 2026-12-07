@@ -134,6 +134,8 @@ export interface RunProposalRoundOptions {
   references: ReferenceSource[];
   angles: Angle[];
   engine: DiscussionEngine;
+  /** round id 的 nonce 生成器；生产默认随机，测试可注入固定值以复现。 */
+  nonce?: () => string;
   now?: () => Date;
 }
 
