@@ -107,6 +107,10 @@ const api: MediaDeskApi = {
   accounts: {
     list: () =>
       ipcRenderer.invoke('mdesk:accounts:list', {}) as Promise<UiResult<AccountsDto>>,
+    create: (input) =>
+      ipcRenderer.invoke('mdesk:accounts:create', input) as Promise<
+        UiResult<{ accountId: string; mode: number }>
+      >,
   },
   connectors: {
     list: (input) =>

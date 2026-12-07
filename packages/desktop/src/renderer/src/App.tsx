@@ -23,6 +23,7 @@ import type {
 } from '../../shared/ipc';
 import { NewSheetModal } from './components/NewSheetModal';
 import { OnboardingModal } from './components/OnboardingModal';
+import { CreateFirstAccountButton } from './components/empty-states';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { ScriptVersionPanel } from './components/ScriptVersionPanel';
 import { DeliveryPanel } from './components/DeliveryPanel';
@@ -571,7 +572,10 @@ export default function App() {
               <span className="panel-hint">只读</span>
             </div>
             {accounts.length === 0 ? (
-              <div className="empty-side">尚未初始化账号</div>
+              <div className="empty-side">
+                尚未初始化账号
+                <CreateFirstAccountButton onOpen={() => setShowOnboarding(true)} />
+              </div>
             ) : (
               <ul className="account-list">
                 {accounts.map((account) => (
@@ -620,7 +624,8 @@ export default function App() {
             {!renderAccounts && (
               <div className="empty-state" data-testid="empty-accounts">
                 <h2>尚未初始化账号</h2>
-                <p>在终端运行以下命令创建首个账号，再刷新桌面：</p>
+                <p>可直接在桌面创建首个账号，或在终端运行以下命令后刷新：</p>
+                <CreateFirstAccountButton onOpen={() => setShowOnboarding(true)} />
                 <code className="command-hint">
                   mdesk account init --id &lt;id&gt; --mode 1 --root {info?.root ?? '<当前根>'}
                 </code>

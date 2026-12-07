@@ -12,6 +12,7 @@ import {
 import { resolveWorkspaceRoot } from '@mediadesk/core';
 import { registerIpc } from './ipc.js';
 import { installCrashCapture } from './crash.js';
+import { prepareWorkspaceSkeleton } from './workspace-bootstrap.js';
 
 const PRODUCTION_CSP = [
   "default-src 'self'",
@@ -142,6 +143,8 @@ installCrashCapture({ app, proc: process });
 void app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   configureSession();
+  // 首次启动：准备空工作区骨架（幂等），装完即可在桌面创建账号。
+  await prepareWorkspaceSkeleton(resolvedRoot.root).catch(() => undefined);
   await registerIpc({ root: resolvedRoot.root, version: appVersion() });
   createWindow();
 });

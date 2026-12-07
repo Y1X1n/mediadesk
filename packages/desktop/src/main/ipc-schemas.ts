@@ -3,6 +3,17 @@ import { MdeskError, accountIdSchema, sheetIdSchema } from '@mediadesk/core';
 
 export const emptyInput = z.object({}).strict();
 export const accountInput = z.object({ accountId: accountIdSchema }).strict();
+
+/** 创建首个账号（桌面引导）：id 走 accountIdSchema，mode 1/2/3，name/role/audience 可选。 */
+export const accountCreateSchema = z
+  .object({
+    id: accountIdSchema,
+    mode: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    name: z.string().min(1).max(80).optional(),
+    role: z.string().min(1).max(80).optional(),
+    audience: z.string().min(1).max(200).optional(),
+  })
+  .strict();
 export const sheetInput = z
   .object({ accountId: accountIdSchema, sheetId: sheetIdSchema })
   .strict();

@@ -1193,6 +1193,14 @@ export interface MediaDeskApi {
   };
   accounts: {
     list(): Promise<UiResult<AccountsDto>>;
+    /** 创建首个账号（引导向导）；已存在返回 MD_ACC_EXISTS（退出 4），不覆盖。 */
+    create(input: {
+      id: string;
+      mode: 1 | 2 | 3;
+      name?: string | undefined;
+      role?: string | undefined;
+      audience?: string | undefined;
+    }): Promise<UiResult<{ accountId: string; mode: number }>>;
   };
   sheets: {
     list(input: { accountId: string }): Promise<UiResult<SheetsDto>>;
