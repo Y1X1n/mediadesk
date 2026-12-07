@@ -23,7 +23,10 @@ export {
 } from './client.js';
 export {
   DEFAULT_RESERVATION_TTL_MS,
+  OCR_CNY_PER_1000_PAGES,
   TOOL_UNIT_PRICE,
+  TTS_CNY_PER_10K_CHARS,
+  TTS_DISCOUNT_CNY_PER_10K_CHARS,
   commitToolBudget,
   estimateToolCost,
   legacyAsrLedgerPath,

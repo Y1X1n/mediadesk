@@ -8,8 +8,8 @@
 
 ## 核验要点（与实现一致）
 
-- **TTS** `POST /v1/tools/tts`（JSON）：`text`（≤10,000 计费字符，body ≤64 KiB）、`voice_id`（`stella`/`tide`）、`format`（`wav`/`pcm`）、`filter_markdown`。响应音频流；400/429/503/504；计费每 1 万字符，**中文按 2**。官方不支持 mp3。
-- **OCR** `POST /v1/tools/ocr`（multipart）：`file` + `purpose`（`text_recognition`/`rich_layout_recognition`）；PDF/Word/PPT/图片；≤100 MiB、≤1,000 页；响应 `{id,page_count,pages[{index,text,finish_reason}],usage}`；计费按成功 `page_count`。
+- **TTS** `POST /v1/tools/tts`（JSON）：`text`（≤10,000 计费字符，body ≤64 KiB）、`voice_id`（`stella`/`tide`）、`format`（`wav`/`pcm`）、`filter_markdown`。响应音频流；400/429/503/504；**计费 3 元/万字符（限时 5 折 1.5 元），中文按 2 计费字符**。官方不支持 mp3。
+- **OCR** `POST /v1/tools/ocr`（multipart）：`file` + `purpose`（`text_recognition`/`rich_layout_recognition`）；PDF/Word/PPT/图片；≤100 MiB、≤1,000 页；响应 `{id,page_count,pages[{index,text,finish_reason}],usage}`；**计费 1.5 元/千页，按成功 `page_count`**。
 
 ## 实现
 
@@ -33,8 +33,8 @@
 ## 全量校验（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test`：852 用例全绿
-- `pnpm test:coverage`：全绿，All files lines 84.11% / branches 75.55%
+- `pnpm test`：950 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.92% / branches 75.71%
 - 未运行 `e2e:desktop`（避免弹窗）。
 
 ## 已知限制

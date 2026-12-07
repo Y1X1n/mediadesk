@@ -23,7 +23,7 @@ import { DS_TOOLS_FAILED, DS_TOOLS_DISABLED, dsToolsError } from './errors.js';
  * - 上限：文件 ≤100 MiB；≤1,000 页；上传 ≤120 s；总时长 ≤180 s。
  * - 响应 JSON：`{id, object:"ocr.result", created, purpose, page_count, pages:[{index,text,finish_reason}], usage}`。
  * - 错误：400/402/408/413/429/500/503/504；识别已开始时状态为 200，失败时 body 含 `error`。
- * - 计费：每 1,000 页 $0.225；按成功识别的 `page_count` 计费，失败/超时不计费。
+ * - 计费：每 1,000 页 1.5 元；按成功识别的 `page_count` 计费，失败/超时不计费。
  */
 
 export const DEEPSEEK_OCR_ENDPOINT = '/v1/tools/ocr';

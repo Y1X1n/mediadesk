@@ -190,7 +190,7 @@ file=@part-000.wav
 >   `filter_markdown`（默认 true）。无 language 参数（自动检测）。
 > - 响应：音频流（`audio/wav` / `audio/pcm`）；单请求 ≤30 分钟音频。
 > - 错误：400（无可读文本/内容审核）、429（并发，账号级 ≤50）、503（忙）、504（合成超时）。
-> - 计费：每 1 万字符 $0.45（限时 5 折 $0.225）；**中文按 2 计费字符，其他按 1**。
+> - 计费：每 1 万字符 3 元（限时 5 折 1.5 元）；**中文按 2 计费字符，其他按 1**。
 > - 官方**不支持 mp3**，故 MediaDesk 侧 `tts.format` 取 `wav|pcm`（历史默认 `mp3` 需迁移）；`tts.voice` 取 `stella|tide`（`default` 映射为 `stella`）。
 > - 流式 WebSocket（`wss://`）与断点续传/变速**不在本 Issue 范围**。
 
@@ -211,7 +211,7 @@ file=@part-000.wav
 > - 上限：文件 ≤100 MiB（超 → 413）；≤1,000 页；上传 ≤120 s；总时长 ≤180 s（超 → 408/504）。
 > - 响应 JSON：`{id, object:"ocr.result", created, purpose, page_count, pages:[{index,text,finish_reason}], usage}`；识别页含 `<｜ref｜>`/`<｜box｜>` 坐标 token（0–1000 归一化）。
 > - 错误：400/402/408/413/429/500/503/504；识别已开始时状态 200，失败时 body 含 `error` 对象（须检查）。
-> - 计费：每 1,000 页 $0.225；按成功识别 `page_count` 计费，失败/超时不计费。
+> - 计费：每 1,000 页 1.5 元；按成功识别 `page_count` 计费，失败/超时不计费。
 > - **Search/Fetch 未在本 Issue 核验/实现**（v2.3-4）。
 
 - **OCR**：`POST /v1/tools/ocr`；输入本地图片/PDF/Office（PDF 先本地解析页数用于预算/上限预检，≤1000 页）；输出按页文本（`text` + `finish_reason`）；落 `public_pool/materials/ocr/{id}.json`；不覆盖原图。计费按成功页数；失败不计费。
