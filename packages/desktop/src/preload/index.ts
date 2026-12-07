@@ -32,6 +32,7 @@ import type {
   ScriptVersionListDto,
   ScriptVersionRecordResultDto,
   ScriptVersionSelectResultDto,
+  SheetDeliveryDto,
   SheetReadDto,
   SheetsDto,
   WechatArticlePreviewDto,
@@ -129,6 +130,8 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:sheet:read', input) as Promise<UiResult<SheetReadDto>>,
     artifactPreview: (input) =>
       ipcRenderer.invoke('mdesk:sheet:artifact-preview', input) as Promise<UiResult<ArtifactPreviewDto>>,
+    delivery: (input) =>
+      ipcRenderer.invoke('mdesk:sheet:delivery', input) as Promise<UiResult<SheetDeliveryDto>>,
   },
   tasks: {
     list: (input) =>
