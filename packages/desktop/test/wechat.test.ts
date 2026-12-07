@@ -153,6 +153,7 @@ function successFetch(): (url: string) => Promise<Response> {
     if (url.includes('/cgi-bin/media/uploadimg')) return json({ url: 'https://mmbiz/a.png' });
     if (url.includes('/cgi-bin/material/add_material')) return json({ media_id: 'thumb-1' });
     if (url.includes('/cgi-bin/draft/add')) return json({ media_id: 'draft-1' });
+    if (url.includes('/cgi-bin/draft/update')) return json({ errcode: 0 });
     if (url.includes('/cgi-bin/freepublish/submit')) return json({ publish_id: 'pub-1' });
     if (url.includes('/cgi-bin/freepublish/get')) {
       return json({
@@ -314,6 +315,143 @@ describe('桌面公众号发布数据层（WX3）', () => {
       const result = await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'draft' });
       expect(result.draftPushed).toBe(true);
       expect(result.published).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('generate：导入→排版→6 标题→封面→主题预览，写盘不调微信', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx3-'));
+    try {
+      await seed(root);
+      const { data, calls } = await harness(root);
+      const result = await data.generate({
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        source: '# 标题\n\n今天卖了 30 份，老客带了三个新客。\n',
+        title: '三小时卖出三十份',
+        author: '店主',
+        digest: '真实经营复盘',
+        theme: 'magazine',
+      });
+      expect(result.titles).toHaveLength(6);
+      expect(result.cover.ratio).toBeCloseTo(2.35, 2);
+      expect(result.themes.map((entry) => entry.theme)).toContain('tech');
+      expect(result.articlePath).toContain('wechat_article.json');
+      expect(calls).toEqual([]);
+      const stored = parseWechatArticle(
+        JSON.parse(await readFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'wechat_article.json'), 'utf8')) as unknown,
+      );
+      expect(stored.title).toBe('三小时卖出三十份');
+      expect(stored.theme).toBe('magazine');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('图片转存失败：已上传映射与草稿保留，重试不重复转存', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx3-'));
+    try {
+      await seed(
+        root,
+        article({
+          images: [
+            { name: 'a.png', path: 'prep/images/a.png', mime: 'image/png', bytes: 68, external: false },
+            { name: 'b.png', path: 'prep/images/b.png', mime: 'image/png', bytes: 68, external: false },
+          ],
+          html: '<p>正文 <img src="prep/images/a.png" /><img src="prep/images/b.png" /></p>',
+        }),
+      );
+      await writeFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'prep', 'images', 'b.png'), Buffer.from([0x89, 0x50]));
+      let uploads = 0;
+      let failB = true;
+      const { data } = await harness(root, {
+        withCredentials: true,
+        fetchImpl: async (url) => {
+          if (url.includes('/cgi-bin/token')) return json({ access_token: 'tok', expires_in: 7200 });
+          if (url.includes('/cgi-bin/media/uploadimg')) {
+            uploads += 1;
+            // 第一张成功；第二张（b.png）首次失败。
+            if (uploads === 2 && failB) return json({ errcode: 45009, errmsg: 'rate limit' });
+            return json({ url: `https://mmbiz/${String(uploads)}.png` });
+          }
+          if (url.includes('/cgi-bin/material/add_material')) return json({ media_id: 'thumb-1' });
+          if (url.includes('/cgi-bin/draft/add')) return json({ media_id: 'draft-1' });
+          return json({ errcode: 1, errmsg: 'unexpected' });
+        },
+      });
+      const first = await data
+        .publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'draft' })
+        .catch((caught: unknown) => caught);
+      expect(first).toMatchObject({ code: 'MD_WECHAT_LIMIT' });
+      // 第一张已转存写回映射（草稿保留）。
+      const afterFail = parseWechatArticle(
+        JSON.parse(await readFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'wechat_article.json'), 'utf8')) as unknown,
+      );
+      expect(afterFail.image_uploads).toEqual([{ path: 'prep/images/a.png', url: 'https://mmbiz/1.png' }]);
+
+      failB = false;
+      const uploadsBefore = uploads;
+      const retry = await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'draft' });
+      expect(retry.draftPushed).toBe(true);
+      // 重试只上传剩余 1 张（a.png 复用缓存，不重复转存）。
+      expect(uploads - uploadsBefore).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('按内容哈希幂等：已发布同内容直接返回既有，不再提交；内容改动后允许重新发布', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx3-'));
+    try {
+      await seed(root);
+      const { data, calls } = await harness(root, { withCredentials: true, fetchImpl: successFetch() });
+      const first = await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'publish' });
+      expect(first.published).toBe(true);
+      expect(first.alreadySubmitted).toBe(false);
+      const submits = () => calls.filter((path) => path === '/cgi-bin/freepublish/submit').length;
+      expect(submits()).toBe(1);
+
+      const again = await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'publish' });
+      expect(again.alreadySubmitted).toBe(true);
+      expect(submits()).toBe(1);
+
+      // 内容改动（标题）→ 内容哈希不同，允许重新提交。
+      const stored = parseWechatArticle(
+        JSON.parse(await readFile(join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'wechat_article.json'), 'utf8')) as unknown,
+      );
+      const { parseWechatArticle: parseAgain } = await import('@mediadesk/core');
+      await writeFile(
+        join(root, 'workspaces', ACCOUNT, 'sheets', SHEET, 'wechat_article.json'),
+        JSON.stringify(parseAgain({ ...stored, title: '改过的标题' })),
+        'utf8',
+      );
+      await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'publish' });
+      expect(submits()).toBe(2);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('导出与回读：导出离线生成 ZIP；无 publish_id 回读拒绝；脱敏无密钥', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx3-'));
+    try {
+      await seed(root);
+      const { data } = await harness(root, { withCredentials: true, fetchImpl: successFetch() });
+      const exported = await data.export({ accountId: ACCOUNT, sheetId: SHEET });
+      expect(exported.files).toContain('wechat_export.zip');
+      expect(exported.zipPath).toContain('wechat_export.zip');
+
+      const noPublish = await data
+        .readback({ accountId: ACCOUNT, sheetId: SHEET })
+        .catch((caught: unknown) => caught);
+      expect(noPublish).toMatchObject({ code: 'MD_WECHAT_INVALID' });
+
+      await data.publish({ accountId: ACCOUNT, sheetId: SHEET, action: 'publish' });
+      const readback = await data.readback({ accountId: ACCOUNT, sheetId: SHEET });
+      expect(readback).toMatchObject({ status: 0, articleUrl: 'https://mp.weixin.qq.com/s/wx3' });
+      // 回读结果不含 AppSecret。
+      expect(JSON.stringify(readback)).not.toContain('secret-value');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

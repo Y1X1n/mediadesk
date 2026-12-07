@@ -78,6 +78,7 @@ export {
 export {
   publishWechatArticle,
   readPublishedArticle,
+  wechatContentHash,
   type PublishArticleOptions,
   type PublishArticleResult,
   type WechatCoverUpload,

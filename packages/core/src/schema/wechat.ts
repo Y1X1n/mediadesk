@@ -77,9 +77,16 @@ export const wechatArticleSchema = z
     /** 微信接口返回的素材 ID（WX2 前为空）。 */
     cover_media_id: z.string().max(200).nullable().optional(),
     image_media_ids: z.array(z.string().min(1).max(200)).max(100).optional(),
+    /** 正文图片转存映射（path→微信 URL）；失败重试复用已上传，避免重复转存。 */
+    image_uploads: z
+      .array(z.object({ path: z.string().min(1).max(2000), url: z.string().min(1).max(2000) }).strict())
+      .max(100)
+      .optional(),
     draft_media_id: z.string().max(200).nullable().optional(),
     publish_id: z.string().max(200).nullable().optional(),
     status: z.enum(['draft', 'ready', 'exported']),
+    /** 已成功发布时的内容指纹（title/author/digest/html/图片路径）；用于按内容判重。 */
+    published_content_hash: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
     readback_url: z.string().max(2000).nullable().optional(),
     last_error: z.string().max(1000).nullable().optional(),
     created_at: isoUtcSchema,

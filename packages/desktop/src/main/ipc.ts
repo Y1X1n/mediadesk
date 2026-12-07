@@ -56,6 +56,7 @@ import {
   taskFilterSchema,
   taskIdInputSchema,
   taskIdSchema,
+  wechatGenerateSchema,
   wechatPublishSchema,
   publishTaskInputSchema,
   publishManualCompleteSchema,
@@ -402,6 +403,41 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(sheetInput, payload);
       return wechat.read(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:generate', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(wechatGenerateSchema, payload);
+      return wechat.generate(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:titles', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.titleCandidates(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:cover', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.cover(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:export', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.export(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:readback', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.readback(input);
     });
   });
 

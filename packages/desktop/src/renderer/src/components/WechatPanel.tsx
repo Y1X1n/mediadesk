@@ -53,6 +53,14 @@ export function WechatPanel({ accountId, accounts }: Props) {
   const [publishError, setPublishError] = useState<UiError | null>(null);
   const [lastAction, setLastAction] = useState<PublishAction>('draft');
   const [copied, setCopied] = useState(false);
+  // 导入/排版步骤（md/txt 文本 → 6 标题 → 2.35:1 封面 → 主题预览）。
+  const [source, setSource] = useState('');
+  const [genTitle, setGenTitle] = useState('');
+  const [genAuthor, setGenAuthor] = useState('');
+  const [genDigest, setGenDigest] = useState('');
+  const [genTheme, setGenTheme] = useState('minimal');
+  const [generating, setGenerating] = useState(false);
+  const [generateMessage, setGenerateMessage] = useState<string | null>(null);
 
   const account = accounts.find((entry) => entry.id === accountId) ?? null;
 
@@ -182,6 +190,70 @@ export function WechatPanel({ accountId, accounts }: Props) {
     }
   };
 
+  const runGenerate = async (): Promise<void> => {
+    if (accountId === null || sheetId.length === 0) {
+      return;
+    }
+    setGenerating(true);
+    setGenerateMessage(null);
+    setPublishError(null);
+    try {
+      const response = await window.mdesk.wechat.generate({
+        accountId,
+        sheetId,
+        source,
+        title: genTitle,
+        author: genAuthor,
+        digest: genDigest,
+        theme: genTheme,
+      });
+      if (!response.ok) {
+        setPublishError(response.error);
+        return;
+      }
+      setGenerateMessage(
+        `已生成草稿 ${response.data.articleId}：6 组标题、封面 ${String(response.data.cover.width)}×${String(
+          response.data.cover.height,
+        )}（2.35:1）；主题 ${response.data.themes.length} 套可预览。${
+          response.data.warnings.length === 0 ? '' : ` 警告：${response.data.warnings.join('；')}`
+        }`,
+      );
+      await loadArticle();
+    } catch (caught) {
+      setPublishError(errorFromUnknown(caught));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const runExport = async (): Promise<void> => {
+    if (accountId === null || sheetId.length === 0) {
+      return;
+    }
+    const response = await window.mdesk.wechat.export({ accountId, sheetId });
+    if (response.ok) {
+      setGenerateMessage(`已导出：${response.data.zipPath}（${response.data.files.join('、')}）`);
+    } else {
+      setPublishError(response.error);
+    }
+  };
+
+  const runReadback = async (): Promise<void> => {
+    if (accountId === null || sheetId.length === 0) {
+      return;
+    }
+    const response = await window.mdesk.wechat.readback({ accountId, sheetId });
+    if (response.ok) {
+      setGenerateMessage(
+        `回读：${response.data.statusLabel}（${String(response.data.status)}）${
+          response.data.articleUrl === null ? '' : ` · ${response.data.articleUrl}`
+        }${response.data.failReason === null ? '' : ` · 失败原因：${response.data.failReason}`}`,
+      );
+    } else {
+      setPublishError(response.error);
+    }
+  };
+
   const copyDiagnostics = async () => {
     if (error === null) {
       return;
@@ -230,6 +302,85 @@ export function WechatPanel({ accountId, accounts }: Props) {
 
       <div className="wechat-grid">
         <section className="wechat-controls" aria-label="发布控制">
+          <details className="wechat-generate" data-testid="wechat-generate" open={article === null}>
+            <summary>① 导入与排版（md/txt → 6 标题 → 封面）</summary>
+            <label>
+              正文（Markdown/纯文本）
+              <textarea
+                data-testid="wechat-source"
+                rows={5}
+                value={source}
+                onChange={(event) => setSource(event.target.value)}
+                placeholder="粘贴或输入正文；支持标题、段落、列表、图片引用。"
+              />
+            </label>
+            <div className="wechat-generate-fields">
+              <label>
+                标题（≤32）
+                <input
+                  data-testid="wechat-gen-title"
+                  value={genTitle}
+                  maxLength={32}
+                  onChange={(event) => setGenTitle(event.target.value)}
+                />
+              </label>
+              <label>
+                作者（≤16）
+                <input
+                  data-testid="wechat-gen-author"
+                  value={genAuthor}
+                  maxLength={16}
+                  onChange={(event) => setGenAuthor(event.target.value)}
+                />
+              </label>
+            </div>
+            <label>
+              摘要（≤120）
+              <input
+                data-testid="wechat-gen-digest"
+                value={genDigest}
+                maxLength={120}
+                onChange={(event) => setGenDigest(event.target.value)}
+              />
+            </label>
+            <label>
+              排版主题
+              <select
+                data-testid="wechat-gen-theme"
+                value={genTheme}
+                onChange={(event) => setGenTheme(event.target.value)}
+              >
+                {['minimal', 'magazine', 'warm', 'tech', 'editorial'].map((theme) => (
+                  <option key={theme} value={theme}>
+                    {theme}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="wechat-generate-button"
+              disabled={
+                generating ||
+                busy ||
+                sheetId.length === 0 ||
+                source.trim().length === 0 ||
+                genTitle.trim().length === 0 ||
+                genAuthor.trim().length === 0 ||
+                genDigest.trim().length === 0
+              }
+              onClick={() => void runGenerate()}
+            >
+              {generating ? '生成中…' : '生成草稿与标题/封面'}
+            </button>
+            {generateMessage !== null && (
+              <p className="form-hint" data-testid="wechat-generate-result">
+                {generateMessage}
+              </p>
+            )}
+          </details>
+
           <div className={`wechat-credential${credential?.configured === true ? ' ready' : ' warning'}`} data-testid="wechat-credential-status">
             <strong>{credential === null ? '检查凭据…' : credential.configured ? '公众号凭据已配置' : '公众号凭据未配置'}</strong>
             <p>{credential?.message ?? '只显示是否存在，不显示 AppSecret。'}</p>
@@ -266,11 +417,34 @@ export function WechatPanel({ accountId, accounts }: Props) {
             >
               提交发布
             </button>
+            <button
+              type="button"
+              className="text-button"
+              data-testid="wechat-export-button"
+              disabled={busy || article === null}
+              onClick={() => void runExport()}
+            >
+              导出 ZIP
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              data-testid="wechat-readback-button"
+              disabled={busy || article === null || article.publishId === null}
+              onClick={() => void runReadback()}
+            >
+              回读状态
+            </button>
             {busy && <span className="wechat-busy" data-testid="wechat-busy">处理中…</span>}
           </div>
           {buttons.reason !== null && (
             <p className="wechat-disabled-reason" data-testid="wechat-disabled-reason">
               {buttons.reason}
+            </p>
+          )}
+          {article !== null && article.lastError !== null && (
+            <p className="wechat-disabled-reason" data-testid="wechat-last-error">
+              上次失败：{article.lastError}（保留草稿与已上传图片，可直接重试）
             </p>
           )}
 
