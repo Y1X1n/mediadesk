@@ -153,12 +153,16 @@ DeepSeek ASR **不返回时间戳**。MediaDesk 用「分片偏移 + 字符权�
 ## 8. 快速自检
 
 ```bash
-# 环境与配置
+# 通用环境与配置（doctor 只查 Node/ffmpeg/账号/路径等通用项，不检查 deepseek_tools 配置或 key 状态）
 node packages/cli/dist/main.js doctor --root ./sandbox --json
 
-# 仅验证 key 是否存在（不打印值）
+# DeepSeek 工具配置需人工核对 config/providers.json（deepseek_tools.enabled / task_routing）
+# 与环境变量中的 key（不打印值）：
 test -n "$DEEPSEEK_API_KEY" && echo "key present" || echo "key missing"
 ```
+
+> 注意：`doctor` 不校验 `deepseek_tools` 开关或 key 是否有效；工具是否可用请以上述配置文件与
+> 环境变量为准，并通过一次真实调用（如 `mdesk sheet asr`）确认。
 
 ## 9. 常见问题
 
