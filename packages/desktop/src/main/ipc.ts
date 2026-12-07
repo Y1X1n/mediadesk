@@ -25,6 +25,8 @@ import { OnboardingStore } from './onboarding.js';
 import { SecureStore } from './secure.js';
 import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
 import { writeDiagnostics } from './diagnostics.js';
+import { cleanLogFiles, listLogFiles, writeDiagnosticsBundle } from './diagnostics-bundle.js';
+import { readLatestCrash } from './crash.js';
 import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
@@ -204,7 +206,8 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   ipcMain.handle('mdesk:tasks:list', async (_event, payload: unknown) => {
     return invoke(async () => {
       const filter = parseInput(taskFilterSchema, payload ?? {});
-      return { tasks: await queue.list(filter as TaskFilterInput) };
+      const tasks = await queue.list(filter as TaskFilterInput);
+      return { tasks, recovery: queue.recoverySummary() };
     });
   });
 
@@ -414,6 +417,55 @@ export async function registerIpc(context: IpcContext): Promise<void> {
           insecure: secureStatus.insecure,
         },
       });
+    });
+  });
+
+  ipcMain.handle('mdesk:diagnostics:bundle', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      const secureStatus = await secure.status();
+      return writeDiagnosticsBundle({
+        appDir,
+        root: context.root,
+        version: context.version,
+        platform: process.platform,
+        arch: process.arch,
+        safeStorage: {
+          available: secureStatus.available,
+          backend: secureStatus.backend,
+          insecure: secureStatus.insecure,
+        },
+      });
+    });
+  });
+
+  ipcMain.handle('mdesk:logs:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return { files: await listLogFiles(appDir) };
+    });
+  });
+
+  ipcMain.handle('mdesk:logs:clean', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      return cleanLogFiles({ appDir });
+    });
+  });
+
+  ipcMain.handle('mdesk:recovery:crash', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      parseInput(emptyInput, payload);
+      const crash = await readLatestCrash(appDir);
+      if (crash === undefined) {
+        return null;
+      }
+      return {
+        at: crash.at,
+        kind: crash.kind,
+        message: crash.message,
+        hint: '上次异常退出；已恢复可见任务状态（running 已标记失败需重试，queued 保留）',
+      };
     });
   });
 

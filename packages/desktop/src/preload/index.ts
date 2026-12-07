@@ -19,7 +19,10 @@ import type {
   RewriteFinalizeResultDto,
   RewriteReportDto,
   AboutDto,
+  CrashSummaryDto,
+  DiagnosticsBundleDto,
   DiagnosticsResultDto,
+  LogFileDto,
   OnboardingDto,
   OnboardingUpdateInput,
   ProposalSummaryDto,
@@ -213,6 +216,18 @@ const api: MediaDeskApi = {
   diagnostics: {
     export: () =>
       ipcRenderer.invoke('mdesk:diagnostics:export', {}) as Promise<UiResult<DiagnosticsResultDto>>,
+    bundle: () =>
+      ipcRenderer.invoke('mdesk:diagnostics:bundle', {}) as Promise<UiResult<DiagnosticsBundleDto>>,
+  },
+  logs: {
+    list: () =>
+      ipcRenderer.invoke('mdesk:logs:list', {}) as Promise<UiResult<{ files: LogFileDto[] }>>,
+    clean: () =>
+      ipcRenderer.invoke('mdesk:logs:clean', {}) as Promise<UiResult<{ removed: string[]; kept: number }>>,
+  },
+  recovery: {
+    crash: () =>
+      ipcRenderer.invoke('mdesk:recovery:crash', {}) as Promise<UiResult<CrashSummaryDto | null>>,
   },
   about: () => ipcRenderer.invoke('mdesk:about', {}) as Promise<UiResult<AboutDto>>,
   rewrite: {
