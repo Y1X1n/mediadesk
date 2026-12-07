@@ -605,7 +605,7 @@ export default function App() {
                 ))}
               </ul>
             )}
-            <div className="panel-footer">数据只读 · 新建由 CLI 完成</div>
+            <div className="panel-footer">账号与制片单可在桌面创建；数据可只读浏览</div>
           </aside>
 
           <section className="board-area" aria-label="制片单看板">
@@ -624,7 +624,7 @@ export default function App() {
             {!renderAccounts && (
               <div className="empty-state" data-testid="empty-accounts">
                 <h2>尚未初始化账号</h2>
-                <p>可直接在桌面创建首个账号，或在终端运行以下命令后刷新：</p>
+                <p>点击下方按钮在桌面创建首个账号（无需命令行）：</p>
                 <CreateFirstAccountButton onOpen={() => setShowOnboarding(true)} />
                 <code className="command-hint">
                   mdesk account init --id &lt;id&gt; --mode 1 --root {info?.root ?? '<当前根>'}
