@@ -243,3 +243,11 @@ export {
   selectScriptVersion,
   toTeleprompterText,
 } from './services/script/versions.js';
+export {
+  LICENSE_FEATURE_FLAGS,
+  NullLicenseProvider,
+  licenseStatusLabel,
+  type LicenseFeatureFlag,
+  type LicenseProvider,
+  type LicenseStatus,
+} from './license.js';

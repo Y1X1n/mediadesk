@@ -1,6 +1,12 @@
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { MdeskError, atomicWriteJson, resolveAppStateDir } from '@mediadesk/core';
+import {
+  MdeskError,
+  NullLicenseProvider,
+  atomicWriteJson,
+  licenseStatusLabel,
+  resolveAppStateDir,
+} from '@mediadesk/core';
 
 export const ONBOARDING_FILE = 'onboarding.json';
 
@@ -184,7 +190,10 @@ export class OnboardingStore {
     name: string;
     version: string;
     licenses: Array<{ component: string; license: string; note: string }>;
+    licenseLabel: string;
   }> {
+    const license = new NullLicenseProvider();
+    const status = await license.getStatus();
     return {
       name: 'MediaDesk',
       version,
@@ -193,6 +202,8 @@ export class OnboardingStore {
         { component: 'Electron', license: 'MIT', note: '桌面运行时' },
         { component: '剪映草稿导出', license: '可选', note: '仅白名单版本；不承诺未知版本' },
       ],
+      // 占位：本版本不做订阅/支付/联网校验；能力位默认关闭。
+      licenseLabel: `License：${licenseStatusLabel(status)}`,
     };
   }
 }

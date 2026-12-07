@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { TaskDto, TaskStatus } from '../../../shared/ipc';
+import type { CrashSummaryDto, RecoverySummaryDto, TaskDto, TaskStatus } from '../../../shared/ipc';
 
 interface Props {
   tasks: TaskDto[];
@@ -7,6 +7,9 @@ interface Props {
   onSelect(task: TaskDto): void;
   onCancel(task: TaskDto): void;
   onRetry(task: TaskDto): void;
+  recovery?: RecoverySummaryDto | null;
+  crashNotice?: CrashSummaryDto | null;
+  onDismissCrash?: () => void;
 }
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
@@ -17,7 +20,16 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   cancelled: '取消',
 };
 
-export function TaskPanel({ tasks, selectedTaskId, onSelect, onCancel, onRetry }: Props) {
+export function TaskPanel({
+  tasks,
+  selectedTaskId,
+  onSelect,
+  onCancel,
+  onRetry,
+  recovery = null,
+  crashNotice = null,
+  onDismissCrash,
+}: Props) {
   const [filter, setFilter] = useState<'all' | TaskStatus>('all');
   const visible = useMemo(
     () => tasks.filter((task) => filter === 'all' || task.status === filter),
@@ -51,6 +63,25 @@ export function TaskPanel({ tasks, selectedTaskId, onSelect, onCancel, onRetry }
           <button type="button" className="text-button" data-testid="task-export-csv" onClick={() => void exportLogs('csv')}>导出 CSV</button>
         </div>
       </div>
+      {crashNotice !== null && (
+        <div className="error-panel" role="alert" data-testid="crash-notice">
+          <strong>上次异常退出</strong>
+          <p className="muted">
+            {crashNotice.at.slice(0, 19).replace('T', ' ')} · {crashNotice.kind} · {crashNotice.message}
+          </p>
+          <p className="muted">{crashNotice.hint}</p>
+          {onDismissCrash !== undefined && (
+            <button type="button" className="text-button" data-testid="crash-dismiss" onClick={onDismissCrash}>
+              知道了
+            </button>
+          )}
+        </div>
+      )}
+      {recovery !== null && (
+        <p className="form-hint" data-testid="recovery-summary">
+          启动恢复：running 标记失败 {recovery.failedFromRunning} 条（需重试）· queued 保留 {recovery.queuedKept} 条
+        </p>
+      )}
       <label className="task-filter">
         筛选
         <select data-testid="task-filter" value={filter} onChange={(event) => setFilter(event.target.value as 'all' | TaskStatus)}>
@@ -75,6 +106,9 @@ export function TaskPanel({ tasks, selectedTaskId, onSelect, onCancel, onRetry }
             >
               <span className="task-type">{task.type}</span>
               <span className={`task-status status-${task.status}`}>{STATUS_LABEL[task.status]}</span>
+              {task.logs.some((log) => log.event === 'recovered') && (
+                <span className="waiting-badge" data-testid="task-recovered-badge">已恢复</span>
+              )}
               <progress max={100} value={task.progress} aria-label={`${task.taskId} 进度`} />
               <span className="task-progress">{task.progress}%</span>
             </button>

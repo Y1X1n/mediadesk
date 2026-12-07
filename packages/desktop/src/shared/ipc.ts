@@ -71,11 +71,38 @@ export interface AboutDto {
   name: string;
   version: string;
   licenses: Array<{ component: string; license: string; note: string }>;
+  /** License 占位状态文案（本版本不实现订阅/支付/联网校验）。 */
+  licenseLabel: string;
 }
 
 export interface DiagnosticsResultDto {
   file: string;
   bytes: number;
+}
+
+export interface DiagnosticsBundleDto {
+  dir: string;
+  files: Array<{ file: string; sha256: string; bytes: number }>;
+}
+
+export interface CrashSummaryDto {
+  at: string;
+  kind: string;
+  message: string;
+  /** 上次异常退出，任务已恢复/需重试。 */
+  hint: string;
+}
+
+export interface RecoverySummaryDto {
+  failedFromRunning: number;
+  queuedKept: number;
+  at: string;
+}
+
+export interface LogFileDto {
+  name: string;
+  bytes: number;
+  mtime: string;
 }
 
 export interface AccountDto {
@@ -293,6 +320,8 @@ export interface TaskDto {
 
 export interface TasksDto {
   tasks: TaskDto[];
+  /** 最近一次启动恢复统计（running→failed / queued 保留）。 */
+  recovery: RecoverySummaryDto | null;
 }
 
 export interface CreateSheetTaskInput {
@@ -1220,6 +1249,15 @@ export interface MediaDeskApi {
   };
   diagnostics: {
     export(): Promise<UiResult<DiagnosticsResultDto>>;
+    bundle(): Promise<UiResult<DiagnosticsBundleDto>>;
+  };
+  logs: {
+    list(): Promise<UiResult<{ files: LogFileDto[] }>>;
+    clean(): Promise<UiResult<{ removed: string[]; kept: number }>>;
+  };
+  recovery: {
+    /** 最近一次崩溃记录（无则 null）。 */
+    crash(): Promise<UiResult<CrashSummaryDto | null>>;
   };
   about(): Promise<UiResult<AboutDto>>;
   rewrite: {

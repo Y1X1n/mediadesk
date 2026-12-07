@@ -116,6 +116,26 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
     }
   };
 
+  const exportBundle = async (): Promise<void> => {
+    const result = await window.mdesk.diagnostics.bundle();
+    if (result.ok) {
+      setSaved(`已生成诊断包：${result.data.dir}（${String(result.data.files.length)} 个文件）`);
+    } else {
+      setError(result.error);
+    }
+  };
+
+  const cleanLogs = async (): Promise<void> => {
+    const result = await window.mdesk.logs.clean();
+    if (result.ok) {
+      setSaved(
+        `已清理 ${String(result.data.removed.length)} 个过期日志（保留 ${String(result.data.kept)} 个；最近 5 个任务日志始终保留）`,
+      );
+    } else {
+      setError(result.error);
+    }
+  };
+
   const finish = async (skipped: boolean): Promise<void> => {
     await apply({ skipped });
     onFinished();
@@ -279,6 +299,9 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
                 </li>
               ))}
             </ul>
+            <p className="muted" data-testid="about-license">
+              {about.licenseLabel}
+            </p>
           </details>
         )}
 
@@ -290,6 +313,22 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
             onClick={() => void exportDiagnostics()}
           >
             导出诊断
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="onboarding-diagnostics-bundle"
+            onClick={() => void exportBundle()}
+          >
+            生成诊断包
+          </button>
+          <button
+            type="button"
+            className="text-button"
+            data-testid="onboarding-logs-clean"
+            onClick={() => void cleanLogs()}
+          >
+            清理过期日志
           </button>
           <button
             type="button"

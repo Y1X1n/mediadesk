@@ -10,7 +10,9 @@ import type {
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
+  CrashSummaryDto,
   DisplaySheetStatus,
+  RecoverySummaryDto,
   SheetArtifactDto,
   SheetIssueDto,
   SheetReadDto,
@@ -175,6 +177,8 @@ export default function App() {
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [tasks, setTasks] = useState<TaskDto[]>([]);
+  const [recovery, setRecovery] = useState<RecoverySummaryDto | null>(null);
+  const [crashNotice, setCrashNotice] = useState<CrashSummaryDto | null>(null);
   const [tasksError, setTasksError] = useState<UiError | null>(null);
   const [agentInfo, setAgentInfo] = useState<AgentInfoDto | null>(null);
   const [agentError, setAgentError] = useState<UiError | null>(null);
@@ -288,9 +292,13 @@ export default function App() {
       if (taskResult.ok) {
         setTasks(taskResult.data.tasks);
         setTasksError(null);
+        setRecovery(taskResult.data.recovery);
       } else {
         setTasksError(taskResult.error);
       }
+      // 上次异常退出提示（崩溃日志本地读取；无记录为 null）。
+      const crashResult = await window.mdesk.recovery.crash();
+      setCrashNotice(crashResult.ok ? crashResult.data : null);
       const agentResult = await window.mdesk.agent.info();
       if (agentResult.ok) {
         setAgentInfo(agentResult.data);
@@ -877,6 +885,9 @@ export default function App() {
               onSelect={handleTaskSelect}
               onCancel={(task) => void handleTaskCancel(task)}
               onRetry={(task) => void handleTaskRetry(task)}
+              recovery={recovery}
+              crashNotice={crashNotice}
+              onDismissCrash={() => setCrashNotice(null)}
             />
           </aside>
           </div>
