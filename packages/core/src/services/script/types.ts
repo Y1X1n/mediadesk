@@ -1,5 +1,6 @@
 import type { Handbook } from '../../schema/handbook.js';
 import type { ScriptAngle, ScriptVariant, ScriptVariantId } from '../../schema/script-variant.js';
+import type { ScriptVersion, ScriptVersionIndex } from '../../schema/script-version.js';
 import type { Sheet } from '../../schema/sheet.js';
 
 export interface GeneratedScript {
@@ -107,4 +108,38 @@ export interface SelectScriptResult {
   variantId: ScriptVariantId;
   scriptFinalPath: string;
   status: '2_scripted';
+}
+export interface RecordScriptVersionInput {
+  root: string;
+  accountId: string;
+  sheetId: string;
+  /** model：模型初稿；human：人工修改。 */
+  origin: 'model' | 'human';
+  author: string;
+  content: string;
+  factRefs?: string[];
+  parentVersionId?: string | null;
+  /**
+   * 迟到闸门：模型任务启动时捕获的 revision。
+   * 若之后已有更新的人工版本，本次模型结果丢弃，不覆盖人工稿。
+   */
+  expectedRevision?: number;
+  now?: () => Date;
+}
+
+export interface RecordScriptVersionResult {
+  dropped: boolean;
+  reason: string | null;
+  index: ScriptVersionIndex;
+  version: ScriptVersion | null;
+}
+
+export interface FactChange {
+  fact: string;
+  missing_numbers: string[];
+}
+
+export interface SelectVersionResult {
+  index: ScriptVersionIndex;
+  version: ScriptVersion;
 }

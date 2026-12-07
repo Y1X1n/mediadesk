@@ -83,9 +83,13 @@ describe('mdesk sheet script / select（S2-2 fixture）', () => {
         data: {
           variants: Array<{ variantId: string; deaiPassed: boolean; markdownPath: string }>;
           failures: unknown[];
+          engine: string;
+          offline: boolean;
         };
       };
       expect(generated.ok).toBe(true);
+      // 离线演示必须明确标注（fixture 引擎，未调用真实模型）。
+      expect(generated.data).toMatchObject({ engine: 'fixture', offline: true });
       expect(generated.data.failures).toEqual([]);
       expect(generated.data.variants.map((variant) => variant.variantId)).toEqual([
         'v1',

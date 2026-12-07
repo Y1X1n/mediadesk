@@ -33,7 +33,6 @@
 
 - 密钥只从环境变量 `DEEPSEEK_API_KEY` 或 safeStorage 读取；**不写进 JSON**。
 - `enabled:false` 时所有工具禁用，不发起请求。
-- `doctor` 检查 key 存在性（不校验有效性）与工具启用状态。
 
 ## 2. ASR（语音转写）
 
@@ -142,7 +141,7 @@ DeepSeek ASR **不返回时间戳**。MediaDesk 用「分片偏移 + 字符权�
 
 - 账本：`~/.mediadesk/budget/tools-YYYY-MM-DD.json`（本地日期）。
 - 预留 → 结算/退回；失败全额退回；超时 15 分钟回收。
-- 超限返回 `MD_DS_BUDGET`，提示剩余额度与重置时间，不静默降级。
+- 超限返回 `MD_DS_TOOLS_BUDGET`，提示剩余额度与重置时间，不静默降级。
 - 旧 `asr-YYYY-MM-DD.json` 只读并入。
 
 ## 7. 图像能力

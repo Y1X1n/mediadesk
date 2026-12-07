@@ -126,6 +126,9 @@ export const command = defineCommand({
         sheetId: result.sheetId,
         requested: result.requested,
         generated: result.generated,
+        // 明确区分离线演示（fixture）与真实模型调用。
+        engine: useFixture ? 'fixture' : 'llm',
+        offline: useFixture,
         variants: result.variants.map((artifact) => ({
           variantId: artifact.variant.variant_id,
           angle: artifact.variant.angle,
@@ -138,6 +141,7 @@ export const command = defineCommand({
       },
       warnings,
       human: [
+        useFixture ? '（离线演示：fixture 引擎，未调用真实模型）' : '（真实模型生成）',
         `已生成 ${result.generated}/${result.requested} 版：${result.variants
           .map((artifact) => artifact.variant.variant_id)
           .join(', ')}`,

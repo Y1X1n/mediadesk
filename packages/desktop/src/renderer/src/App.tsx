@@ -22,6 +22,7 @@ import type {
 import { NewSheetModal } from './components/NewSheetModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
+import { ScriptVersionPanel } from './components/ScriptVersionPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
@@ -832,6 +833,16 @@ export default function App() {
                   detail={detail}
                   onTask={handleTaskCreated}
                   videoDisabled={info?.capabilities.videoRender !== true}
+                  offlineDemo={info?.offline === true}
+                  onRefresh={() => {
+                    if (selectedAccountId !== null && selectedSheetId !== null) {
+                      void loadDetail(selectedAccountId, selectedSheetId);
+                    }
+                  }}
+                />
+                <ScriptVersionPanel
+                  accountId={detail.sheet.accountId}
+                  sheetId={detail.sheet.sheetId}
                   onRefresh={() => {
                     if (selectedAccountId !== null && selectedSheetId !== null) {
                       void loadDetail(selectedAccountId, selectedSheetId);

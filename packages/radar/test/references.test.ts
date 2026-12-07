@@ -311,3 +311,31 @@ describe('参考入库（F01）', () => {
     }
   });
 });
+
+describe('参考入库：未登记源拒绝（F01 验收）', () => {
+  it('allowedSources 提供时，未登记源整行失败且不入库；已登记源正常', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-refs-'));
+    try {
+      const content = csv(
+        row({ source: 'user_import', source_item_id: 'ok1', canonical_url: 'https://example.com/ok1' }),
+        row({ source: 'rogue_source', source_item_id: 'bad1', canonical_url: 'https://example.com/bad1' }),
+      );
+      const result = await importReferences({
+        root,
+        content,
+        accountId: ACCOUNT,
+        now: NOW,
+        allowedSources: ['user_import'],
+      });
+      expect(result.added).toBe(1);
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]?.line).toBe(3);
+      expect(result.failed[0]?.reason).toContain('未登记源');
+      const items = await readItems(root);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.['source']).toBe('user_import');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

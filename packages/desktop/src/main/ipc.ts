@@ -18,6 +18,7 @@ import { DataCenterData } from './data-center.js';
 import { DirectorData } from './director.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
+import { ScriptVersionData } from './script-versions.js';
 import { OnboardingStore } from './onboarding.js';
 import { SecureStore } from './secure.js';
 import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
@@ -30,11 +31,16 @@ import {
   connectorAccountSchema,
   connectorConnectSchema,
   connectorListSchema,
+  directorDecideSchema,
+  directorAdoptSchema,
   dataCenterSummarySchema,
   metricsImportSchema,
   directorDiscussionSchema,
+  directorExtractFromReportSchema,
   directorExtractSchema,
   directorKeepReferenceSchema,
+  directorProposalInputSchema,
+  directorKeepReportReferenceSchema,
   directorSaveAngleSchema,
   clipboardWriteSchema,
   createSheetTaskSchema,
@@ -51,6 +57,9 @@ import {
   radarFilterSchema,
   radarImportSchema,
   radarRemoveTopicSchema,
+  scriptVersionRecordSchema,
+  scriptVersionSelectSchema,
+  scriptVersionTeleprompterSchema,
   rewriteFinalizeSchema,
   rewriteRunSchema,
   onboardingUpdateSchema,
@@ -114,6 +123,7 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   await queue.init();
   const radar = await RadarData.create({ root: context.root, appDir });
   const rewrite = new RewriteData({ root: context.root, appDir });
+  const scriptVersions = new ScriptVersionData(context.root);
   const onboarding = new OnboardingStore({ appDir });
   const secure = new SecureStore({ appDir, backend: createElectronSafeStorageBackend() });
   // E2E 专用：仅 fixture 模式下暴露给 Playwright 主进程断言真实 safeStorage 往返。
@@ -195,7 +205,12 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   ipcMain.handle('mdesk:tasks:generate-script', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(scriptTaskSchema, payload) as ScriptTaskInput;
-      return queue.create('script_generate', input as unknown as Record<string, unknown>);
+      // 离线演示（MEDIADESK_OFFLINE=1 或显式 offline）用 fixture；否则调用真实模型。
+      const offline = input.offline === true || process.env['MEDIADESK_OFFLINE'] === '1';
+      return queue.create('script_generate', {
+        ...input,
+        offline,
+      } as unknown as Record<string, unknown>);
     });
   });
 
@@ -431,6 +446,20 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  ipcMain.handle('mdesk:director:extract-angles-from-report', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorExtractFromReportSchema, payload);
+      return director.extractAnglesFromReport(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:keep-report-reference', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorKeepReportReferenceSchema, payload);
+      return director.keepReportReference(input);
+    });
+  });
+
   ipcMain.handle('mdesk:director:save-angle', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(directorSaveAngleSchema, payload);
@@ -452,6 +481,41 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     });
   });
 
+  ipcMain.handle('mdesk:director:list-proposals', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return { proposals: await director.listProposals(input.accountId) };
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decision-history', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.decisionHistory(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:decide', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorDecideSchema, payload);
+      return director.decide(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:resubmit', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorProposalInputSchema, payload);
+      return director.resubmit(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:director:adopt', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(directorAdoptSchema, payload);
+      return director.adopt(input);
+    });
+  });
+
   ipcMain.handle('mdesk:director:keep-reference', async (_event, payload: unknown) => {
     return invoke(async () => {
       const input = parseInput(directorKeepReferenceSchema, payload);
@@ -462,6 +526,34 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(radarImportSchema, payload);
       return radar.importReferences(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:script-version:list', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return scriptVersions.list(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:script-version:record-human', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(scriptVersionRecordSchema, payload);
+      return scriptVersions.recordHuman(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:script-version:select', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(scriptVersionSelectSchema, payload);
+      return scriptVersions.select(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:script-version:teleprompter', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(scriptVersionTeleprompterSchema, payload);
+      return scriptVersions.teleprompter(input);
     });
   });
 

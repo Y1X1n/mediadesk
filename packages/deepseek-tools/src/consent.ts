@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { atomicWriteJson, resolveAppStateDir } from '@mediadesk/core';
 import { DS_TOOLS_AUTH, dsToolsError } from './errors.js';
 
-export type ConsentScope = 'asr_upload' | 'tts_text';
+export type ConsentScope = 'asr_upload' | 'tts_text' | 'ocr_image';
 
 export interface ConsentRecord {
   schema_version: 1;
@@ -27,11 +27,12 @@ export interface ConsentOptions {
   vendor?: string;
 }
 
-export const CONSENT_SCOPES: ConsentScope[] = ['asr_upload', 'tts_text'];
+export const CONSENT_SCOPES: ConsentScope[] = ['asr_upload', 'tts_text', 'ocr_image'];
 
 const SCOPE_LABELS: Record<ConsentScope, string> = {
   asr_upload: '上传音频到 DeepSeek ASR',
   tts_text: '上传文本到 DeepSeek TTS',
+  ocr_image: '上传图片/文档到 DeepSeek OCR',
 };
 
 export function consentFilePath(options: ConsentOptions): string {

@@ -2355,11 +2355,37 @@ kbd {
   gap: 6px;
 }
 
+.decision-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
 .data-center-panel {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
   padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.decision-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.decision-col {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.decision-col ul {
   margin-bottom: 12px;
   display: grid;
   gap: 10px;
@@ -2402,6 +2428,24 @@ kbd {
   margin: 0;
   padding: 0;
   display: grid;
+  gap: 6px;
+}
+
+.decision-proposal-list {
+  display: grid;
+  gap: 6px;
+}
+
+.decision-col label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.decision-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
   gap: 4px;
 }
 

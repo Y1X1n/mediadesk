@@ -3,6 +3,7 @@ import type {
   DiscussionEngine,
   DiscussionInput,
   ExtractedAngleCandidate,
+  OwnMediaSegment,
   ProposalDraft,
   ReferenceSegment,
   ReferenceSource,
@@ -132,6 +133,52 @@ export function createFixtureDiscussionEngine(): DiscussionEngine {
               },
         );
       }
+      // 角色/动作/对象核对：只在已附素材含 speaker/action_object 时进行，避免凭空断言。
+      const speaker = evidence.speaker ?? null;
+      const actionObject = evidence.action_object ?? null;
+      const actionOf = (segment: OwnMediaSegment): string | null =>
+        segment.action_object ?? null;
+      const mentionsAction = (segment: OwnMediaSegment): boolean =>
+        actionObject !== null &&
+        (actionOf(segment) === actionObject || (segment.text ?? '').includes(actionObject));
+      if (speaker !== null && actionObject !== null) {
+        const hit = media.find(mentionsAction);
+        if (hit === undefined) {
+          findings.push({
+            kind: 'object',
+            verdict: 'missing_evidence',
+            detail: `动作/对象“${actionObject}”未在已附素材中找到`,
+            basis: `已附素材：${media.map((segment) => segment.text ?? '').join(' / ')}`,
+          });
+        } else if (hit.speaker !== undefined && hit.speaker !== speaker) {
+          // 角色对调：同一动作/对象，提案把执行者写成了别人。
+          findings.push({
+            kind: 'speaker',
+            verdict: 'mismatch',
+            detail: `角色对调：原片由“${hit.speaker}”完成“${actionObject}”，提案写成“${speaker}”`,
+            locator: {
+              source_kind: 'own_media',
+              source_id: hit.media_id,
+              start_ms: hit.start_ms,
+              end_ms: hit.end_ms,
+            },
+            basis: `素材 ${formatMs(hit.start_ms)}–${formatMs(hit.end_ms)}：${hit.speaker} · ${hit.text ?? actionObject}`,
+          });
+        } else {
+          findings.push({
+            kind: 'speaker',
+            verdict: 'ok',
+            detail: `角色与动作一致：${speaker} · ${actionObject}`,
+            locator: {
+              source_kind: 'own_media',
+              source_id: hit.media_id,
+              start_ms: hit.start_ms,
+              end_ms: hit.end_ms,
+            },
+            basis: `素材 ${formatMs(hit.start_ms)}–${formatMs(hit.end_ms)} 匹配`,
+          });
+        }
+      }
       if (findings.length === 0) {
         findings.push({
           kind: 'fact',
@@ -157,6 +204,27 @@ export function createFixtureDiscussionEngine(): DiscussionEngine {
           });
         }
         seen.set(key, key);
+      }
+      // 分歧：同一动作/对象在不同候选题里被写成不同人物。
+      const byAction = new Map<string, { title: string; speaker: string }>();
+      for (const current of drafts) {
+        const evidence = current.evidence[0];
+        const actionObject = evidence?.action_object ?? null;
+        const speaker = evidence?.speaker ?? null;
+        if (actionObject === null || speaker === null) {
+          continue;
+        }
+        const prior = byAction.get(actionObject);
+        if (prior !== undefined && prior.speaker !== speaker) {
+          findings.push({
+            kind: 'disagreement' as const,
+            detail: `分歧：“${actionObject}”在候选题里执行者不一致（${prior.speaker} vs ${speaker}）`,
+            related_titles: [prior.title, current.title],
+            basis: '同一动作/对象的执行者不同',
+          });
+        } else if (prior === undefined) {
+          byAction.set(actionObject, { title: current.title, speaker });
+        }
       }
       return findings;
     },
