@@ -48,6 +48,8 @@ export const command = defineCommand({
         sheetId: result.sheetId,
         srtFile: result.srtFile,
         assFile: result.assFile,
+        metaFile: result.metaFile,
+        timingMode: result.timingMode,
         cues: result.cues,
         lines: result.lines,
         maxLineWidth: result.maxLineWidth,
@@ -59,6 +61,7 @@ export const command = defineCommand({
         result.skipped
           ? `已存在 ${result.srtFile}/${result.assFile}，保留人工微调（如需重生成加 --force）`
           : `已生成 ${result.srtFile} 与 ${result.assFile}`,
+        `时间轴：${result.timingMode === 'estimated' ? '估算（非精确，剪片以原片为准）' : '精确'}`,
         `行宽上限 ${result.maxCharsPerLine}，最长行 ${result.maxLineWidth}，${result.cues} 条字幕`,
       ].join('\n'),
     };

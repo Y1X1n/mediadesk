@@ -113,7 +113,10 @@ export const command = defineCommand({
       const report = await readDeconstructReport(ctx.root, flags.account, flags.sheet);
       return {
         data: report,
-        human: `报告：钩子「${report.hook.text}」；结构 ${report.structure.length} 段；复用建议 ${report.reuse_suggestions.length} 条`,
+        human: [
+          `报告：钩子「${report.hook.text}」；结构 ${report.structure.length} 段；复用建议 ${report.reuse_suggestions.length} 条`,
+          `时间轴：${report.timing_mode === 'estimated' ? '估算（非精确，镜头切分以原片为准）' : '精确'}`,
+        ].join('\n'),
       };
     }
     if (flags.url !== undefined) {
@@ -148,6 +151,7 @@ export const command = defineCommand({
         sheetId: report.sheet_id,
         sourceKind: report.source_kind,
         durationMs: report.duration_ms,
+        timingMode: report.timing_mode ?? 'exact',
         transcriptChars: report.transcript.chars,
         segments: report.transcript.segments.length,
         hook: report.hook,
@@ -162,6 +166,7 @@ export const command = defineCommand({
       human: [
         `已生成拆解报告：${reportPath}`,
         `逐字稿 ${report.transcript.segments.length} 段 / ${report.transcript.chars} 字；结构 ${report.structure.length} 段`,
+        `时间轴：${(report.timing_mode ?? 'exact') === 'estimated' ? '估算（非精确，镜头切分以原片为准）' : '精确'}`,
         `评论痛点 ${report.pain_points.length} 条；复用建议 ${report.reuse_suggestions.length} 条`,
       ].join('\n'),
     };
