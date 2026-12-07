@@ -103,6 +103,7 @@ export function WechatPanel({ accountId, accounts }: Props) {
       return;
     }
     setArticleLoading(true);
+    setArticle(null);
     setArticleError(null);
     const response = await window.mdesk.wechat.read({ accountId, sheetId });
     if (response.ok) {
