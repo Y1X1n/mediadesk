@@ -19,7 +19,7 @@ export function EmptyAccountsState({ onOpen }: { onOpen: () => void }) {
   return (
     <div className="empty-state" data-testid="empty-accounts">
       <h2>尚未初始化账号</h2>
-      <p>可直接在桌面创建首个账号，或在终端运行以下命令后刷新：</p>
+      <p>点击下方按钮在桌面创建首个账号（无需命令行）：</p>
       <CreateFirstAccountButton onOpen={onOpen} />
       <code className="command-hint">mdesk account init --id &lt;id&gt; --mode 1 --root &lt;当前根&gt;</code>
     </div>
