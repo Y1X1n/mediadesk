@@ -41,12 +41,14 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
   const [apiKey, setApiKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  const [providersConfigured, setProvidersConfigured] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
-    const [onboardingResult, secureResult, aboutResult] = await Promise.all([
+    const [onboardingResult, secureResult, aboutResult, providersResult] = await Promise.all([
       window.mdesk.onboarding.get(),
       window.mdesk.secure.status(),
       window.mdesk.about(),
+      window.mdesk.providers.status(),
     ]);
     if (onboardingResult.ok) {
       setView(onboardingResult.data);
@@ -61,6 +63,9 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
     }
     if (aboutResult.ok) {
       setAbout(aboutResult.data);
+    }
+    if (providersResult.ok) {
+      setProvidersConfigured(providersResult.data.configured);
     }
   }, []);
 
@@ -96,7 +101,34 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
       if (result.ok) {
         setSecure(result.data);
         setApiKey('');
-        setSaved(result.data.insecure ? '已保存（不安全后端）' : '已加密保存');
+        // 保存成功后按 providers.json 是否存在给出下一步提示（而非只说“已加密保存”）。
+        const providersResult = await window.mdesk.providers.status();
+        const configured = providersResult.ok ? providersResult.data.configured : false;
+        setProvidersConfigured(configured);
+        const base = result.data.insecure ? '已保存（不安全后端）' : '已加密保存';
+        setSaved(configured ? base : `${base}；还需初始化模型配置（点击「一键初始化模型配置」）`);
+      } else {
+        setError(result.error);
+      }
+    } catch (caught) {
+      setError(errorFromUnknown(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bootstrapProviders = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await window.mdesk.providers.bootstrap();
+      if (result.ok) {
+        setProvidersConfigured(true);
+        setSaved(
+          result.data.created
+            ? `已写入模型配置模板：${result.data.path}（不含密钥；key 由上方加密保存）`
+            : `模型配置已存在：${result.data.path}（未覆盖）`,
+        );
       } else {
         setError(result.error);
       }
@@ -273,6 +305,26 @@ export function OnboardingModal({ onClose, onFinished }: Props) {
               onClick={() => void saveApiKey()}
             >
               加密保存
+            </button>
+          </label>
+
+          <label>
+            模型配置（config/providers.json）
+            <span className="muted" data-testid="onboarding-providers-status">
+              {providersConfigured === null
+                ? '检查中…'
+                : providersConfigured
+                  ? '已存在（不会覆盖）'
+                  : '缺失：点击右侧按钮生成最小可用模板（不含密钥）'}
+            </span>
+            <button
+              type="button"
+              className="secondary-button"
+              data-testid="onboarding-bootstrap-providers"
+              disabled={busy || providersConfigured === true}
+              onClick={() => void bootstrapProviders()}
+            >
+              一键初始化模型配置
             </button>
           </label>
         </div>
