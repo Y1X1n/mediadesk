@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "DSH-MediaDesk wechat: 公众号本地画布（导入/排版/标题/2.35:1 封面/导出）",
+  "description": "DSH-MediaDesk wechat: 公众号本地画布（导入/排版/标题/2.35:1 封面/导出）+ 官方 API 连接器（图片/草稿/发布/回读）",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

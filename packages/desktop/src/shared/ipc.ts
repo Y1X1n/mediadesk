@@ -220,6 +220,41 @@ export interface CreateSheetTaskInput {
 export interface ScriptTaskInput {
   accountId: string;
   sheetId: string;
+  /** 显式离线演示（fixture）；缺省走真实模型 providers.json。 */
+  offline?: boolean | undefined;
+}
+
+export interface ScriptVersionDto {
+  versionId: string;
+  origin: 'model' | 'human';
+  author: string;
+  contentRef: string;
+  factRefs: string[];
+  revision: number;
+  finalized: boolean;
+  parentVersionId: string | null;
+  createdAt: string;
+}
+
+export interface ScriptVersionListDto {
+  revision: number;
+  selectedVersionId: string | null;
+  finalized: boolean;
+  versions: ScriptVersionDto[];
+}
+
+export interface ScriptVersionRecordResultDto {
+  dropped: boolean;
+  reason: string | null;
+  version: ScriptVersionDto;
+  factChanges: Array<{ fact: string; missing_numbers: string[] }>;
+  revision: number;
+}
+
+export interface ScriptVersionSelectResultDto {
+  version: ScriptVersionDto;
+  factChanges: Array<{ fact: string; missing_numbers: string[] }>;
+  revision: number;
 }
 
 export interface SelectScriptTaskInput extends ScriptTaskInput {
@@ -635,6 +670,65 @@ export interface ConnectorVerifyResultDto {
   account: ConnectorAccountDto;
 }
 
+export interface TrendPointDto {
+  date: string;
+  followers: number | null;
+  reads: number | null;
+  plays: number | null;
+  dailyNew: number | null;
+}
+
+export interface PlatformSummaryDto {
+  platform: string;
+  platformAccountId: string;
+  displayName: string;
+  followers: number | null;
+  reads: number | null;
+  plays: number | null;
+  dailyNew: number | null;
+  lastObservedAt: string | null;
+  followersShare: number | null;
+}
+
+export interface DataCenterWorkDto {
+  workId: string;
+  platform: string;
+  title: string | null;
+  url: string | null;
+  reads: number | null;
+  likes: number | null;
+  plays: number | null;
+}
+
+export interface DataCenterSummaryDto {
+  accountId: string;
+  windowDays: 7 | 14;
+  totals: {
+    followers: number | null;
+    reads: number | null;
+    plays: number | null;
+    dailyNew: number | null;
+  };
+  trend: TrendPointDto[];
+  platforms: PlatformSummaryDto[];
+  works: DataCenterWorkDto[];
+  sync: { connected: number; missing: number; lastSyncedAt: string | null };
+}
+
+export interface MetricsImportInput {
+  accountId: string;
+  content: string;
+}
+
+export interface MetricsImportResultDto {
+  added: number;
+  updated: number;
+  duplicate: number;
+  keptExisting: number;
+  failed: Array<{ line: number; reason: string }>;
+  total: number;
+}
+
 export interface ConnectorConnectInput {
   platform: string;
   displayName: string;
@@ -668,6 +762,8 @@ export interface AngleCandidateDto {
 export interface AngleExtractResultDto {
   referenceId: string;
   candidates: AngleCandidateDto[];
+  /** 定位无法解析到来源段落、被丢弃的候选（不编造；UI 需提示）。 */
+  dropped: Array<{ statement: string; reason: string }>;
 }
 
 export interface DiscussionFindingDto {
@@ -701,6 +797,8 @@ export interface DiscussionProposalDto {
   verify: DiscussionFindingDto[];
   review: Array<{ kind: string; detail: string; basis: string }>;
   gaps: Array<{ kind: string; note: string }>;
+  /** 反对意见（保留，不因状态丢弃）。 */
+  objections: Array<{ by: string; reason: string; at: string }>;
 }
 
 export interface DiscussionRoundDto {
@@ -710,6 +808,42 @@ export interface DiscussionRoundDto {
   emptyReason: string | null;
   startedAt: string;
   finishedAt: string | null;
+}
+
+export type DecisionOutcomeDto = 'approve' | 'needs_evidence' | 'reject';
+
+export interface ProposalSummaryDto {
+  proposalId: string;
+  accountId: string;
+  title: string;
+  audienceReason: string;
+  status: string;
+  goal: 'traffic' | 'persona' | 'conversion';
+  angleIds: string[];
+  referenceIds: string[];
+  evidenceIds: string[];
+  objections: Array<{ by: string; reason: string; at: string }>;
+  gaps: Array<{ kind: string; note: string }>;
+  decisionId: string | null;
+  sheetId: string | null;
+  updatedAt: string;
+}
+
+export interface DecisionDto {
+  decisionId: string;
+  proposalId: string;
+  decidedBy: string;
+  outcome: DecisionOutcomeDto;
+  reason: string;
+  confirmedFacts: string[];
+  objectionsKept: Array<{ by: string; reason: string }>;
+  reshootList: Array<{ kind: string; note: string }>;
+  decidedAt: string;
+}
+
+export interface DecisionHistoryDto {
+  proposalId: string;
+  decisions: DecisionDto[];
 }
 
 export interface DiscussionRunInput {
@@ -750,6 +884,10 @@ export interface MediaDeskApi {
       accountId?: string | undefined;
     }): Promise<UiResult<ConnectorVerifyResultDto>>;
     disconnect(input: { platformAccountId: string }): Promise<UiResult<ConnectorAccountDto>>;
+  };
+  dataCenter: {
+    summary(input: { accountId: string; windowDays: 7 | 14 }): Promise<UiResult<DataCenterSummaryDto>>;
+    importMetrics(input: MetricsImportInput): Promise<UiResult<MetricsImportResultDto>>;
   };
   accounts: {
     list(): Promise<UiResult<AccountsDto>>;
@@ -818,6 +956,14 @@ export interface MediaDeskApi {
         | Array<{ start_ms: number; end_ms: number; text: string; speaker?: string | undefined }>
         | undefined;
     }): Promise<UiResult<AngleExtractResultDto>>;
+    /** F02：从拆解报告段落提取角度（来源作品需已存在）。 */
+    extractAnglesFromReport(input: {
+      accountId: string;
+      referenceId: string;
+      sheetId: string;
+    }): Promise<UiResult<AngleExtractResultDto>>;
+    /** F02：把拆解报告留作参考（幂等），返回 referenceId。 */
+    keepReportReference(input: { accountId: string; sheetId: string }): Promise<UiResult<{ referenceId: string }>>;
     saveAngle(input: {
       accountId: string;
       referenceId: string;
@@ -831,6 +977,33 @@ export interface MediaDeskApi {
     listAngles(input: { accountId: string }): Promise<UiResult<{ angles: AngleDto[] }>>;
     runDiscussion(input: DiscussionRunInput): Promise<UiResult<DiscussionRoundDto>>;
     keepReference(input: { accountId: string; radarItemId: string }): Promise<UiResult<{ referenceId: string }>>;
+    /** F04 裁决面板：本账号提案列表（跨账号隔离）。 */
+    listProposals(input: { accountId: string }): Promise<UiResult<{ proposals: ProposalSummaryDto[] }>>;
+    /** F04 裁决历史（append-only）。 */
+    decisionHistory(input: {
+      accountId: string;
+      proposalId: string;
+    }): Promise<UiResult<DecisionHistoryDto>>;
+    /** F04 人工裁决：主编执行 approve/needs_evidence/reject。 */
+    decide(input: {
+      accountId: string;
+      proposalId: string;
+      decidedBy: string;
+      outcome: DecisionOutcomeDto;
+      reason: string;
+      confirmedFacts?: string[] | undefined;
+      reshootList?: Array<{ kind: 'missing_shot' | 'missing_fact' | 'missing_time'; note: string }> | undefined;
+    }): Promise<UiResult<DecisionHistoryDto>>;
+    /** F04 补证后重新送审：needs_evidence → reviewing。 */
+    resubmit(input: { accountId: string; proposalId: string }): Promise<UiResult<ProposalSummaryDto>>;
+    /** F05 立项：已批准提案 → 1_brief 制片单（幂等）。 */
+    adopt(input: {
+      accountId: string;
+      proposalId: string;
+      coreStory?: string | undefined;
+      ownMediaIds?: string[] | undefined;
+      timeRange?: { start_ms: number; end_ms: number } | undefined;
+    }): Promise<UiResult<{ proposalId: string; sheetId: string; created: boolean }>>;
   };
   radar: {
     config(): Promise<UiResult<RadarConfigDto>>;
@@ -844,5 +1017,27 @@ export interface MediaDeskApi {
     removeTopic(input: { accountId: string; topicId: string }): Promise<UiResult<{ topicId: string }>>;
     exportCsv(input: RadarFilterInput): Promise<UiResult<RadarCsvDto>>;
     importReferences(input: { accountId: string; filePath: string }): Promise<UiResult<RadarImportResultDto>>;
+  };
+  /** F06 脚本版本：三态列表 / 记录人工稿 / 选定定稿 / 提词稿。 */
+  scriptVersion: {
+    list(input: { accountId: string; sheetId: string }): Promise<UiResult<ScriptVersionListDto>>;
+    recordHuman(input: {
+      accountId: string;
+      sheetId: string;
+      content: string;
+      author: string;
+      factRefs?: string[] | undefined;
+    }): Promise<UiResult<ScriptVersionRecordResultDto>>;
+    select(input: {
+      accountId: string;
+      sheetId: string;
+      versionId: string;
+      confirmFacts?: boolean | undefined;
+    }): Promise<UiResult<ScriptVersionSelectResultDto>>;
+    teleprompter(input: {
+      accountId: string;
+      sheetId: string;
+      versionId: string;
+    }): Promise<UiResult<{ versionId: string; text: string }>>;
   };
 }

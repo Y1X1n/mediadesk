@@ -1,0 +1,166 @@
+{
+  "zeroOutput": {
+    "tasks": [
+      "propose:succeeded",
+      "verify:skipped",
+      "review:skipped"
+    ],
+    "emptyReason": "本批未附自有素材，无法核查人物/动作/数字，故不产出候选题",
+    "proposals": []
+  },
+  "roleSwap": {
+    "tasks": [
+      "propose:succeeded",
+      "verify:succeeded",
+      "review:succeeded"
+    ],
+    "emptyReason": null,
+    "proposals": [
+      {
+        "title": "借灯题",
+        "status": "needs_evidence",
+        "basis": [
+          "依据 0:00–0:02 镜头说明"
+        ],
+        "objections": [
+          {
+            "by": "reviewer_b",
+            "reason": "角色疑似对调，需核实",
+            "at": "2026-04-01T00:00:00.000Z"
+          }
+        ],
+        "gaps": [
+          {
+            "kind": "missing_fact",
+            "note": "角色对调：原片由“志愿者”完成“借出备用灯”，提案写成“居民”"
+          }
+        ],
+        "verify": [
+          {
+            "kind": "speaker",
+            "verdict": "mismatch",
+            "detail": "角色对调：原片由“志愿者”完成“借出备用灯”，提案写成“居民”",
+            "locator": {
+              "source_kind": "own_media",
+              "source_id": "own_1",
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ],
+        "review": [],
+        "evidence": [
+          {
+            "id": "ev_0f336047",
+            "source": "own_media:own_1",
+            "range": {
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "disagreement": {
+    "tasks": [
+      "propose:succeeded",
+      "verify:succeeded",
+      "review:succeeded"
+    ],
+    "emptyReason": null,
+    "proposals": [
+      {
+        "title": "A 版",
+        "status": "needs_evidence",
+        "basis": [
+          "依据 0:00–0:02 镜头说明"
+        ],
+        "objections": [],
+        "gaps": [
+          {
+            "kind": "missing_fact",
+            "note": "角色对调：原片由“志愿者”完成“借出备用灯”，提案写成“居民”"
+          }
+        ],
+        "verify": [
+          {
+            "kind": "speaker",
+            "verdict": "mismatch",
+            "detail": "角色对调：原片由“志愿者”完成“借出备用灯”，提案写成“居民”",
+            "locator": {
+              "source_kind": "own_media",
+              "source_id": "own_1",
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ],
+        "review": [
+          {
+            "kind": "disagreement",
+            "detail": "分歧：“借出备用灯”在候选题里执行者不一致（居民 vs 志愿者）",
+            "related_titles": [
+              "A 版",
+              "B 版"
+            ],
+            "basis": "同一动作/对象的执行者不同"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "ev_e861ff3f",
+            "source": "own_media:own_1",
+            "range": {
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ]
+      },
+      {
+        "title": "B 版",
+        "status": "reviewing",
+        "basis": [
+          "依据 0:00–0:02 镜头说明"
+        ],
+        "objections": [],
+        "gaps": [],
+        "verify": [
+          {
+            "kind": "speaker",
+            "verdict": "ok",
+            "detail": "角色与动作一致：志愿者 · 借出备用灯",
+            "locator": {
+              "source_kind": "own_media",
+              "source_id": "own_1",
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ],
+        "review": [
+          {
+            "kind": "disagreement",
+            "detail": "分歧：“借出备用灯”在候选题里执行者不一致（居民 vs 志愿者）",
+            "related_titles": [
+              "A 版",
+              "B 版"
+            ],
+            "basis": "同一动作/对象的执行者不同"
+          }
+        ],
+        "evidence": [
+          {
+            "id": "ev_d3453740",
+            "source": "own_media:own_1",
+            "range": {
+              "start_ms": 0,
+              "end_ms": 2000
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

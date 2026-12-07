@@ -3,12 +3,15 @@ import type {
   AccountsDto,
   AngleDto,
   AngleExtractResultDto,
+  DecisionHistoryDto,
   DiscussionRoundDto,
   AgentInfoDto,
   AppInfoDto,
   ArtifactPreviewDto,
   ConnectorAccountDto,
   ConnectorVerifyResultDto,
+  DataCenterSummaryDto,
+  MetricsImportResultDto,
   DeconstructCreateSheetResult,
   DeconstructReportDto,
   MediaDeskApi,
@@ -19,12 +22,16 @@ import type {
   DiagnosticsResultDto,
   OnboardingDto,
   OnboardingUpdateInput,
+  ProposalSummaryDto,
   SecureStatusDto,
   RadarConfigDto,
   RadarCsvDto,
   RadarImportResultDto,
   RadarSearchDto,
   RadarTopicDto,
+  ScriptVersionListDto,
+  ScriptVersionRecordResultDto,
+  ScriptVersionSelectResultDto,
   SheetReadDto,
   SheetsDto,
   TaskDto,
@@ -51,12 +58,34 @@ const api: MediaDeskApi = {
   director: {
     extractAngles: (input) =>
       ipcRenderer.invoke('mdesk:director:extract-angles', input) as Promise<UiResult<AngleExtractResultDto>>,
+    extractAnglesFromReport: (input) =>
+      ipcRenderer.invoke('mdesk:director:extract-angles-from-report', input) as Promise<
+        UiResult<AngleExtractResultDto>
+      >,
+    keepReportReference: (input) =>
+      ipcRenderer.invoke('mdesk:director:keep-report-reference', input) as Promise<
+        UiResult<{ referenceId: string }>
+      >,
     saveAngle: (input) =>
       ipcRenderer.invoke('mdesk:director:save-angle', input) as Promise<UiResult<AngleDto>>,
     listAngles: (input) =>
       ipcRenderer.invoke('mdesk:director:list-angles', input) as Promise<UiResult<{ angles: AngleDto[] }>>,
     runDiscussion: (input) =>
       ipcRenderer.invoke('mdesk:director:run-discussion', input) as Promise<UiResult<DiscussionRoundDto>>,
+    listProposals: (input) =>
+      ipcRenderer.invoke('mdesk:director:list-proposals', input) as Promise<
+        UiResult<{ proposals: ProposalSummaryDto[] }>
+      >,
+    decisionHistory: (input) =>
+      ipcRenderer.invoke('mdesk:director:decision-history', input) as Promise<UiResult<DecisionHistoryDto>>,
+    decide: (input) =>
+      ipcRenderer.invoke('mdesk:director:decide', input) as Promise<UiResult<DecisionHistoryDto>>,
+    resubmit: (input) =>
+      ipcRenderer.invoke('mdesk:director:resubmit', input) as Promise<UiResult<ProposalSummaryDto>>,
+    adopt: (input) =>
+      ipcRenderer.invoke('mdesk:director:adopt', input) as Promise<
+        UiResult<{ proposalId: string; sheetId: string; created: boolean }>
+      >,
     keepReference: (input) =>
       ipcRenderer.invoke('mdesk:director:keep-reference', input) as Promise<UiResult<{ referenceId: string }>>,
   },
@@ -75,6 +104,14 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:connectors:verify', input) as Promise<UiResult<ConnectorVerifyResultDto>>,
     disconnect: (input) =>
       ipcRenderer.invoke('mdesk:connectors:disconnect', input) as Promise<UiResult<ConnectorAccountDto>>,
+  },
+  dataCenter: {
+    summary: (input) =>
+      ipcRenderer.invoke('mdesk:data-center:summary', input) as Promise<UiResult<DataCenterSummaryDto>>,
+    importMetrics: (input) =>
+      ipcRenderer.invoke('mdesk:data-center:import-metrics', input) as Promise<
+        UiResult<MetricsImportResultDto>
+      >,
   },
   sheets: {
     list: (input) =>
@@ -159,6 +196,22 @@ const api: MediaDeskApi = {
     createSheet: (input) =>
       ipcRenderer.invoke('mdesk:deconstruct:create-sheet', input) as Promise<
         UiResult<DeconstructCreateSheetResult>
+      >,
+  },
+  scriptVersion: {
+    list: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:list', input) as Promise<UiResult<ScriptVersionListDto>>,
+    recordHuman: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:record-human', input) as Promise<
+        UiResult<ScriptVersionRecordResultDto>
+      >,
+    select: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:select', input) as Promise<
+        UiResult<ScriptVersionSelectResultDto>
+      >,
+    teleprompter: (input) =>
+      ipcRenderer.invoke('mdesk:script-version:teleprompter', input) as Promise<
+        UiResult<{ versionId: string; text: string }>
       >,
   },
   radar: {

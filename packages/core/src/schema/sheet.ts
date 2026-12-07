@@ -59,6 +59,23 @@ export const step1BriefSchema = z
     framework_ref: publicPoolPathSchema.nullable().optional(),
     hit_corpus_ids: z.array(corpusIdSchema).max(10).optional(),
     confirmed_at: isoUtcSchema.nullable().optional(),
+    /** F05 立项带入（可选；旧制片单无这些字段仍可读写）。 */
+    angle_ids: z.array(z.string().regex(/^ang_[a-f0-9]{8}$/)).max(10).optional(),
+    reference_ids: z.array(z.string().regex(/^ref_[a-f0-9]{8}$/)).max(20).optional(),
+    evidence_ids: z.array(z.string().regex(/^ev_[a-f0-9]{8}$/)).max(50).optional(),
+    /** 立项来源提案（唯一关联）。 */
+    proposal_id: z.string().regex(/^prp_[a-f0-9]{8}$/).optional(),
+    decision_id: z.string().regex(/^dec_[a-f0-9]{8}$/).optional(),
+    /** 自有素材 ID（F05 带入）。 */
+    own_media_ids: z.array(z.string().min(1).max(100)).max(50).optional(),
+    /** 时间段（相对来源/素材的毫秒范围；F05 带入）。 */
+    time_range: z
+      .object({ start_ms: z.number().int().min(0), end_ms: z.number().int().min(1) })
+      .strict()
+      .refine((range) => range.end_ms > range.start_ms, {
+        message: 'time_range.end_ms 必须大于 start_ms',
+      })
+      .optional(),
   })
   .strict();
 

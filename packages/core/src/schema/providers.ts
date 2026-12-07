@@ -154,8 +154,8 @@ const deepseekAsrSchema = z
 const deepseekTtsSchema = z
   .object({
     enabled: z.boolean().default(false),
-    voice: z.string().min(1).max(64).default('default'),
-    format: z.string().min(1).max(16).default('mp3'),
+    voice: z.string().min(1).max(64).default('stella'),
+    format: z.string().min(1).max(16).default('wav'),
     max_chars_per_request: z.number().int().min(1).max(5_000).default(2_000),
   })
   .strict();
@@ -189,8 +189,8 @@ const deepseekToolsSchema = z
     }),
     tts: deepseekTtsSchema.default({
       enabled: false,
-      voice: 'default',
-      format: 'mp3',
+      voice: 'stella',
+      format: 'wav',
       max_chars_per_request: 2_000,
     }),
     ocr: deepseekOcrSchema.default({ enabled: false }),

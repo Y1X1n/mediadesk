@@ -6,6 +6,7 @@ import {
   parseAngle,
   resolveWorkspacePath,
   type Angle,
+  type AngleLocator,
 } from '@mediadesk/core';
 import { directorError, DIRECTOR_INVALID } from './errors.js';
 import type {
@@ -58,6 +59,102 @@ function assertLocator(input: SaveAngleInput): void {
   }
 }
 
+/**
+ * 定位必须落在来源段落内（不可越界、不编造）：
+ * - time：时间范围须与至少一个来源段落相交，且不超出来源末尾；
+ * - sentence / manual 的 quote：必须是来源逐字稿的原文子串。
+ * 仅在已知来源段落时校验（references 为空时保持纯语法校验，兼容旧调用）。
+ */
+function assertLocatorWithinSource(locator: AngleLocator, reference: ReferenceSource): void {
+  if (reference.segments.length === 0) {
+    // 未提供来源段落时无法核验定位；保存仍要求 locator 语法完整（assertLocator）。
+    return;
+  }
+  const sourceEnd = Math.max(...reference.segments.map((segment) => segment.end_ms));
+  const sourceText = reference.segments.map((segment) => segment.text).join('');
+  if (locator.kind === 'time') {
+    const start = locator.start_ms as number;
+    const end = locator.end_ms as number;
+    if (end > sourceEnd) {
+      throw directorError(DIRECTOR_INVALID, '时间定位超出来源末尾', {
+        remediation: '将定位调整到来源时间范围内',
+        details: { reference_id: reference.reference_id, start_ms: start, end_ms: end, source_end_ms: sourceEnd },
+      });
+    }
+    const overlaps = reference.segments.some(
+      (segment) => start < segment.end_ms && end > segment.start_ms,
+    );
+    if (!overlaps) {
+      throw directorError(DIRECTOR_INVALID, '时间定位未落在任何来源段落', {
+        remediation: '选择与来源段落相交的时间范围',
+        details: { reference_id: reference.reference_id, start_ms: start, end_ms: end },
+      });
+    }
+  }
+  if (locator.kind === 'sentence' && !sourceText.includes(locator.quote as string)) {
+    throw directorError(DIRECTOR_INVALID, '句子定位不在来源逐字稿中', {
+      remediation: '引用来源原文，或改用时间定位',
+      details: { reference_id: reference.reference_id, field: 'locator.quote' },
+    });
+  }
+  if (locator.kind === 'manual') {
+    if (locator.start_ms !== undefined && locator.start_ms > sourceEnd) {
+      throw directorError(DIRECTOR_INVALID, '手动定位超出来源末尾', {
+        details: { reference_id: reference.reference_id, start_ms: locator.start_ms, source_end_ms: sourceEnd },
+      });
+    }
+    if (locator.quote !== undefined && !sourceText.includes(locator.quote)) {
+      throw directorError(DIRECTOR_INVALID, '手动定位引述不在来源逐字稿中', {
+        details: { reference_id: reference.reference_id, field: 'locator.quote' },
+      });
+    }
+  }
+}
+
+/** 角度定位解析结果：供 UI/CLI 在来源中跳转（EvidenceResolver 基础）。 */
+export interface AngleLocatorResolution {
+  startMs: number | null;
+  endMs: number | null;
+  quote: string | null;
+  available: boolean;
+  reason?: string;
+}
+
+/**
+ * 将角度定位解析到来源段落的时间范围；无法定位时 available=false 并给出原因（不静默）。
+ */
+export function resolveAngleLocator(
+  locator: AngleLocator,
+  segments: readonly ReferenceSegment[],
+): AngleLocatorResolution {
+  if (segments.length === 0) {
+    return { startMs: null, endMs: null, quote: null, available: false, reason: '来源缺少转写段落' };
+  }
+  if (locator.kind === 'time' && locator.start_ms !== undefined && locator.end_ms !== undefined) {
+    const hit = segments.find(
+      (segment) => locator.start_ms! < segment.end_ms && locator.end_ms! > segment.start_ms,
+    );
+    return hit === undefined
+      ? { startMs: null, endMs: null, quote: null, available: false, reason: '时间范围不在来源段落内' }
+      : { startMs: locator.start_ms, endMs: locator.end_ms, quote: null, available: true };
+  }
+  if (locator.quote !== undefined) {
+    const hit = segments.find((segment) => segment.text.includes(locator.quote as string));
+    return hit === undefined
+      ? { startMs: null, endMs: null, quote: null, available: false, reason: '引述不在来源逐字稿中' }
+      : { startMs: hit.start_ms, endMs: hit.end_ms, quote: locator.quote, available: true };
+  }
+  if (locator.kind === 'manual' && locator.start_ms !== undefined) {
+    const hit = segments.find(
+      (segment) => locator.start_ms! >= segment.start_ms && locator.start_ms! < segment.end_ms,
+    );
+    return hit === undefined
+      ? { startMs: null, endMs: null, quote: null, available: false, reason: '时间点不在来源段落内' }
+      : { startMs: hit.start_ms, endMs: hit.end_ms, quote: null, available: true };
+  }
+  return { startMs: null, endMs: null, quote: null, available: false, reason: '定位信息不足' };
+}
+
 /** 从参考作品提取候选角度（一条作品可多角度）；结果不落盘，需人工确认后保存。 */
 export async function extractAngle(
   engine: AngleEngine,
@@ -80,7 +177,22 @@ export async function extractAngle(
     segments,
     accountId: input.accountId,
   });
-  return { referenceId: input.reference.reference_id, candidates };
+  // 不编造：每个候选的定位必须能解析到来源段落，否则丢弃并在结果中说明。
+  const accepted: typeof candidates = [];
+  const dropped: Array<{ statement: string; reason: string }> = [];
+  for (const candidate of candidates) {
+    const resolution = resolveAngleLocator(candidate.locator, input.reference.segments);
+    if (resolution.available) {
+      accepted.push(candidate);
+    } else {
+      dropped.push({ statement: candidate.statement, reason: resolution.reason ?? '定位无法解析' });
+    }
+  }
+  return {
+    referenceId: input.reference.reference_id,
+    candidates: accepted,
+    ...(dropped.length === 0 ? {} : { droppedCandidates: dropped }),
+  };
 }
 
 /**
@@ -114,6 +226,9 @@ export async function saveAngle(
       remediation: '角度只能引用本账号可见的参考作品',
       details: { reference_id: input.referenceId },
     });
+  }
+  if (reference !== undefined) {
+    assertLocatorWithinSource(input.locator, reference);
   }
   const now = (input.now ?? (() => new Date()))().toISOString();
   const angle = parseAngle({
