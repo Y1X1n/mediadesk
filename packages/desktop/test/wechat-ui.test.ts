@@ -47,6 +47,7 @@ function article(status: WechatArticlePreviewDto['status'] = 'draft'): WechatArt
     coverMediaId: null,
     publishId: null,
     readbackUrl: null,
+    lastError: null,
   };
 }
 
