@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   RadarService,
   defaultRadarConfigPath,
+  SUPPORTED_REFERENCE_SOURCES,
   importReferences,
   loadRadarSourcesFile,
   saveReference,
@@ -253,6 +254,8 @@ export class RadarData {
       root: this.options.root,
       content,
       accountId: input.accountId,
+      // F01/#81：未登记源整行失败（合规），与 CLI 入口保持一致。
+      allowedSources: SUPPORTED_REFERENCE_SOURCES,
       ...(this.options.now === undefined ? {} : { now: this.options.now }),
     });
     return result;

@@ -2,14 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MdeskError } from '@mediadesk/core';
+import { MdeskError, initAccount } from '@mediadesk/core';
 import {
   ANGLES_ROOT,
+  createFixtureDiscussionEngine,
   extractAngle,
   resolveAngleLocator,
   runProposalRound,
   saveAngle,
   summarizeReview,
+  type Angle,
   type AngleEngine,
   type DiscussionEngine,
   type ProposalDraft,
@@ -959,4 +961,112 @@ describe('fixture 引擎补充分支（speaker ok / shot_note / review 跳过）
     });
     expect(review.filter((finding) => finding.kind === 'disagreement')).toEqual([]);
   });
+});
+
+describe('角色对调检测（PRD §7 上线门槛，真实 runProposalRound 链路）', () => {
+  it('默认 fixture 路径：参考段落说“维修员”、素材说“志愿者” → speaker/mismatch 并定位原片', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-roleswap-'));
+    try {
+      await initAccount({ root, id: 'acc_rs', mode: 1, name: '修理站', role: '维修员', audience: '住户' });
+      const TEXT = '把备用灯借给了居民';
+      // 参考作品：提案证据来自这里，speaker=维修员（提案写成维修员借灯）。
+      const reference: ReferenceSource = {
+        reference_id: 'ref_aaaa1111',
+        account_id: 'acc_rs',
+        title: '借灯',
+        author: '小王',
+        source: 'user_import',
+        segments: [{ start_ms: 0, end_ms: 3000, text: TEXT, speaker: '维修员' }],
+      };
+      // 自有素材：真实画面是志愿者借灯（角色对调）。
+      const ownMedia = [
+        { media_id: 'own_1', start_ms: 0, end_ms: 3000, text: TEXT, speaker: '志愿者' },
+      ];
+      const angle: Angle = {
+        schema_version: 1,
+        angle_id: 'ang_aaaa1111',
+        account_id: 'acc_rs',
+        reference_id: reference.reference_id,
+        statement: '借灯是建立信任的动作',
+        audience: '住户',
+        locator: { kind: 'transcript', start_ms: 0, end_ms: 3000, quote: TEXT },
+        limitations: null,
+        rationale: '复购与信任',
+        created_by: 'editor',
+        created_at: '2026-03-10T00:00:00.000Z',
+        updated_at: '2026-03-10T00:00:00.000Z',
+      };
+      const result = await runProposalRound({
+        accountId: 'acc_rs',
+        goal: 'traffic',
+        angleIds: [angle.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia,
+        references: [reference],
+        angles: [angle],
+        engine: createFixtureDiscussionEngine(),
+        now: () => new Date('2026-03-10T00:00:00.000Z'),
+      });
+      expect(result.proposals.length).toBeGreaterThan(0);
+      const findings = result.proposals.flatMap((entry) => entry.verify);
+      const mismatch = findings.find(
+        (finding) => finding.kind === 'speaker' && finding.verdict === 'mismatch',
+      );
+      expect(mismatch).toBeDefined();
+      expect(mismatch?.detail).toContain('角色对调');
+      expect(mismatch?.locator).toMatchObject({ source_kind: 'own_media', start_ms: 0, end_ms: 3000 });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('角色一致时不误报 mismatch', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-roleswap-ok-'));
+    try {
+      await initAccount({ root, id: 'acc_rs2', mode: 1, name: '修理站', role: '维修员', audience: '住户' });
+      const TEXT = '把备用灯借给了居民';
+      const reference: ReferenceSource = {
+        reference_id: 'ref_bbbb2222',
+        account_id: 'acc_rs2',
+        title: '借灯',
+        author: '小王',
+        source: 'user_import',
+        segments: [{ start_ms: 0, end_ms: 3000, text: TEXT, speaker: '志愿者' }],
+      };
+      const ownMedia = [
+        { media_id: 'own_1', start_ms: 0, end_ms: 3000, text: TEXT, speaker: '志愿者' },
+      ];
+      const angle: Angle = {
+        schema_version: 1,
+        angle_id: 'ang_bbbb2222',
+        account_id: 'acc_rs2',
+        reference_id: reference.reference_id,
+        statement: '借灯是建立信任的动作',
+        audience: '住户',
+        locator: { kind: 'transcript', start_ms: 0, end_ms: 3000, quote: TEXT },
+        limitations: null,
+        rationale: '复购与信任',
+        created_by: 'editor',
+        created_at: '2026-03-10T00:00:00.000Z',
+        updated_at: '2026-03-10T00:00:00.000Z',
+      };
+      const result = await runProposalRound({
+        accountId: 'acc_rs2',
+        goal: 'traffic',
+        angleIds: [angle.angle_id],
+        referenceIds: [reference.reference_id],
+        ownMedia,
+        references: [reference],
+        angles: [angle],
+        engine: createFixtureDiscussionEngine(),
+        now: () => new Date('2026-03-10T00:00:00.000Z'),
+      });
+      const findings = result.proposals.flatMap((entry) => entry.verify);
+      expect(
+        findings.some((finding) => finding.kind === 'speaker' && finding.verdict === 'mismatch'),
+      ).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

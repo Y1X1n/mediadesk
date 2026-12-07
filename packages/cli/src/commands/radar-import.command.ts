@@ -46,8 +46,14 @@ export const command = defineCommand({
       });
     }
     // 懒加载雷达包：避免所有 CLI 命令启动时都装载 materials/radar 依赖。
-    const { importReferences } = await import('@mediadesk/radar');
-    const result = await importReferences({ root: ctx.root, content, accountId });
+    const { importReferences, SUPPORTED_REFERENCE_SOURCES } = await import('@mediadesk/radar');
+    // F01/#81：未登记源整行失败，不得入库（合规要求）。
+    const result = await importReferences({
+      root: ctx.root,
+      content,
+      accountId,
+      allowedSources: SUPPORTED_REFERENCE_SOURCES,
+    });
     return {
       data: {
         accountId,
