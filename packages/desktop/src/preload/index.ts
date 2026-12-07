@@ -34,6 +34,10 @@ import type {
   ScriptVersionSelectResultDto,
   SheetReadDto,
   SheetsDto,
+  WechatArticlePreviewDto,
+  WechatCredentialStatusDto,
+  WechatPublishProgressDto,
+  WechatPublishResultDto,
   TaskDto,
   TaskExportDto,
   TasksDto,
@@ -170,6 +174,23 @@ const api: MediaDeskApi = {
       ipcRenderer.invoke('mdesk:secure:set', input) as Promise<UiResult<SecureStatusDto>>,
     remove: (input) =>
       ipcRenderer.invoke('mdesk:secure:remove', input) as Promise<UiResult<SecureStatusDto>>,
+  },
+  wechat: {
+    status: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:status', input) as Promise<UiResult<WechatCredentialStatusDto>>,
+    read: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:read', input) as Promise<UiResult<WechatArticlePreviewDto>>,
+    publish: (input) =>
+      ipcRenderer.invoke('mdesk:wechat:publish', input) as Promise<UiResult<WechatPublishResultDto>>,
+    onProgress: (listener: (event: WechatPublishProgressDto) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, progress: WechatPublishProgressDto): void => {
+        listener(progress);
+      };
+      ipcRenderer.on('mdesk:wechat:publish-progress', handler);
+      return () => {
+        ipcRenderer.removeListener('mdesk:wechat:publish-progress', handler);
+      };
+    },
   },
   diagnostics: {
     export: () =>

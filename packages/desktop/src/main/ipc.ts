@@ -19,6 +19,7 @@ import { DirectorData } from './director.js';
 import { RadarData } from './radar.js';
 import { RewriteData } from './rewrite.js';
 import { ScriptVersionData } from './script-versions.js';
+import { WechatData } from './wechat.js';
 import { OnboardingStore } from './onboarding.js';
 import { SecureStore } from './secure.js';
 import { createElectronSafeStorageBackend } from './safe-storage-backend.js';
@@ -53,6 +54,7 @@ import {
   taskFilterSchema,
   taskIdInputSchema,
   taskIdSchema,
+  wechatPublishSchema,
   radarAddTopicSchema,
   radarFilterSchema,
   radarImportSchema,
@@ -134,6 +136,15 @@ export async function registerIpc(context: IpcContext): Promise<void> {
   const connectors = new ConnectorData({ appDir });
   const dataCenter = new DataCenterData(context.root, connectors);
   const director = new DirectorData({ root: context.root });
+  const wechat = new WechatData({
+    root: context.root,
+    appDir,
+    onProgress: (event) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send('mdesk:wechat:publish-progress', event);
+      }
+    },
+  });
   ipcMain.handle('mdesk:app:info', async (_event, payload: unknown) => {
     return invoke(async () => {
       parseInput(emptyInput, payload);
@@ -319,6 +330,27 @@ export async function registerIpc(context: IpcContext): Promise<void> {
       const input = parseInput(secureRemoveSchema, payload);
       await secure.delete(input.name);
       return secure.status();
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:status', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountInput, payload);
+      return wechat.status(input.accountId);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:read', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return wechat.read(input);
+    });
+  });
+
+  ipcMain.handle('mdesk:wechat:publish', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(wechatPublishSchema, payload);
+      return wechat.publish(input);
     });
   });
 

@@ -30,6 +30,7 @@ import { DataCenterPanel } from './components/DataCenterPanel';
 import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
 import { DiscussionPanel } from './components/DiscussionPanel';
+import { WechatPanel } from './components/WechatPanel';
 import { AppShell, useShellRoute, type ShellRoute } from './shell';
 
 const COLUMNS = [
@@ -497,7 +498,7 @@ export default function App() {
       onNavigate={navigate}
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       onRefresh={() => void loadAll()}
-      fill={view === 'board'}
+      fill={view === 'board' || view === 'wechat'}
       topbarActions={(
         <>
           <button
@@ -539,6 +540,10 @@ export default function App() {
             <li>官方 API 直发：待平台资质与适配器验收后启用。</li>
           </ul>
         </section>
+      ) : view === 'wechat' ? (
+        <div className="panel-area">
+          <WechatPanel accountId={selectedAccountId} accounts={accounts} />
+        </div>
       ) : view === 'radar' ? (
         <div className="panel-area">
           <RadarPanel accountId={selectedAccountId} accounts={accounts} />

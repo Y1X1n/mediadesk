@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "DSH-MediaDesk desktop: 只读 6 步看板（Electron + React）",
+  "description": "DSH-MediaDesk desktop: 六步看板 + 公众号发布（Electron + React）",
   "main": "./dist/main/index.js",
   "scripts": {
     "build": "electron-vite build",
@@ -24,6 +24,7 @@
     "@mediadesk/director": "workspace:*",
     "@mediadesk/metrics": "workspace:*",
     "@mediadesk/radar": "workspace:*",
+    "@mediadesk/wechat": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"

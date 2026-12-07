@@ -110,6 +110,45 @@ describe('公众号发布编排（WX2）', () => {
     }
   });
 
+  it('无 cover_media_id：上传 jpg/png 永久封面后发布，进度步骤可观测', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-wx-'));
+    try {
+      const path = await seed(root, article({ cover_media_id: null }));
+      const steps: string[] = [];
+      const api = client((url) => {
+        if (url.includes('/cgi-bin/token')) return jsonResponse({ access_token: 'tok', expires_in: 7200 });
+        if (url.includes('/cgi-bin/media/uploadimg')) return jsonResponse({ url: 'https://mmbiz/a.png' });
+        if (url.includes('/cgi-bin/material/add_material')) {
+          return jsonResponse({ media_id: 'thumb-uploaded', url: 'https://mmbiz/cover.png' });
+        }
+        if (url.includes('/cgi-bin/draft/add')) return jsonResponse({ media_id: 'draft-2' });
+        if (url.includes('/cgi-bin/freepublish/submit')) return jsonResponse({ publish_id: 'pub-2' });
+        if (url.includes('/cgi-bin/freepublish/get')) {
+          return jsonResponse({ publish_id: 'pub-2', publish_status: 0 });
+        }
+        return jsonResponse({ errcode: 1, errmsg: 'unexpected' });
+      });
+      const result = await publishWechatArticle({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        client: api,
+        cover: { filename: 'cover.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), contentType: 'image/png' },
+        onProgress: (progress) => {
+          steps.push(progress.step === 'upload_image' ? `upload_image:${String(progress.index)}/${String(progress.total)}` : progress.step);
+        },
+      });
+      expect(result.coverMediaId).toBe('thumb-uploaded');
+      expect(steps).toContain('upload_image:1/1');
+      expect(steps).toContain('upload_cover');
+      expect(steps.slice(-3)).toEqual(['publish', 'readback', 'done']);
+      const stored = parseWechatArticle(JSON.parse(await readFile(path, 'utf8')) as unknown);
+      expect(stored.cover_media_id).toBe('thumb-uploaded');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('仅草稿（publish=false）：不调用发布/回读；已有 draft 走更新', async () => {
     const root = await mkdtemp(join(tmpdir(), 'mdesk-wx-'));
     try {
