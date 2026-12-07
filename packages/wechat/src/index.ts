@@ -79,4 +79,7 @@ export {
   readPublishedArticle,
   type PublishArticleOptions,
   type PublishArticleResult,
+  type WechatCoverUpload,
+  type WechatPublishProgress,
+  type WechatPublishStep,
 } from './publish.js';

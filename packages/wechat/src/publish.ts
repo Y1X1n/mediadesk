@@ -20,6 +20,30 @@ import { wechatError, WECHAT_CREDENTIAL_MISSING, WECHAT_IMAGE } from './errors.j
  * 所有网络请求经 WechatApiClient（注入 fetch）；无凭据时全链禁用（不伪造）。
  */
 
+/** 发布编排步骤（桌面进度条/错误重试共用；不含密钥）。 */
+export type WechatPublishStep =
+  | 'read'
+  | 'upload_image'
+  | 'upload_cover'
+  | 'draft'
+  | 'publish'
+  | 'readback'
+  | 'done';
+
+export interface WechatPublishProgress {
+  step: WechatPublishStep;
+  /** 图片转存进度（1 起）。 */
+  index?: number;
+  total?: number;
+}
+
+/** 封面原图（jpg/png ≤1MB）；由调用方从工作区读取，不经渲染进程传输。 */
+export interface WechatCoverUpload {
+  filename: string;
+  bytes: Uint8Array;
+  contentType?: string;
+}
+
 export interface PublishArticleOptions {
   root: string;
   accountId: string;
@@ -27,6 +51,10 @@ export interface PublishArticleOptions {
   client: WechatApiClient;
   /** 是否提交发布；false 时只保存草稿（未认证/无白名单场景）。 */
   publish?: boolean;
+  /** 文章未绑定 cover_media_id 时上传永久封面素材。 */
+  cover?: WechatCoverUpload;
+  /** 步骤进度回调（仅本地；不含 token/secret）。 */
+  onProgress?: (progress: WechatPublishProgress) => void;
   now?: () => Date;
 }
 
@@ -55,15 +83,20 @@ export async function publishWechatArticle(options: PublishArticleOptions): Prom
   const now = options.now ?? (() => new Date());
   const article = await readWechatArticle(options.root, options.accountId, options.sheetId);
   const articlePath = articleFilePath(options.root, options.accountId, options.sheetId);
+  options.onProgress?.({ step: 'read' });
 
   // 上传正文图片（仅本地图片；外链图片不抓取，保留原 URL 并告警）。
   const imageUrls: string[] = [];
   const imageMediaIds: string[] = [];
+  const localImageTotal = article.images.filter((image) => !image.external).length;
+  let uploadedImages = 0;
   let content = article.html;
   for (const image of article.images) {
     if (image.external) {
       continue;
     }
+    uploadedImages += 1;
+    options.onProgress?.({ step: 'upload_image', index: uploadedImages, total: localImageTotal });
     const absolute = resolveSheetPath(
       options.root,
       options.accountId,
@@ -92,9 +125,13 @@ export async function publishWechatArticle(options: PublishArticleOptions): Prom
     content = content.split(image.path).join(uploaded.url);
   }
 
-  // 封面：若文章已有 cover_media_id 复用；否则从本地封面 SVG 上传会失败（SVG 非 jpg/png），
-  // 这里要求调用方已提供 PNG 封面；缺失时发布草稿仍可（thumb_media_id 为空会报错），明确提示。
-  const coverMediaId: string | null = article.cover_media_id ?? null;
+  // 封面：已有 cover_media_id 复用；否则上传调用方提供的 jpg/png 封面（2.35:1 裁切）。
+  let coverMediaId: string | null = article.cover_media_id ?? null;
+  if (coverMediaId === null && options.cover !== undefined) {
+    options.onProgress?.({ step: 'upload_cover' });
+    const uploadedCover = await options.client.uploadCoverMaterial(options.cover);
+    coverMediaId = uploadedCover.mediaId;
+  }
   if (coverMediaId === null && options.publish !== false) {
     throw wechatError(WECHAT_IMAGE, '发布需要封面 thumb_media_id（请先生成并上传 2.35:1 PNG 封面）', {
       remediation: '在画布生成封面并上传永久素材后重试',
@@ -103,6 +140,7 @@ export async function publishWechatArticle(options: PublishArticleOptions): Prom
   }
   const thumbMediaId = coverMediaId ?? '';
 
+  options.onProgress?.({ step: 'draft' });
   const draftInput = {
     title: article.title,
     author: article.author,
@@ -119,9 +157,25 @@ export async function publishWechatArticle(options: PublishArticleOptions): Prom
   let readback: PublishArticleResult['readback'] = null;
   let status: 'draft' | 'ready' = 'draft';
   if (options.publish !== false) {
-    const submitted = await options.client.submitPublish(draft.mediaId);
-    publishId = submitted.publishId;
-    const state = await options.client.getPublishStatus(submitted.publishId);
+    // 已提交但未回读成功（上次失败）时复用 publish_id，不重复提交。
+    if (publishId === null) {
+      options.onProgress?.({ step: 'publish' });
+      const submitted = await options.client.submitPublish(draft.mediaId);
+      publishId = submitted.publishId;
+      // 先落 publish_id，再回读；回读失败时重试也不会再次提交。
+      const provisional: WechatArticle = parseWechatArticle({
+        ...article,
+        cover_media_id: coverMediaId,
+        image_media_ids: imageMediaIds,
+        draft_media_id: draft.mediaId,
+        publish_id: publishId,
+        status: 'draft',
+        updated_at: now().toISOString(),
+      });
+      await atomicWriteJson(articlePath, provisional);
+    }
+    options.onProgress?.({ step: 'readback' });
+    const state = await options.client.getPublishStatus(publishId);
     readback = { status: state.status, statusLabel: state.statusLabel, articleUrl: state.articleUrl };
     status = state.status === 0 ? 'ready' : 'draft';
   }
@@ -137,6 +191,7 @@ export async function publishWechatArticle(options: PublishArticleOptions): Prom
     updated_at: now().toISOString(),
   });
   await atomicWriteJson(articlePath, updated);
+  options.onProgress?.({ step: 'done' });
 
   return {
     articleId: updated.article_id,
