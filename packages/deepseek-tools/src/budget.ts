@@ -58,6 +58,10 @@ export interface ToolBudgetOptions {
 
 export const DEFAULT_RESERVATION_TTL_MS = 15 * 60 * 1000;
 
+/** 官方刊例价：Search/Fetch 各 5 元/千次成功（2026-12-07 核验）。 */
+export const SEARCH_CNY_PER_1000_CALLS = 5;
+export const FETCH_CNY_PER_1000_CALLS = 5;
+
 export const TOOL_UNIT_PRICE = {
   /** 元/分钟。 */
   asr_cny_per_minute: 0.78 / 60,
@@ -65,9 +69,9 @@ export const TOOL_UNIT_PRICE = {
   tts_cny_per_char: 3 / 10_000,
   /** 元/页。 */
   ocr_cny_per_page: 1.5 / 1_000,
-  /** 元/次成功请求。 */
-  search_cny_per_call: 5 / 1_000,
-  fetch_cny_per_call: 5 / 1_000,
+  /** 元/次成功请求（Search/Fetch 各 5 元/千次成功）。 */
+  search_cny_per_call: SEARCH_CNY_PER_1000_CALLS / 1_000,
+  fetch_cny_per_call: FETCH_CNY_PER_1000_CALLS / 1_000,
 } as const;
 
 const KINDS: ToolBudgetKind[] = ['asr_minutes', 'tts_chars', 'ocr_pages', 'search_calls', 'fetch_calls'];

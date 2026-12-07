@@ -23,6 +23,8 @@ export {
 } from './client.js';
 export {
   DEFAULT_RESERVATION_TTL_MS,
+  FETCH_CNY_PER_1000_CALLS,
+  SEARCH_CNY_PER_1000_CALLS,
   TOOL_UNIT_PRICE,
   commitToolBudget,
   estimateToolCost,

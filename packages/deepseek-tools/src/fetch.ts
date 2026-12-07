@@ -16,7 +16,7 @@ import { DS_TOOLS_FAILED, dsToolsError } from './errors.js';
  * - `POST /v1/tools/fetch`（JSON，Bearer）：`url`（1–8192 字符，HTTP/HTTPS 带 host，**不得含用户名/密码**）。
  * - 响应：`{title, content}`（Markdown 正文；title 不可用时为空）。
  * - 错误：400/401/402/403（安全策略拒绝）/404（不可用/不可提取）/408/413/429/500/504。
- * - 计费：每 1,000 次成功请求 $0.75；失败/无内容不计费。
+ * - 计费：每 1,000 次成功请求 5 元；失败/无内容不计费。
  * - QPS：账号级 25，另有按域 QPS。
  *
  * MediaDesk 侧合规约束（ADR-0012/DEV_SPEC §5）：仅 https；拒绝内网/回环/保留地址
