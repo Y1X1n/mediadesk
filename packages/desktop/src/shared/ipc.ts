@@ -173,6 +173,98 @@ export interface ArtifactPreviewDto {
   truncated: boolean;
 }
 
+export interface DeliveryFileDto {
+  label: string;
+  path: string | null;
+  exists: boolean;
+  source?: 'script_version' | 'file' | 'missing';
+}
+
+export interface DeliveryFactDto {
+  evidenceId: string;
+  sourceKind: 'own_media' | 'reference' | null;
+  sourceId: string | null;
+  startMs: number | null;
+  endMs: number | null;
+  quote: string | null;
+  shotNote: string | null;
+  locatorKind: 'manual' | 'transcript' | 'estimated' | null;
+  estimated: boolean;
+  available: boolean;
+  reason:
+    | 'ok'
+    | 'evidence_missing'
+    | 'reference_missing'
+    | 'media_missing'
+    | 'media_file_missing'
+    | null;
+  sourceDescription: {
+    title: string | null;
+    author: string | null;
+    source: string | null;
+    observedAt: string | null;
+    canonicalUrl: string | null;
+    localAssetPath: string | null;
+  } | null;
+  rebindPath: string | null;
+  /** 不可用中文说明（含保留来源/重新绑定路径），available=true 时为 null。 */
+  unavailableReason: string | null;
+}
+
+export interface PendingShotDto {
+  kind: 'missing_shot' | 'missing_fact' | 'missing_time';
+  note: string;
+  from: 'proposal' | 'decision';
+  decisionId: string | null;
+}
+
+export interface DeliveryReferenceDto {
+  referenceId: string;
+  description: {
+    title: string | null;
+    author: string | null;
+    source: string | null;
+    observedAt: string | null;
+    canonicalUrl: string | null;
+    localAssetPath: string | null;
+  } | null;
+  available: boolean;
+}
+
+export interface DeliveryBasisDto {
+  proposalId: string | null;
+  decisionId: string | null;
+  angleIds: string[];
+  referenceIds: string[];
+  references: DeliveryReferenceDto[];
+  decisions: Array<{
+    decisionId: string;
+    outcome: 'approve' | 'needs_evidence' | 'reject';
+    reason: string;
+    confirmedFacts: string[];
+    decidedAt: string;
+  }>;
+}
+
+export interface SheetDeliveryDto {
+  accountId: string;
+  sheetId: string;
+  status: string;
+  coreStory: string;
+  files: {
+    finalScript: DeliveryFileDto;
+    teleprompter: DeliveryFileDto;
+    shotList: DeliveryFileDto;
+  };
+  /** 定稿/提词稿正文（缺失为 null）。 */
+  finalScriptText: string | null;
+  teleprompterText: string | null;
+  pendingShots: PendingShotDto[];
+  facts: DeliveryFactDto[];
+  basis: DeliveryBasisDto;
+  notes: string[];
+}
+
 export type TaskType =
   | 'sheet_new'
   | 'script_generate'
@@ -1034,6 +1126,7 @@ export interface MediaDeskApi {
       sheetId: string;
       path: string;
     }): Promise<UiResult<ArtifactPreviewDto>>;
+    delivery(input: { accountId: string; sheetId: string }): Promise<UiResult<SheetDeliveryDto>>;
   };
   tasks: {
     list(input?: TaskFilterInput): Promise<UiResult<TasksDto>>;

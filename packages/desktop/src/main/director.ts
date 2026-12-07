@@ -15,6 +15,7 @@ import {
   createFixtureAngleEngine,
   createFixtureDiscussionEngine,
   decideProposal,
+  describeEvidenceSource,
   extractAngle,
   fileProposal,
   listDecisions,
@@ -22,6 +23,7 @@ import {
   resubmitProposal,
   runProposalRound,
   saveAngle,
+  saveEvidenceLink,
   saveProposal,
   type AngleEngine,
   type DiscussionEngine,
@@ -383,6 +385,13 @@ export class DirectorData {
     // 持久化提案供人工裁决（跨账号目录隔离）。
     for (const entry of result.proposals) {
       await saveProposal(this.options.root, entry.proposal);
+      // F07：证据链接落盘（含来源说明快照），供交付视图事实定位与失效提示。
+      for (const evidence of entry.evidence) {
+        const description = await describeEvidenceSource(this.options.root, evidence);
+        await saveEvidenceLink(this.options.root, evidence, description, {
+          now: () => this.now(),
+        });
+      }
     }
     return {
       roundId: result.round.round_id,
