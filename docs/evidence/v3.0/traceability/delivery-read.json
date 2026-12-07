@@ -1,0 +1,153 @@
+{
+  "ok": true,
+  "command": "delivery read",
+  "version": "0.1.0",
+  "data": {
+    "account_id": "acc_f07_ev",
+    "sheet_id": "20260310_120000_f07e",
+    "status": "2_scripted",
+    "core_story": "借灯与修灯",
+    "files": {
+      "final_script": {
+        "label": "定稿",
+        "path": "script_final.md",
+        "exists": true,
+        "source": "file"
+      },
+      "teleprompter": {
+        "label": "提词稿",
+        "path": "prep/teleprompter.md",
+        "exists": true
+      },
+      "shot_list": {
+        "label": "拍摄清单",
+        "path": "prep/shot_list.md",
+        "exists": true
+      }
+    },
+    "final_script_text": "# 定稿标题\n\n三小时卖出三十份。\n",
+    "teleprompter_text": "提词稿正文\n",
+    "pending_shots": [
+      {
+        "kind": "missing_shot",
+        "note": "补拍借灯特写",
+        "from": "proposal",
+        "decision_id": null
+      },
+      {
+        "kind": "missing_shot",
+        "note": "补拍备用灯借出过程",
+        "from": "decision",
+        "decision_id": "dec_11112222"
+      }
+    ],
+    "facts": [
+      {
+        "evidence_id": "ev_11112222",
+        "source_kind": "reference",
+        "source_id": "ref_11112222",
+        "start_ms": 0,
+        "end_ms": 2000,
+        "quote": "早上七点开门，老客带了三个新客。",
+        "shot_note": null,
+        "locator_kind": "transcript",
+        "estimated": false,
+        "available": true,
+        "reason": "ok",
+        "source_description": {
+          "title": "三小时卖出三十份",
+          "author": "小王",
+          "source": "youtube",
+          "observed_at": "2026-03-09T00:00:00.000Z",
+          "canonical_url": "https://example.com/v1",
+          "local_asset_path": null
+        },
+        "rebind_path": null,
+        "unavailable_reason": null
+      },
+      {
+        "evidence_id": "ev_22223333",
+        "source_kind": "own_media",
+        "source_id": "own_2",
+        "start_ms": 500,
+        "end_ms": 1800,
+        "quote": null,
+        "shot_note": "志愿者把备用灯借给居民",
+        "locator_kind": "estimated",
+        "estimated": true,
+        "available": false,
+        "reason": "media_file_missing",
+        "source_description": {
+          "title": "自有素材 2",
+          "author": null,
+          "source": "user_export",
+          "observed_at": "2026-03-10T00:00:00.000Z",
+          "canonical_url": null,
+          "local_asset_path": "workspaces/acc_f07_ev/media/own-2.mp4"
+        },
+        "rebind_path": "workspaces/acc_f07_ev/media/own-2.mp4",
+        "unavailable_reason": "自有素材文件缺失：需重新绑定 workspaces/acc_f07_ev/media/own-2.mp4"
+      },
+      {
+        "evidence_id": "ev_33334444",
+        "source_kind": "reference",
+        "source_id": "ref_99990000",
+        "start_ms": 1000,
+        "end_ms": 2000,
+        "quote": "已下架参考原话",
+        "shot_note": null,
+        "locator_kind": "manual",
+        "estimated": false,
+        "available": false,
+        "reason": "reference_missing",
+        "source_description": {
+          "title": "已下架参考",
+          "author": "旧作者",
+          "source": "youtube",
+          "observed_at": "2026-02-01T00:00:00.000Z",
+          "canonical_url": "https://example.com/gone",
+          "local_asset_path": null
+        },
+        "rebind_path": null,
+        "unavailable_reason": "参考链接已失效（保留来源说明：已下架参考 · 旧作者 · youtube · 观察于 2026-02-01）；无法定位原片，请改用可访问来源或重新登记"
+      }
+    ],
+    "basis": {
+      "proposal_id": "prp_55556666",
+      "decision_id": null,
+      "angle_ids": [],
+      "reference_ids": [
+        "ref_11112222"
+      ],
+      "references": [
+        {
+          "reference_id": "ref_11112222",
+          "description": {
+            "title": "三小时卖出三十份",
+            "author": "小王",
+            "source": "youtube",
+            "observed_at": "2026-03-09T00:00:00.000Z",
+            "canonical_url": "https://example.com/v1",
+            "local_asset_path": null
+          },
+          "available": true
+        }
+      ],
+      "decisions": [
+        {
+          "decision_id": "dec_11112222",
+          "outcome": "needs_evidence",
+          "reason": "缺备用灯镜头",
+          "confirmed_facts": [],
+          "decided_at": "2026-03-10T01:00:00.000Z"
+        }
+      ]
+    },
+    "notes": [
+      "自有素材缺失：需重新绑定 workspaces/acc_f07_ev/media/own-2.mp4",
+      "事实定位为估算时间轴（ev_22223333），不得当作精确时间",
+      "事实来源参考已失效：已下架参考（保留来源说明，不静默丢失）"
+    ]
+  },
+  "warnings": []
+}
