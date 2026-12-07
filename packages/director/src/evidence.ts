@@ -263,7 +263,8 @@ export async function persistRoundEvidence(
 }
 
 /** 读取本账号证据；不存在/损坏/跨账号返回 undefined（不泄露存在性）。 */
-export async function readEvidenceRecord(  root: string,
+export async function readEvidenceRecord(
+  root: string,
   accountId: string,
   evidenceId: string,
 ): Promise<EvidenceRecord | undefined> {
