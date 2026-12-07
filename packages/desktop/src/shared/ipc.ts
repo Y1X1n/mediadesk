@@ -1233,6 +1233,12 @@ export interface MediaDeskApi {
     set(input: { name: string; value: string }): Promise<UiResult<SecureStatusDto>>;
     remove(input: { name: string }): Promise<UiResult<SecureStatusDto>>;
   };
+  providers: {
+    /** 模型配置是否已存在（供引导页提示「还需初始化模型配置」）。 */
+    status(): Promise<UiResult<{ configured: boolean }>>;
+    /** 一键初始化：config/providers.json 不存在时写入最小模板（已存在不覆盖）。 */
+    bootstrap(): Promise<UiResult<{ path: string; created: boolean; configured: true }>>;
+  };
   publish: {
     capabilities(): Promise<UiResult<{ capabilities: PublishCapabilityDto[] }>>;
     list(): Promise<UiResult<{ tasks: PublishTaskSummaryDto[] }>>;
