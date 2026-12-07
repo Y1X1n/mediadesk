@@ -154,7 +154,7 @@ interface EvidenceResolver {
 
 ## 7. 视频禁用（ADR-0017）
 
-- `render` 包保留；CLI `mdesk sheet render` 返回 `MD_FEATURE_DISABLED`（退出 1）并提示"v3.0 不提供视频生成"。
+- `render` 包保留；CLI `mdesk sheet render` 返回 `MD_CAPABILITY_DISABLED`（退出 2）并提示"v3.0 不提供视频生成"。
 - 桌面不渲染渲染/剪映入口；如历史链接进入，显示禁用说明。
 - 配置：`features.video_render=false`、`features.jianying_export=false`（默认）。
 - 恢复：改配置 + ADR 评审 + 真实验收；不得仅改开关上线。

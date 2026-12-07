@@ -7,9 +7,17 @@ interface Props {
   onRefresh(): void;
   /** v3.0：视频能力默认禁用；关闭时 Step 4–5 仅保留字幕与提词，并显示禁用说明。 */
   videoDisabled?: boolean;
+  /** 离线演示（MEDIADESK_OFFLINE=1）：脚本生成使用 fixture 引擎，非真实模型。 */
+  offlineDemo?: boolean;
 }
 
-export function WorkflowPanel({ detail, onTask, onRefresh, videoDisabled = true }: Props) {
+export function WorkflowPanel({
+  detail,
+  onTask,
+  onRefresh,
+  videoDisabled = true,
+  offlineDemo = false,
+}: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [imagePreviews, setImagePreviews] = useState<Record<string, string>>({});
@@ -90,6 +98,11 @@ export function WorkflowPanel({ detail, onTask, onRefresh, videoDisabled = true 
           <strong>Step 2 · 写稿</strong>
           <span className="muted">{isScripted || isPrepped ? '已选定' : isBrief ? '待生成' : '等待 Step 1'}</span>
         </div>
+        <p className="form-hint" data-testid="script-engine-mode">
+          {offlineDemo
+            ? '脚本生成：离线演示（fixture 引擎，不调用真实模型）'
+            : '脚本生成：真实模型（config/providers.json，provider 无关）'}
+        </p>
         {isBrief && detail.sheet.awaitingConfirmation && (
           <p className="form-hint">Step 1 尚未人工确认，请新建时勾选确认，或先完成 Step 1。</p>
         )}

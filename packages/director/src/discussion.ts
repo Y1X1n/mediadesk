@@ -62,6 +62,47 @@ function assertBasisPointsToSource(draft: ProposalDraft): void {
 }
 
 /**
+ * 同组只读：提案引用的角度/参考作品必须在本轮选择内；证据来源必须可回溯到
+ * 已附参考作品或自有素材。跨组（未选择/跨账号）引用直接拒绝，不静默放行。
+ */
+function assertSameGroupAndTraceable(
+  draft: ProposalDraft,
+  options: RunProposalRoundOptions,
+): void {
+  const allowedReferences = new Set(options.referenceIds);
+  const allowedAngles = new Set(options.angleIds);
+  for (const referenceId of draft.reference_ids) {
+    if (!allowedReferences.has(referenceId)) {
+      throw directorError(DIRECTOR_INVALID, '候选题引用了本轮未选择的参考作品（跨组拒绝）', {
+        remediation: '仅引用本轮已选择的参考作品',
+        details: { field: 'reference_ids', reference_id: referenceId },
+      });
+    }
+  }
+  for (const angleId of draft.angle_ids) {
+    if (!allowedAngles.has(angleId)) {
+      throw directorError(DIRECTOR_INVALID, '候选题引用了本轮未选择的角度（跨组拒绝）', {
+        remediation: '仅引用本轮已选择的角度',
+        details: { field: 'angle_ids', angle_id: angleId },
+      });
+    }
+  }
+  const ownMediaIds = new Set(options.ownMedia.map((segment) => segment.media_id));
+  for (const [index, evidence] of draft.evidence.entries()) {
+    const traceable =
+      evidence.source_kind === 'reference'
+        ? allowedReferences.has(evidence.source_id)
+        : ownMediaIds.has(evidence.source_id);
+    if (!traceable) {
+      throw directorError(DIRECTOR_INVALID, '证据来源不可回溯到本轮素材', {
+        remediation: '证据 source_id 必须是本轮已选的参考作品或自有素材',
+        details: { field: `evidence[${String(index)}].source_id`, source_id: evidence.source_id },
+      });
+    }
+  }
+}
+
+/**
  * 编导讨论一轮：提案 → 核查 → 复审。
  * - 提案数由可支持题决定，**允许 0 条**（零产出给缺口说明）；
  * - 核查只依据已附素材；未附素材时不得断言（引擎收到的 media 为空）；
@@ -121,6 +162,7 @@ export async function runProposalRound(
   const allFindings: VerifyFinding[] = [];
   for (const draft of drafts) {
     assertBasisPointsToSource(draft);
+    assertSameGroupAndTraceable(draft, options);
     const verify = await options.engine.verify({
       draft,
       media: options.ownMedia,
@@ -149,12 +191,21 @@ export async function runProposalRound(
       angle_ids: draft.angle_ids.length > 0 ? draft.angle_ids : options.angleIds.slice(0, 1),
       reference_ids: draft.reference_ids.length > 0 ? draft.reference_ids : options.referenceIds.slice(0, 1),
       evidence_ids: evidence.map((item) => item.evidence_id),
-      objections: [],
+      // 异议保留：提案带来的反对意见原样写入，不因状态/复审丢弃。
+      objections: (draft.objections ?? []).map((objection) => ({
+        by: objection.by,
+        reason: objection.reason,
+        at: stamp,
+      })),
       gaps: blocking.map((finding) => ({
         kind:
           finding.kind === 'shot'
             ? ('missing_shot' as const)
-            : finding.kind === 'fact' || finding.kind === 'number'
+            : finding.kind === 'speaker' ||
+                finding.kind === 'action' ||
+                finding.kind === 'object' ||
+                finding.kind === 'fact' ||
+                finding.kind === 'number'
               ? ('missing_fact' as const)
               : ('missing_time' as const),
         note: finding.detail,

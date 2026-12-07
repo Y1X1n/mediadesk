@@ -22,9 +22,11 @@ import type {
 import { NewSheetModal } from './components/NewSheetModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
+import { ScriptVersionPanel } from './components/ScriptVersionPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
+import { DataCenterPanel } from './components/DataCenterPanel';
 import { RewritePanel } from './components/RewritePanel';
 import { DeconstructPanel } from './components/DeconstructPanel';
 import { DiscussionPanel } from './components/DiscussionPanel';
@@ -554,8 +556,10 @@ export default function App() {
           <DeconstructPanel accountId={selectedAccountId} accounts={accounts} />
         </div>
       ) : (
-        <div className="three-columns">
-          <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">
+        <>
+          <DataCenterPanel accountId={selectedAccountId} />
+          <div className="three-columns">
+            <aside className="accounts-panel" data-testid="accounts-panel" aria-label="账号列表">
             <div className="panel-heading">
               <h2>账号</h2>
               <span className="panel-hint">只读</span>
@@ -829,6 +833,16 @@ export default function App() {
                   detail={detail}
                   onTask={handleTaskCreated}
                   videoDisabled={info?.capabilities.videoRender !== true}
+                  offlineDemo={info?.offline === true}
+                  onRefresh={() => {
+                    if (selectedAccountId !== null && selectedSheetId !== null) {
+                      void loadDetail(selectedAccountId, selectedSheetId);
+                    }
+                  }}
+                />
+                <ScriptVersionPanel
+                  accountId={detail.sheet.accountId}
+                  sheetId={detail.sheet.sheetId}
                   onRefresh={() => {
                     if (selectedAccountId !== null && selectedSheetId !== null) {
                       void loadDetail(selectedAccountId, selectedSheetId);
@@ -863,7 +877,8 @@ export default function App() {
               onRetry={(task) => void handleTaskRetry(task)}
             />
           </aside>
-        </div>
+          </div>
+        </>
       )}
       {showOnboarding && (
         <OnboardingModal
