@@ -7,6 +7,7 @@ import {
   createSheet,
   initAccount,
   parseSheet,
+  readScriptVersionIndex,
   resolveAccountPath,
 } from '@mediadesk/core';
 import { readAgentInfo } from '../src/main/agent.js';
@@ -65,6 +66,10 @@ describe('Step 1–3 workflow executors', () => {
         context,
       );
       expect((generated as { generated: number }).generated).toBe(3);
+      // 模型版本必须携带事实引用（供后续人工改动复核闸门）。
+      const versionIndex = await readScriptVersionIndex(root, 'acc_a', sheetId);
+      expect(versionIndex.versions).toHaveLength(3);
+      expect(versionIndex.versions.every((version) => version.fact_refs.length > 0)).toBe(true);
       const selected = await executors.sheet_select!(
         task({ accountId: 'acc_a', sheetId, variantId: 'v1' }),
         context,

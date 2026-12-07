@@ -168,4 +168,141 @@ describe('F06 脚本版本三态', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('模型版本未显式传事实时按正文派生 fact_refs（复核闸门不再空转）', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-f06-'));
+    try {
+      const model = await recordScriptVersion({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        origin: 'model',
+        author: 'model',
+        content: modelScript,
+        now: NOW,
+      });
+      expect(model.version?.fact_refs).toEqual(['今天卖了 30 份，收摊']);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('人工稿继承事实后改动确认数字：定稿被拒，确认复核后放行', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-f06-'));
+    try {
+      const model = await recordScriptVersion({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        origin: 'model',
+        author: 'model',
+        content: modelScript,
+        factRefs: ['今天卖了 30 份'],
+        now: NOW,
+      });
+      // 未显式传 factRefs → 继承上一版本已确认事实。
+      const human = await recordScriptVersion({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        origin: 'human',
+        author: 'editor',
+        content: '# 标题\n\n今天卖了 20 份，收摊。',
+        now: NOW,
+      });
+      expect(human.version?.fact_refs).toEqual(['今天卖了 30 份']);
+      expect(checkFactsChanged(human.version?.fact_refs ?? [], '# 标题\n\n今天卖了 20 份，收摊。')).toEqual([
+        { fact: '今天卖了 30 份', missing_numbers: ['30'] },
+      ]);
+
+      const blocked = await catchMdesk(
+        selectScriptVersion({
+          root,
+          accountId: ACCOUNT,
+          sheetId: SHEET,
+          versionId: human.version?.version_id as string,
+          now: NOW,
+        }),
+      );
+      expect(blocked.code).toBe('MD_SCRIPT_FACT_REVIEW_REQUIRED');
+      // 被拒时不写索引（未定稿）。
+      const untouched = await readScriptVersionIndex(root, ACCOUNT, SHEET, NOW);
+      expect(untouched.finalized).toBe(false);
+      expect(untouched.selected_version_id).toBeNull();
+
+      const confirmed = await selectScriptVersion({
+        root,
+        accountId: ACCOUNT,
+        sheetId: SHEET,
+        versionId: human.version?.version_id as string,
+        confirmFacts: true,
+        now: NOW,
+      });
+      expect(confirmed.version.finalized).toBe(true);
+      expect(confirmed.index.selected_version_id).toBe(human.version?.version_id);
+      expect(model.version?.revision).toBe(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('并发 1 人工 + 9 迟到模型（expectedRevision=0）：人工稿不丢、revision 单调', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const root = await mkdtemp(join(tmpdir(), 'mdesk-f06-race-'));
+      try {
+        const humanContent = '# 标题\n\n今天卖了 30 份，人工定稿版。';
+        const humanTask = recordScriptVersion({
+          root,
+          accountId: ACCOUNT,
+          sheetId: SHEET,
+          origin: 'human',
+          author: 'editor',
+          content: humanContent,
+          factRefs: ['今天卖了 30 份'],
+          now: NOW,
+        });
+        const modelTasks = Array.from({ length: 9 }, (_, index) =>
+          recordScriptVersion({
+            root,
+            accountId: ACCOUNT,
+            sheetId: SHEET,
+            origin: 'model',
+            author: 'model',
+            content: `# 标题\n\n模型迟到稿 ${String(index)}。`,
+            expectedRevision: 0,
+            now: NOW,
+          }),
+        );
+        const [human, ...models] = await Promise.all([humanTask, ...modelTasks]);
+        expect(human.dropped).toBe(false);
+        expect(human.version?.origin).toBe('human');
+
+        const index = await readScriptVersionIndex(root, ACCOUNT, SHEET, NOW);
+        // 人工稿必须在索引中且内容未被覆盖。
+        const storedHuman = index.versions.find((version) => version.origin === 'human');
+        expect(storedHuman?.version_id).toBe(human.version?.version_id);
+        const storedContent = await readScriptVersionContent(
+          root,
+          ACCOUNT,
+          SHEET,
+          storedHuman?.version_id as string,
+        );
+        expect(storedContent).toBe(humanContent);
+        // revision 单调且与版本数一致（无覆盖导致的编号跳变/重复）。
+        const revisions = index.versions.map((version) => version.revision);
+        expect(revisions).toEqual([...revisions].sort((left, right) => left - right));
+        expect(new Set(revisions).size).toBe(revisions.length);
+        expect(index.revision).toBe(index.versions.length);
+        // 在人工稿之后落盘的迟到模型结果必须被丢弃。
+        const humanRevision = storedHuman?.revision as number;
+        for (const late of models) {
+          if (!late.dropped) {
+            expect(late.version?.revision as number).toBeLessThan(humanRevision);
+          }
+        }
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  });
 });
