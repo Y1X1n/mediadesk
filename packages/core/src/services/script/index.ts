@@ -56,6 +56,7 @@ export type {
   SelectScriptOptions,
   SelectScriptResult,
 } from './types.js';export {
+  SCRIPT_FACT_REVIEW_REQUIRED,
   SCRIPT_STALE_VERSION,
   SCRIPT_VERSION_INVALID,
   SCRIPT_VERSIONS_DIR,
