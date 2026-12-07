@@ -11,8 +11,6 @@ import {
 } from '../src/index.js';
 import type { AdapterPrepareInput } from '../src/types.js';
 
-const NOW = () => new Date('2026-12-07T00:00:00.000Z');
-
 function png(width: number, height: number): Buffer {
   const bytes = Buffer.alloc(33);
   bytes.writeUInt32BE(0x89504e47, 0);
@@ -26,7 +24,7 @@ function png(width: number, height: number): Buffer {
   return bytes;
 }
 
-async function makeWorkspace(accountId: string): Promise<{
+async function makeWorkspace(_accountId: string): Promise<{
   root: string;
   mediaDir: string;
   videoPath: string;
