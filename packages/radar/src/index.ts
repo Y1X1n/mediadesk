@@ -71,6 +71,7 @@ export {
 export { RADAR_CSV_COLUMNS, neutralizeFormula, radarItemsToCsv } from './export.js';
 export {
   REFERENCES_ROOT,
+  SUPPORTED_REFERENCE_SOURCES,
   importReferences,
   listReferences,
   readReference,
@@ -82,6 +83,7 @@ export {
   type ReferenceListItem,
   type ReferenceListFilter,
   type SaveReferenceInput,
+  type SupportedReferenceSource,
 } from './references.js';
 export type {
   RadarAdapterQuery,

@@ -339,3 +339,33 @@ describe('参考入库：未登记源拒绝（F01 验收）', () => {
     }
   });
 });
+
+describe('SUPPORTED_REFERENCE_SOURCES（F01/#81 白名单）', () => {
+  it('包含 user_import 与已实现适配器源；未登记源整行失败且不入库', async () => {
+    const { SUPPORTED_REFERENCE_SOURCES } = await import('../src/index.js');
+    expect(SUPPORTED_REFERENCE_SOURCES).toContain('user_import');
+    const root = await mkdtemp(join(tmpdir(), 'mdesk-radar-wl-'));
+    try {
+      const content = [
+        'source,source_item_id,canonical_url,author,title,published_at,observed_at,followers,likes,saves,plays,license,usage_scope',
+        'user_import,ok-1,,作者甲,合法标题,,2026-03-01T00:00:00.000Z,1000,10,,,user_authorized,internal_reference',
+        'unregistered_src,bad-1,,作者乙,非法标题,,2026-03-01T00:00:00.000Z,1000,10,,,user_authorized,internal_reference',
+      ].join('\n');
+      const result = await importReferences({
+        root,
+        content,
+        accountId: 'acc_wl',
+        allowedSources: SUPPORTED_REFERENCE_SOURCES,
+      });
+      expect(result.added).toBe(1);
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0]).toMatchObject({ line: 3 });
+      expect(result.failed[0]?.reason).toContain('未登记源');
+      // 只有合法行入库。
+      const files = await readdir(join(root, 'public_pool', 'radar', 'references', 'items'));
+      expect(files).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

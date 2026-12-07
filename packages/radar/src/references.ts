@@ -30,6 +30,25 @@ export interface ImportReferencesResult {
   batchId: string;
 }
 
+/**
+ * 合法参考来源清单（F01 / Issue #81）。
+ *
+ * - `user_import`：团队授权的文件导入（CSV/JSON）；
+ * - `youtube` / `github` / `rss` / `commercial_api`：已实现适配器的公开/授权源。
+ *
+ * CLI 与桌面导入入口必须显式传 `allowedSources`，未登记源整行失败，不得入库。
+ * 新增适配器时同步更新本清单。
+ */
+export const SUPPORTED_REFERENCE_SOURCES = [
+  'user_import',
+  'youtube',
+  'github',
+  'rss',
+  'commercial_api',
+] as const;
+
+export type SupportedReferenceSource = (typeof SUPPORTED_REFERENCE_SOURCES)[number];
+
 export interface ImportReferencesOptions {
   root: string;
   /** CSV 文本或 JSON 文本。 */
