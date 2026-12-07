@@ -33,7 +33,8 @@
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
 - `pnpm --filter @mediadesk/desktop --filter @mediadesk/wechat test`：desktop 87 用例 + wechat 36 用例全绿
-- `pnpm test` / `pnpm test:coverage`：见 PR 记录
+- `pnpm test`：975 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.82% / branches 76.05%
 - 未运行 `e2e:desktop`（避免弹窗）。
 
 ## 未验证（需用户凭据）
