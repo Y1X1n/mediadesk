@@ -31,6 +31,20 @@ interface Media {
   exists: Set<string>;
 }
 
+/** 最小 PNG（仅签名+IHDR），供导出包尺寸校验使用。 */
+function png(width: number, height: number): Buffer {
+  const bytes = Buffer.alloc(33);
+  bytes.writeUInt32BE(0x89504e47, 0);
+  bytes.writeUInt32BE(0x0d0a1a0a, 4);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  return bytes;
+}
+
 async function makeApp(): Promise<{ appDir: string; media: Media }> {
   const appDir = await mkdtemp(join(tmpdir(), 'mdesk-pub-'));
   const mediaDir = await mkdtemp(join(tmpdir(), 'mdesk-pub-media-'));
@@ -38,8 +52,8 @@ async function makeApp(): Promise<{ appDir: string; media: Media }> {
   const absCover16x9 = join(mediaDir, 'cover-16x9.png');
   const absCover3x4 = join(mediaDir, 'cover-3x4.png');
   await writeFile(absVideo, 'video-bytes');
-  await writeFile(absCover16x9, 'cover16');
-  await writeFile(absCover3x4, 'cover34');
+  await writeFile(absCover16x9, png(1920, 1080));
+  await writeFile(absCover3x4, png(1080, 1440));
   return {
     appDir,
     media: {
@@ -343,18 +357,19 @@ describe('重试与状态机', () => {
 });
 
 describe('导出包：结构完整、校验和一致、不含密钥', () => {
-  it('export-{task_id}/ 含 manifest/video/双封面/标题/描述/标签/platforms/README/checksums', async () => {
+  it('workspaces/{acc}/exports/{task_id}/ 含 manifest/video/双封面/内容/README/checksums', async () => {
     const { appDir, media } = await makeApp();
     try {
       const queue = queueFor(appDir, media);
       const created = await queue.enqueue(input(media, { platform: 'xiaohongshu', title: '小红书标题' }));
       const exported = await exportPackage({
         task: created.task,
-        baseDir: appDir,
+        root: appDir,
         videoPath: media.absVideo,
         cover16x9Path: media.absCover16x9,
         cover3x4Path: media.absCover3x4,
       });
+      expect(exported.exportDir).toContain(join('workspaces', 'acc_pub', 'exports', created.task.task_id));
       expect(exported.files).toEqual([...EXPORT_PACKAGE_FILES]);
       const manifest = JSON.parse(
         await readFile(join(exported.exportDir, 'manifest.json'), 'utf8'),

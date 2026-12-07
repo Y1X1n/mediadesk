@@ -46,6 +46,7 @@ describe('MdeskError', () => {
     expect(new MdeskError('MD_RADAR_NOT_FOUND', '不存在').exitCode).toBe(1);
     expect(new MdeskError('MD_RADAR_CONFIG', '配置').exitCode).toBe(3);
     expect(new MdeskError('MD_WECHAT_CREDENTIAL_MISSING', '无凭据').exitCode).toBe(3);
+    expect(new MdeskError('MD_PUBLISH_MANUAL_ONLY', '仅人工').exitCode).toBe(1);
     expect(new MdeskError('MD_TASK_NOT_FOUND', '任务不存在').exitCode).toBe(1);
     expect(new MdeskError('MD_TASK_INVALID', '任务非法').exitCode).toBe(1);
     expect(new MdeskError('MD_TASK_INTERRUPTED', '任务中断').exitCode).toBe(6);

@@ -11,16 +11,24 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
+  MANUAL_ONLY_PLATFORMS,
   capabilityFor,
   capabilities,
   createFixtureAdapter,
+  isManualOnlyPlatform,
+  manualOnlyError,
   type CapabilityOptions,
   type FixtureAdapterOptions,
   type PlatformOverride,
 } from './adapters.js';
 export {
+  EXPORT_COVER_DIMENSIONS,
   EXPORT_PACKAGE_FILES,
   exportPackage,
+  readPngSize,
+  validateExportPackage,
+  type ExportManifest,
+  type ExportPackageOptions,
   type ExportPackageResult,
 } from './export.js';
 export {

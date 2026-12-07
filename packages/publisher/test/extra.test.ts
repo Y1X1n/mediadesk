@@ -14,6 +14,19 @@ import { parsePublishTask } from '@mediadesk/core';
 const CONTENT = 'c'.repeat(64);
 const NOW = () => new Date('2026-01-08T00:00:00.000Z');
 
+function png(width: number, height: number): Buffer {
+  const bytes = Buffer.alloc(33);
+  bytes.writeUInt32BE(0x89504e47, 0);
+  bytes.writeUInt32BE(0x0d0a1a0a, 4);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  bytes[24] = 8;
+  bytes[25] = 6;
+  return bytes;
+}
+
 function makeInput(overrides: Partial<PublishTaskInput> = {}): PublishTaskInput {
   return {
     platform: 'youtube',
@@ -175,20 +188,29 @@ describe('补充分支：能力/适配器/队列边界', () => {
     }
   });
 
-  it('导出：未知错误包装 MD_PUBLISH_EXPORT_FAILED（源目录被占用）', async () => {
+  it('导出：账号 exports 目录生成完整包', async () => {
     const { appDir, queue } = await makeQueue();
+    const mediaDir = await mkdtemp(join(tmpdir(), 'mdesk-pub-extra-media-'));
     try {
       const created = await queue.enqueue(makeInput());
+      const videoPath = join(mediaDir, 'video.mp4');
+      const cover16x9Path = join(mediaDir, 'cover-16x9.png');
+      const cover3x4Path = join(mediaDir, 'cover-3x4.png');
+      await writeFile(videoPath, 'video-bytes');
+      await writeFile(cover16x9Path, png(1920, 1080));
+      await writeFile(cover3x4Path, png(1080, 1440));
       const result = await exportPackage({
         task: created.task,
-        baseDir: appDir,
-        videoPath: join(appDir, 'publish', 'tasks', `${created.task.task_id}.json`),
-        cover16x9Path: join(appDir, 'publish', 'tasks', `${created.task.task_id}.json`),
-        cover3x4Path: join(appDir, 'publish', 'tasks', `${created.task.task_id}.json`),
+        root: appDir,
+        videoPath,
+        cover16x9Path,
+        cover3x4Path,
       });
-      expect(result.files.length).toBeGreaterThan(0);
+      expect(result.files).toContain('content.json');
+      expect(result.exportDir).toContain(join('workspaces', 'acc_extra', 'exports', created.task.task_id));
     } finally {
       await rm(appDir, { recursive: true, force: true });
+      await rm(mediaDir, { recursive: true, force: true });
     }
   });
 });
