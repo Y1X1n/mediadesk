@@ -4,8 +4,11 @@ import { safeStorage } from 'electron';
 import {
   MdeskError,
   WECHAT_THEME_LABELS,
+  atomicWriteJson,
   parseSheet,
+  parseWechatArticle,
   resolveSheetPath,
+  toMdeskError,
 } from '@mediadesk/core';
 import {
   ConnectorStore,
@@ -16,19 +19,34 @@ import {
 import {
   WechatApiClient,
   assertNoScript,
+  buildTitlesFor,
+  buildWechatArticle,
   buildWechatCover,
+  exportWechatArticle,
+  humanizeMarkdown,
+  importWechatMarkdown,
+  isWechatTheme,
+  previewThemes,
   publishWechatArticle,
   readWechatArticle,
+  wechatContentHash,
   type FetchLike,
   type WechatCoverUpload,
+  type WechatHumanizeEngine,
   type WechatPublishStep,
 } from '@mediadesk/wechat';
+import { WECHAT_THEMES, type WechatTheme } from '@mediadesk/core';
 import type {
   WechatArticlePreviewDto,
   WechatCredentialStatusDto,
+  WechatExportResultDto,
+  WechatGenerateInput,
+  WechatGenerateResultDto,
   WechatPublishInput,
   WechatPublishProgressDto,
   WechatPublishResultDto,
+  WechatReadbackDto,
+  WechatThemePreviewDto,
 } from '../shared/ipc.js';
 
 const WECHAT_PLATFORM = 'wechat_mp';
@@ -45,6 +63,8 @@ export interface WechatDataOptions {
   connectorStoreFactory?: (secrets: SafeStorageSecretStore) => ConnectorStore;
   /** 发布进度仅经 main → IPC 事件发送；不含密钥。 */
   onProgress?: (event: WechatPublishProgressDto) => void;
+  /** 人味改写引擎（可选）；未注入时改写明确禁用，不伪造。 */
+  humanizeEngine?: WechatHumanizeEngine;
 }
 
 interface CredentialInspection {
@@ -100,6 +120,7 @@ export class WechatData {
   private readonly secretStoreFactory: () => SafeStorageSecretStore;
   private readonly connectorStoreFactory: (secrets: SafeStorageSecretStore) => ConnectorStore;
   private readonly onProgress: ((event: WechatPublishProgressDto) => void) | undefined;
+  private readonly humanizeEngine: WechatHumanizeEngine | undefined;
   private secrets: SafeStorageSecretStore | undefined;
   private store: ConnectorStore | undefined;
   private readonly inFlight = new Map<string, Promise<WechatPublishResultDto>>();
@@ -126,6 +147,7 @@ export class WechatData {
           ...(options.now === undefined ? {} : { now: options.now }),
         }));
     this.onProgress = options.onProgress;
+    this.humanizeEngine = options.humanizeEngine;
   }
 
   private secretStore(): SafeStorageSecretStore {
@@ -250,7 +272,133 @@ export class WechatData {
       coverMediaId: article.cover_media_id ?? null,
       publishId: article.publish_id ?? null,
       readbackUrl: article.readback_url ?? null,
+      lastError: article.last_error ?? null,
     };
+  }
+
+  /**
+   * 导入正文（md/txt 字符串）→ 人味改写（可选）→ 排版 → 6 标题 → 2.35:1 封面 → 写 wechat_article.json。
+   * 不调用微信 API；不覆盖已有人工修改：仅在显式 overwrite 时重写（默认拒绝覆盖已定稿正文）。
+   */
+  async generate(input: WechatGenerateInput): Promise<WechatGenerateResultDto> {
+    let source = input.source;
+    if (input.humanize === true) {
+      if (this.humanizeEngine === undefined) {
+        throw new MdeskError('MD_WECHAT_ENGINE_FAILED', '未注入人味改写引擎，改写已禁用', {
+          remediation: '在 providers.json 配置改写引擎，或关闭改写后直接排版',
+          details: { reason: 'engine_missing' },
+        });
+      }
+      source = await humanizeMarkdown(source, {
+        engine: this.humanizeEngine,
+        accountId: input.accountId,
+        sheetId: input.sheetId,
+      });
+    }
+    const imported = importWechatMarkdown({ source });
+    if (!isWechatTheme(input.theme)) {
+      throw new MdeskError('MD_WECHAT_INVALID', '排版主题非法', {
+        details: { field: 'theme', theme: input.theme },
+      });
+    }
+    const theme: WechatTheme = input.theme;
+    const built = await buildWechatArticle({
+      root: this.root,
+      accountId: input.accountId,
+      sheetId: input.sheetId,
+      title: input.title,
+      author: input.author,
+      digest: input.digest,
+      theme,
+      parsed: imported.parsed,
+      now: this.now,
+    });
+    const previews = previewThemes(imported.parsed, WECHAT_THEMES);
+    return {
+      articleId: built.article.article_id,
+      articlePath: built.articlePath,
+      title: built.article.title,
+      theme: built.article.theme,
+      titles: built.article.title_candidates.map((candidate) => candidate.title),
+      images: built.article.images.length,
+      cover: { width: built.cover.width, height: built.cover.height, ratio: built.cover.ratio },
+      warnings: [...imported.warnings, ...built.warnings],
+      themes: previews.map(
+        (preview): WechatThemePreviewDto => ({
+          theme: preview.theme,
+          label: preview.label,
+          html: preview.html,
+        }),
+      ),
+    };
+  }
+
+  /** 重新生成 6 组标题候选（基于已存文章的标题与首段）。 */
+  async titleCandidates(input: { accountId: string; sheetId: string }): Promise<{ titles: string[] }> {
+    const article = await readWechatArticle(this.root, input.accountId, input.sheetId);
+    const imported = importWechatMarkdown({ source: article.html });
+    const titles = buildTitlesFor(article.title, imported.parsed).map((candidate) => candidate.title);
+    return { titles };
+  }
+
+  /** 重新生成 2.35:1 封面 SVG（纯本地模板；不调用微信）。 */
+  async cover(input: { accountId: string; sheetId: string }): Promise<{ svg: string; width: number; height: number; ratio: number }> {
+    const article = await readWechatArticle(this.root, input.accountId, input.sheetId);
+    const plan = buildWechatCover({ title: article.title, author: article.author, theme: article.theme });
+    return { svg: plan.svg, width: plan.width, height: plan.height, ratio: plan.ratio };
+  }
+
+  /** 导出 HTML/封面/图片清单/ZIP（仅本地；不调用微信）。 */
+  async export(input: { accountId: string; sheetId: string }): Promise<WechatExportResultDto> {
+    const article = await readWechatArticle(this.root, input.accountId, input.sheetId);
+    const plan = buildWechatCover({ title: article.title, author: article.author, theme: article.theme });
+    const result = await exportWechatArticle({
+      root: this.root,
+      accountId: input.accountId,
+      sheetId: input.sheetId,
+      article,
+      cover: plan,
+    });
+    return {
+      exportDir: result.exportDir,
+      zipPath: result.zipPath,
+      files: result.files,
+    };
+  }
+
+  /** 回读发布状态（需凭据；无凭据返回 MD_WECHAT_CREDENTIAL_MISSING）。 */
+  async readback(input: { accountId: string; sheetId: string }): Promise<WechatReadbackDto> {
+    const article = await readWechatArticle(this.root, input.accountId, input.sheetId);
+    if (article.publish_id === null || article.publish_id === undefined) {
+      throw new MdeskError('MD_WECHAT_INVALID', '文章尚未提交发布，无可回读的 publish_id', {
+        remediation: '先提交发布，再回读状态',
+        details: { sheet_id: input.sheetId },
+      });
+    }
+    const credentials = await this.credentialsFor(input.accountId);
+    const client = new WechatApiClient({ credentials, fetchImpl: this.fetchImpl, now: this.now });
+    const state = await client.getPublishStatus(article.publish_id);
+    return {
+      publishId: article.publish_id,
+      status: state.status,
+      statusLabel: state.statusLabel,
+      articleUrl: state.articleUrl,
+      failReason: state.failReason,
+    };
+  }
+
+  /** 记录脱敏失败码（仅错误码，不含密钥/请求体），供 UI 展示降级与重试。 */
+  private async recordLastError(accountId: string, sheetId: string, code: string): Promise<void> {
+    try {
+      const article = await readWechatArticle(this.root, accountId, sheetId);
+      const path = resolveSheetPath(this.root, accountId, sheetId, 'wechat_article.json', 'wechat_article');
+      await atomicWriteJson(
+        path,
+        parseWechatArticle({ ...article, last_error: code, updated_at: this.now().toISOString() }),
+      );
+    } catch {
+      // 记录失败不影响原始错误抛出。
+    }
   }
 
   /** 从制片单筹备的封面图（需 jpg/png）读取上传素材；不经渲染进程。 */
@@ -303,12 +451,13 @@ export class WechatData {
     const localTotal = article.images.filter((image) => !image.external).length;
     const externalTotal = article.images.length - localTotal;
 
-    // 已发布成功且文章未被改写：直接返回既有结果，重复点击不再次提交。
+    // 已发布成功且内容未变（按内容哈希）：直接返回既有结果，重复点击不再次提交。
     if (
       input.action === 'publish' &&
       article.status === 'ready' &&
       article.publish_id !== null &&
-      article.publish_id !== undefined
+      article.publish_id !== undefined &&
+      article.published_content_hash === wechatContentHash(article)
     ) {
       return {
         articleId: article.article_id,
@@ -338,24 +487,32 @@ export class WechatData {
       article.cover_media_id === null || article.cover_media_id === undefined
         ? await this.findCover(input.accountId, input.sheetId)
         : undefined;
-    const result = await publishWechatArticle({
-      root: this.root,
-      accountId: input.accountId,
-      sheetId: input.sheetId,
-      client,
-      publish: input.action === 'publish',
-      ...(cover === undefined ? {} : { cover }),
-      onProgress: (progress) => {
-        this.onProgress?.({
-          accountId: input.accountId,
-          sheetId: input.sheetId,
-          step: progress.step,
-          label: STEP_LABELS[progress.step],
-          ...(progress.index === undefined ? {} : { index: progress.index }),
-          ...(progress.total === undefined ? {} : { total: progress.total }),
-        });
-      },
-    });
+    let result: Awaited<ReturnType<typeof publishWechatArticle>>;
+    try {
+      result = await publishWechatArticle({
+        root: this.root,
+        accountId: input.accountId,
+        sheetId: input.sheetId,
+        client,
+        publish: input.action === 'publish',
+        ...(cover === undefined ? {} : { cover }),
+        onProgress: (progress) => {
+          this.onProgress?.({
+            accountId: input.accountId,
+            sheetId: input.sheetId,
+            step: progress.step,
+            label: STEP_LABELS[progress.step],
+            ...(progress.index === undefined ? {} : { index: progress.index }),
+            ...(progress.total === undefined ? {} : { total: progress.total }),
+          });
+        },
+      });
+    } catch (error) {
+      // 失败保留已上传映射/草稿（publish 内部已逐张写回）；只记录脱敏失败原因，供 UI 降级/重试。
+      const normalized = error instanceof MdeskError ? error : toMdeskError(error);
+      await this.recordLastError(input.accountId, input.sheetId, normalized.code);
+      throw error;
+    }
     return {
       articleId: result.articleId,
       draftMediaId: result.draftMediaId,

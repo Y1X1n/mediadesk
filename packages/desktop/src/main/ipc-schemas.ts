@@ -70,6 +70,18 @@ export const wechatPublishSchema = sheetInput
   .extend({ action: z.enum(['draft', 'publish']) })
   .strict();
 
+/** 公众号导入/排版：正文为字符串，不传路径；主题与字段长度严格限制。 */
+export const wechatGenerateSchema = sheetInput
+  .extend({
+    source: z.string().min(1).max(200_000),
+    title: z.string().min(1).max(32),
+    author: z.string().min(1).max(16),
+    digest: z.string().min(1).max(120),
+    theme: z.enum(['minimal', 'magazine', 'warm', 'tech', 'editorial']),
+    humanize: z.boolean().optional(),
+  })
+  .strict();
+
 export const taskFilterSchema = z
   .object({
     status: z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']).optional(),
