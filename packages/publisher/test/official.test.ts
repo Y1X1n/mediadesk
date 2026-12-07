@@ -51,20 +51,41 @@ async function catchMdesk(promise: Promise<unknown>): Promise<MdeskError> {
 
 const video = async (): Promise<Uint8Array> => new Uint8Array([1, 2, 3]);
 
+function resumableFetch(
+  uploadHandler: (url: string, init?: RequestInit) => Response | Promise<Response> = () => jsonResponse({ id: 'yt-123' }),
+  initHandler: (url: string, init?: RequestInit) => Response | Promise<Response> = () =>
+    new Response('', { status: 200, headers: { location: 'https://upload.googleapis.com/session/yt-1' } }),
+): { calls: Array<{ url: string; init?: RequestInit }>; fetchImpl: FetchLike } {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetchImpl: FetchLike = (url, init) => {
+    calls.push({ url, ...(init === undefined ? {} : { init }) });
+    return init?.method === 'POST' ? initHandler(url, init) : uploadHandler(url, init);
+  };
+  return { calls, fetchImpl };
+}
+
 describe('YouTube 适配器', () => {
-  it('上传成功 → externalId；标题 >100 拒绝；配额 403 → MD_PUBLISH_QUOTA_EXCEEDED', async () => {
-    const { fetchImpl } = recorder(() => jsonResponse({ id: 'yt-123' }));
+  it('resumable 两段式上传：init 带元数据/Length，PUT 带 Content-Range；标题 >100 拒绝；配额 403', async () => {
+    const { fetchImpl, calls } = resumableFetch();
     const adapter = new YouTubeAdapter({ credentials: CRED, fetchImpl, readVideo: video });
     const result = await adapter.publish(INPUT);
     expect(result.externalId).toBe('yt-123');
     expect(result.status).toBe('succeeded');
+    expect(result.detail).toMatchObject({ uploadType: 'resumable' });
+
+    expect(calls[0]?.url).toContain('uploadType=resumable');
+    expect(String(calls[0]?.init?.body)).toContain('"title":"修灯的一天"');
+    expect((calls[0]?.init?.headers as Record<string, string>)['x-upload-content-length']).toBe('3');
+    expect(calls[1]?.url).toBe('https://upload.googleapis.com/session/yt-1');
+    expect(calls[1]?.init?.method).toBe('PUT');
+    expect((calls[1]?.init?.headers as Record<string, string>)['content-range']).toBe('bytes 0-2/3');
 
     const tooLong = await catchMdesk(
       adapter.prepare({ ...INPUT, title: 'x'.repeat(101) }),
     );
     expect(tooLong.code).toBe('MD_PUBLISH_TITLE_TOO_LONG');
 
-    const quota = recorder(() =>
+    const quota = resumableFetch(undefined, () =>
       jsonResponse({ error: { errors: [{ reason: 'quotaExceeded' }] } }, 403),
     );
     const quotaAdapter = new YouTubeAdapter({ credentials: CRED, fetchImpl: quota.fetchImpl, readVideo: video });
@@ -72,7 +93,37 @@ describe('YouTube 适配器', () => {
     expect(quotaError.code).toBe('MD_PUBLISH_QUOTA_EXCEEDED');
   });
 
-  it('认证 401 不重试（单次）；429 退避重试 ≤2 后成功；无凭据拒绝', async () => {
+  it('308 分块继续；缺少 Location 拒绝；同一 idempotencyKey 不重复上传', async () => {
+    const data = new Uint8Array([1, 2, 3]);
+    let uploads = 0;
+    const chunked = resumableFetch(() => {
+      uploads += 1;
+      return uploads === 1 ? new Response('', { status: 308 }) : jsonResponse({ id: 'yt-chunked' });
+    });
+    const adapter = new YouTubeAdapter({
+      credentials: CRED,
+      fetchImpl: chunked.fetchImpl,
+      readVideo: async () => data,
+      chunkSizeBytes: 2,
+    });
+    const result = await adapter.publish(INPUT);
+    expect(result.externalId).toBe('yt-chunked');
+    const ranges = chunked.calls
+      .filter((call) => call.init?.method === 'PUT')
+      .map((call) => (call.init?.headers as Record<string, string>)['content-range']);
+    expect(ranges).toEqual(['bytes 0-1/3', 'bytes 2-2/3']);
+
+    const noLocation = resumableFetch(undefined, () => new Response('', { status: 200 }));
+    const missing = new YouTubeAdapter({ credentials: CRED, fetchImpl: noLocation.fetchImpl, readVideo: video });
+    expect((await catchMdesk(missing.publish(INPUT))).code).toBe('MD_PUBLISH_UPLOAD_FAILED');
+
+    const before = chunked.calls.length;
+    const again = await adapter.publish(INPUT);
+    expect(again).toEqual(result);
+    expect(chunked.calls.length).toBe(before);
+  });
+
+  it('认证 401 不重试（单次）；429 退避重试 ≤2 后成功/耗尽映射；无凭据拒绝', async () => {
     let calls = 0;
     const authFetch: FetchLike = () => {
       calls += 1;
@@ -84,19 +135,32 @@ describe('YouTube 适配器', () => {
     expect(calls).toBe(1);
 
     let attempts = 0;
-    const rateFetch: FetchLike = () => {
+    const rate = resumableFetch(undefined, () => {
       attempts += 1;
-      return attempts < 3 ? jsonResponse({}, 429) : jsonResponse({ id: 'yt-after-retry' });
-    };
+      return attempts < 3 ? new Response('', { status: 429 }) : new Response('', { status: 200, headers: { location: 'https://session/retry' } });
+    });
     const retryAdapter = new YouTubeAdapter({
       credentials: CRED,
-      fetchImpl: rateFetch,
+      fetchImpl: rate.fetchImpl,
       readVideo: video,
       sleep: async () => undefined,
     });
     const ok = await retryAdapter.publish(INPUT);
-    expect(ok.externalId).toBe('yt-after-retry');
+    expect(ok.externalId).toBe('yt-123');
     expect(attempts).toBe(3);
+
+    let exhausted = 0;
+    const limited = new YouTubeAdapter({
+      credentials: CRED,
+      fetchImpl: async () => {
+        exhausted += 1;
+        return new Response('', { status: 429 });
+      },
+      readVideo: video,
+      sleep: async () => undefined,
+    });
+    expect((await catchMdesk(limited.publish(INPUT))).code).toBe('MD_PUBLISH_RATE_LIMITED');
+    expect(exhausted).toBe(3);
 
     const noCred = new YouTubeAdapter({ credentials: null, fetchImpl: authFetch, readVideo: video });
     expect((await catchMdesk(noCred.publish(INPUT))).code).toBe('MD_PUBLISH_CREDENTIAL_MISSING');
@@ -132,6 +196,11 @@ describe('X 适配器', () => {
     expect(result.detail).toMatchObject({ billing: 'per_call' });
     expect(calls.some((url) => url.includes('/2/media/upload'))).toBe(true);
     expect(calls.some((url) => url.includes('/2/tweets'))).toBe(true);
+
+    const callsAfterFirst = calls.length;
+    const again = await adapter.publish({ ...INPUT, platform: 'x' });
+    expect(again).toEqual(result);
+    expect(calls.length).toBe(callsAfterFirst);
 
     const tooLong = await catchMdesk(adapter.prepare({ ...INPUT, platform: 'x', title: 'x', body: 'y'.repeat(280) }));
     expect(tooLong.code).toBe('MD_PUBLISH_TITLE_TOO_LONG');
