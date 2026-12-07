@@ -94,7 +94,7 @@
 - 结构：`{schema_version:1, date, limits:{...}, used:{asr_minutes, tts_chars, ocr_pages, search_calls, fetch_calls, cny_by_tool}, reservations:[], usage:[]}`。
 - **迁移**：ASR 既有 `asr-YYYY-MM-DD.json` 只读兼容；首次写入 v3 账本时把当日 ASR 用量并入，旧文件保留不再更新。
 - 预留/结算/退回：`reserve → commit | rollback`，`reservation_id` 幂等；超时 15 分钟自动回收。
-- 请求前检查；超限返回 `MD_DS_BUDGET` 并给出"剩余额度/重置时间"，不静默降级。
+- 请求前检查；超限返回 `MD_DS_TOOLS_BUDGET` 并给出"剩余额度/重置时间"，不静默降级。
 
 ## 3. ASR：无时间戳的确定性处理
 
