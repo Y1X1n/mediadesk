@@ -23,6 +23,7 @@ import { NewSheetModal } from './components/NewSheetModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { WorkflowPanel } from './components/WorkflowPanel';
 import { ScriptVersionPanel } from './components/ScriptVersionPanel';
+import { DeliveryPanel } from './components/DeliveryPanel';
 import { TaskPanel } from './components/TaskPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { RadarPanel } from './components/RadarPanel';
@@ -853,6 +854,10 @@ export default function App() {
                       void loadDetail(selectedAccountId, selectedSheetId);
                     }
                   }}
+                />
+                <DeliveryPanel
+                  accountId={detail.sheet.accountId}
+                  sheetId={detail.sheet.sheetId}
                 />
                 {artifactPreview !== null && (
                   <div className="artifact-preview" data-testid="artifact-preview">

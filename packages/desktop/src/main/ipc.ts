@@ -11,6 +11,7 @@ import type {
   UiResult,
 } from '../shared/ipc.js';
 import { readAccountList, readArtifactPreview, readSheetDetail, readSheetList } from './data.js';
+import { readSheetDelivery } from './delivery.js';
 import { readAgentInfo } from './agent.js';
 import { DeconstructData } from './deconstruct.js';
 import { ConnectorData } from './connectors.js';
@@ -189,6 +190,13 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       const input = parseInput(artifactPreviewInputSchema, payload);
       return readArtifactPreview(context.root, input.accountId, input.sheetId, input.path);
+    });
+  });
+
+  ipcMain.handle('mdesk:sheet:delivery', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(sheetInput, payload);
+      return readSheetDelivery(context.root, input);
     });
   });
 
