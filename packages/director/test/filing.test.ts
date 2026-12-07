@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { initAccount, parseProposal, parseSheet } from '@mediadesk/core';
+import { MdeskError, initAccount, parseProposal, parseSheet } from '@mediadesk/core';
 import {
   decideProposal,
   fileProposal,
@@ -192,6 +192,39 @@ describe('F05 立项补充分支', () => {
       const again = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
       expect(again.created).toBe(false);
       expect(again.sheetId).toBe(first.sheetId);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('落盘提案失败：回滚新建 sheet（目录数不变）、保留错误码、提案仍 approved', async () => {
+    const root = await setup();
+    try {
+      await approve(root);
+      const sheetsDir = join(root, 'workspaces', ACCOUNT, 'sheets');
+      const before = await readdir(sheetsDir);
+
+      const failure = new MdeskError('MD_IO_ATOMIC', '提案写入失败', { exitCode: 6 });
+      const error = await fileProposal(root, {
+        accountId: ACCOUNT,
+        proposalId: PROPOSAL_ID,
+        now: NOW,
+        saveProposalFn: () => Promise.reject(failure),
+      }).catch((caught: unknown) => caught);
+      expect(error).toBe(failure);
+      expect((error as MdeskError).code).toBe('MD_IO_ATOMIC');
+
+      // 不得留下孤儿 sheet。
+      expect((await readdir(sheetsDir)).sort()).toEqual(before.sort());
+      // 提案状态未被改成 filed（仍 approved、sheet_id 空）。
+      const after = await readProposal(root, ACCOUNT, PROPOSAL_ID);
+      expect(after?.status).toBe('approved');
+      expect(after?.sheet_id ?? null).toBeNull();
+
+      // 失败后恢复（正常 saveProposal）：重新立项只产生一张 sheet。
+      const recovered = await fileProposal(root, { accountId: ACCOUNT, proposalId: PROPOSAL_ID, now: NOW });
+      expect(recovered.created).toBe(true);
+      expect((await readdir(sheetsDir)).sort()).toEqual([recovered.sheetId]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
