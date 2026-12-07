@@ -13,6 +13,7 @@ import {
 import {
   EvidenceResolver,
   buildSheetDelivery,
+  getDelivery,
   decideProposal,
   describeUnavailable,
   resolveEvidenceLink,
@@ -203,7 +204,7 @@ describe('F07 事实定位与失效提示', () => {
       });
       expect(brokenReference).toMatchObject({
         available: false,
-        reason: 'reference_missing',
+        reason: 'reference_unavailable',
         source_id: REFERENCE_ID,
       });
       expect(brokenReference.source_description?.title).toBe('三小时卖出三十份');
@@ -214,7 +215,7 @@ describe('F07 事实定位与失效提示', () => {
       });
       expect(missingMedia).toMatchObject({
         available: false,
-        reason: 'media_file_missing',
+        reason: 'media_missing',
         rebind_path: `workspaces/${ACCOUNT}/media/missing.mp4`,
       });
 
@@ -290,7 +291,7 @@ describe('F07 EvidenceResolver（DEV_SPEC §5 接口）', () => {
 
       // 素材文件缺失 → 重新绑定说明。
       const missing = await resolveEvidenceLink(root, { accountId: ACCOUNT, evidenceId: 'ev_22223333' });
-      expect(describeUnavailable({ ...missing, available: false, reason: 'media_file_missing' })).toContain(
+      expect(describeUnavailable({ ...missing, available: false, reason: 'media_missing' })).toContain(
         '重新绑定',
       );
     } finally {
@@ -300,6 +301,19 @@ describe('F07 EvidenceResolver（DEV_SPEC §5 接口）', () => {
 });
 
 describe('F07 交付视图', () => {
+  it('getDelivery 与 buildSheetDelivery 等价（DEV_SPEC 入口名）', async () => {
+    const { root } = await setup();
+    try {
+      await seedReference(root);
+      await saveEvidenceLink(root, link({}), description(), { now: NOW });
+      const viaAlias = await getDelivery(root, { accountId: ACCOUNT, sheetId: SHEET });
+      const viaBuild = await buildSheetDelivery(root, { accountId: ACCOUNT, sheetId: SHEET });
+      expect(viaAlias).toEqual(viaBuild);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('汇总四类交付物、待补镜头与立项依据；旧单兼容；无证据明确说明', async () => {
     const { root } = await setup();
     try {
@@ -356,7 +370,7 @@ describe('F07 交付视图', () => {
       expect(view.facts.find((fact) => fact.evidence_id === 'ev_11112222')?.available).toBe(true);
       expect(view.facts.find((fact) => fact.evidence_id === 'ev_44445555')).toMatchObject({
         available: false,
-        reason: 'reference_missing',
+        reason: 'reference_unavailable',
         estimated: true,
       });
       expect(view.basis.proposal_id).toBe(PROPOSAL_ID);

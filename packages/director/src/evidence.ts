@@ -56,13 +56,7 @@ export interface EvidenceResolution {
   /** 估算时间轴必须显式标注，不得当精确时间。 */
   estimated: boolean;
   available: boolean;
-  reason:
-    | 'ok'
-    | 'evidence_missing'
-    | 'reference_missing'
-    | 'media_missing'
-    | 'media_file_missing'
-    | null;
+  reason: 'ok' | 'evidence_missing' | 'reference_unavailable' | 'media_missing' | null;
   /** 失效时保留来源说明（不静默丢）。 */
   source_description: EvidenceSourceDescription | null;
   /** 自有素材缺失时需重新绑定的工作区相对文件路径。 */
@@ -278,8 +272,8 @@ async function fileExists(root: string, relativePath: string): Promise<boolean> 
 
 /**
  * 事实定位查询（F07）：证据片段 → 参考作品当前段落/自有素材文件。
- * - 参考失效：available=false + reference_missing，保留 source_description。
- * - 素材缺失：available=false + media_file_missing，给出 rebind_path。
+ * - 参考失效：available=false + reference_unavailable，保留 source_description。
+ * - 素材缺失：available=false + media_missing，给出 rebind_path。
  * - 估算定位：estimated=true，UI 必须标注。
  */
 export async function resolveEvidenceLink(
@@ -312,7 +306,7 @@ export async function resolveEvidenceLink(
     if (current === undefined) {
       return {
         ...base,
-        reason: 'reference_missing',
+        reason: 'reference_unavailable',
         source_description: record.source_description,
       };
     }
@@ -338,7 +332,7 @@ export async function resolveEvidenceLink(
     }
     return {
       ...base,
-      reason: 'media_file_missing',
+      reason: 'media_missing',
       source_description: description,
       rebind_path: assetPath,
     };
@@ -357,7 +351,7 @@ export function describeUnavailable(resolution: EvidenceResolution): string | nu
     return null;
   }
   switch (resolution.reason) {
-    case 'reference_missing': {
+    case 'reference_unavailable': {
       const description = resolution.source_description;
       const parts = [
         description?.title ?? '标题未知',
@@ -369,10 +363,8 @@ export function describeUnavailable(resolution: EvidenceResolution): string | nu
       ].filter((part): part is string => part !== null);
       return `参考链接已失效（保留来源说明：${parts.join(' · ')}）；无法定位原片，请改用可访问来源或重新登记`;
     }
-    case 'media_file_missing':
-      return `自有素材文件缺失：需重新绑定 ${resolution.rebind_path ?? resolution.source_id ?? '未知素材'}`;
     case 'media_missing':
-      return `自有素材未登记绑定文件：需重新绑定 ${resolution.rebind_path ?? resolution.source_id ?? '未知素材'}`;
+      return `自有素材缺失（文件不存在或未绑定）：需重新绑定 ${resolution.rebind_path ?? resolution.source_id ?? '未知素材'}`;
     case 'evidence_missing':
       return '证据不存在或不属于该账号';
     default:
