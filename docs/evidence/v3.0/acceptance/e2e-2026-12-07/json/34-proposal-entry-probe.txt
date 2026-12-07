@@ -1,0 +1,14 @@
+$ mdesk proposal decide --account acc_repair --proposal prp_00000000 --outcome approve --reason 验收 --by chief --root . --json
+{"ok":false,"command":"proposal decide","version":"0.1.0","error":{"code":"MD_DIRECTOR_NOT_FOUND","message":"提案不存在或不属于该账号","details":{"proposal_id":"prp_00000000"}},"warnings":[]}
+[MD_DIRECTOR_NOT_FOUND] 提案不存在或不属于该账号
+EXIT=1
+
+$ mdesk proposal adopt --account acc_repair --proposal prp_00000000 --root . --json
+{"ok":false,"command":"proposal adopt","version":"0.1.0","error":{"code":"MD_DIRECTOR_NOT_FOUND","message":"提案不存在或不属于该账号","details":{"proposal_id":"prp_00000000"}},"warnings":[]}
+[MD_DIRECTOR_NOT_FOUND] 提案不存在或不属于该账号
+EXIT=1
+
+$ mdesk proposal --help（仅 adopt/decide，无 discuss）
+Commands:
+  adopt [options]   立项：把已批准提案转为 1_brief 制片单（幂等，连续点击只建一张）
+  decide [options]  人工裁决：主编对提案立项/待补/淘汰（保留异议与理由；--history 查看历史）

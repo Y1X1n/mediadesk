@@ -1,0 +1,4 @@
+$ mdesk angle extract --account acc_repair --reference ref_2836615f --root . --json   # 缺 --segments/--from-sheet
+{"ok":false,"command":"angle extract","version":"0.1.0","error":{"code":"MD_DIRECTOR_INVALID","message":"缺少来源段落","remediation":"提供 --from-sheet（拆解报告）或 --segments（转写段落文件），不伪造时间轴","details":{"field":"source"}},"warnings":[]}
+[MD_DIRECTOR_INVALID] 缺少来源段落
+EXIT=1

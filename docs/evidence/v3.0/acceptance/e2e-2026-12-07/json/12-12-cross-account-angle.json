@@ -1,0 +1,1 @@
+{"ok":false,"command":"angle extract","version":"0.1.0","error":{"code":"MD_DIRECTOR_NOT_FOUND","message":"参考作品不存在或不属于该账号","remediation":"先用 mdesk radar import / 留作参考写入该账号的参考作品","details":{"reference_id":"ref_2836615f"}},"warnings":[]}

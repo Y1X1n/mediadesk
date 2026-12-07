@@ -1,0 +1,3 @@
+$ mdesk materials import --file inputs/shorts.json --account acc_repair  --root .
+已导入 3 条素材元数据
+EXIT=0

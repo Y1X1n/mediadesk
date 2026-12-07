@@ -1,0 +1,4 @@
+$ mdesk script version --account acc_repair --sheet 20261207_144817_ed9a --list  --root .
+sv_e5e210cc [model] rev1 script_versions/sv_e5e210cc.md
+sv_478646f9 [human] rev2 script_versions/sv_478646f9.md
+EXIT=0

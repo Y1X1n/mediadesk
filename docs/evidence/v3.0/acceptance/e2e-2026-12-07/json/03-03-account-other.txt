@@ -1,0 +1,2 @@
+$ mdesk account init --id acc_other --mode 2 --name 邻里观察 --role 社区观察员 --audience 同城居民 --json --root .
+EXIT=0

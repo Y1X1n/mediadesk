@@ -1,0 +1,2 @@
+$ mdesk angle extract --account acc_repair --reference ref_6c552583 --segments inputs/segments-fix.json --save --json --root .
+EXIT=0

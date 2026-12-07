@@ -1,0 +1,3 @@
+$ mdesk materials list --account acc_other  --root .
+公海素材 0 条
+EXIT=0

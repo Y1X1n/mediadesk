@@ -1,0 +1,2 @@
+$ mdesk materials list --account acc_other --json --root .
+EXIT=0

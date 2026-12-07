@@ -1,0 +1,5 @@
+警告: config.providers: config/providers.json 不存在
+警告: config.blacklist: config/deai_blacklist.json 不存在
+警告: jianying.dir: 未找到剪映草稿目录
+警告: templates.dir: templates/ 目录不存在
+EXIT=0

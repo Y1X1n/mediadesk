@@ -1,0 +1,6 @@
+$ mdesk angle extract --account acc_repair --reference ref_2836615f --segments inputs/segments-borrow.json --save  --root .
+参考 ref_2836615f 提取候选角度 2 个
+  1. 用「为什么修灯前要先借出一盏灯」建立可信度（受众：本地生活类账号受众；定位：time）
+  2. 用「志愿者先把备用灯借给居民，第二天再来取回坏灯」建立可信度（受众：本地生活类账号受众；定位：time）
+已保存角度：ang_397c3596, ang_c77eee41
+EXIT=0

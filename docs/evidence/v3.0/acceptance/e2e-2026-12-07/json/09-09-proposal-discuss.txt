@@ -1,0 +1,4 @@
+$ MEDIADESK_OFFLINE=1 mdesk proposal discuss --account acc_repair --root . --json
+{"ok":false,"command":"proposal","version":"0.1.0","error":{"code":"MD_USAGE","message":"命令用法错误: unknown option '--account'","remediation":"运行 mdesk --help 查看可用命令与参数","details":{"commanderCode":"commander.unknownOption"}},"warnings":[]}
+[MD_USAGE] 命令用法错误: unknown option '--account'
+EXIT=2

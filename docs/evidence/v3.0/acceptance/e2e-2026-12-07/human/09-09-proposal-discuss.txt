@@ -1,0 +1,4 @@
+$ mdesk proposal discuss --account acc_repair --root .
+错误 [MD_USAGE]: 命令用法错误: unknown option '--account'
+建议: 运行 mdesk --help 查看可用命令与参数
+EXIT=2

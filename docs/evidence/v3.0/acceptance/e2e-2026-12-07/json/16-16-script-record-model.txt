@@ -1,0 +1,2 @@
+$ mdesk script version --account acc_repair --sheet 20261207_144756_ba34 --record --origin model --file inputs/model-v1.md --json --root .
+EXIT=0

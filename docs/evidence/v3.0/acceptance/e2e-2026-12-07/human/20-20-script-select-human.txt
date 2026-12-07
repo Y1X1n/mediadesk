@@ -1,0 +1,3 @@
+$ mdesk script version --account acc_repair --sheet 20261207_144817_ed9a --select sv_478646f9  --root .
+已定稿版本 sv_478646f9
+EXIT=0

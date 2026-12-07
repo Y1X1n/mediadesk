@@ -1,0 +1,2 @@
+$ mdesk materials import --file inputs/shorts.json --account acc_repair --json --root .
+EXIT=0
