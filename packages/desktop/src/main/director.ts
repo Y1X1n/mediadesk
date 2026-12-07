@@ -15,6 +15,8 @@ import {
   createFixtureAngleEngine,
   createFixtureDiscussionEngine,
   decideProposal,
+  directorError,
+  DIRECTOR_NOT_FOUND,
   extractAngle,
   fileProposal,
   listDecisions,
@@ -154,7 +156,9 @@ export class DirectorData {
   ): Promise<ReferenceSource> {
     const item = await readReference(this.options.root, accountId, referenceId);
     if (item === undefined) {
-      throw new Error('MD_DIRECTOR_NOT_FOUND');
+      throw directorError(DIRECTOR_NOT_FOUND, '参考作品不存在或不属于该账号', {
+        details: { reference_id: referenceId },
+      });
     }
     return {
       reference_id: item.reference_id,

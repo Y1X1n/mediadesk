@@ -330,7 +330,7 @@ describe('桌面编导数据层（DirectorData）', () => {
 
       await expect(
         data.extractAngles({ accountId: ACCOUNT, referenceId: 'ref_00000000' }),
-      ).rejects.toThrow('MD_DIRECTOR_NOT_FOUND');
+      ).rejects.toMatchObject({ code: 'MD_DIRECTOR_NOT_FOUND' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -422,7 +422,7 @@ describe('桌面编导数据层补充分支（locator 变体/缺失参考）', (
 
       await expect(
         data.extractAngles({ accountId: ACCOUNT, referenceId: 'ref_00000000' }),
-      ).rejects.toThrow('MD_DIRECTOR_NOT_FOUND');
+      ).rejects.toMatchObject({ code: 'MD_DIRECTOR_NOT_FOUND' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }
