@@ -52,3 +52,10 @@
 
 - 真实模型验收需团队配置 providers 与密钥；本机无凭据，故真实调用未在本机执行，离线路径已完整覆盖（provider 无关，接口注入式）。
 - 定稿沿用既有制片单状态机（`2_scripted` 守卫）；版本索引只维护三态与事实复核，不改变状态机。
+
+## 补充：明确区分离线演示与真实模型
+
+- CLI `mdesk sheet script` JSON 输出新增 `engine`（`fixture`/`llm`）与 `offline` 布尔；human 摘要首行标注「离线演示（fixture 引擎，未调用真实模型）」或「真实模型生成」。
+- 桌面写稿步骤新增 `script-engine-mode` 提示：离线演示 / 真实模型（`config/providers.json`，provider 无关）。
+- 真实模型未配置 → `MD_CFG_MISSING` 明确拒绝，不静默回退 fixture（测试断言）。
+- 证据：`engine-marker.json`（真实 CLI 输出 engine=fixture、offline=true、generated=3）。

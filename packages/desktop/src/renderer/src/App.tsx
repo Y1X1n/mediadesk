@@ -833,6 +833,7 @@ export default function App() {
                   detail={detail}
                   onTask={handleTaskCreated}
                   videoDisabled={info?.capabilities.videoRender !== true}
+                  offlineDemo={info?.offline === true}
                   onRefresh={() => {
                     if (selectedAccountId !== null && selectedSheetId !== null) {
                       void loadDetail(selectedAccountId, selectedSheetId);
