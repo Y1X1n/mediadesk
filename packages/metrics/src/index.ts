@@ -20,6 +20,7 @@ export {
   aggregateTrend,
   dateWindow,
   saveSnapshot,
+  sortWorksByPerformance,
   sourcePriority,
   summarize,
   type SaveSnapshotInput,
