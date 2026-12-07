@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import { BrowserWindow, clipboard, ipcMain } from 'electron';
 import { z } from 'zod';
-import { loadCapabilities, resolveAppStateDir, toMdeskError } from '@mediadesk/core';
+import { loadCapabilities, initAccount, resolveAppStateDir, toMdeskError } from '@mediadesk/core';
 import type {
   CreateSheetTaskInput,
   ScriptTaskInput,
@@ -32,6 +32,7 @@ import { TaskQueue } from './tasks.js';
 import { createTaskExecutors } from './workflows.js';
 import {
   accountInput,
+  accountCreateSchema,
   artifactPreviewInputSchema,
   connectorAccountSchema,
   connectorConnectSchema,
@@ -178,6 +179,22 @@ export async function registerIpc(context: IpcContext): Promise<void> {
     return invoke(async () => {
       parseInput(emptyInput, payload);
       return readAccountList(context.root);
+    });
+  });
+
+  ipcMain.handle('mdesk:accounts:create', async (_event, payload: unknown) => {
+    return invoke(async () => {
+      const input = parseInput(accountCreateSchema, payload);
+      // 已存在由 initAccount 抛 MD_ACC_EXISTS（退出 4），不覆盖；非法 id 抛 MD_ACC_INVALID_ID。
+      const result = await initAccount({
+        root: context.root,
+        id: input.id,
+        mode: input.mode,
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.role === undefined ? {} : { role: input.role }),
+        ...(input.audience === undefined ? {} : { audience: input.audience }),
+      });
+      return { accountId: result.accountId, mode: result.mode };
     });
   });
 
