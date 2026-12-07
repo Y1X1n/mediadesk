@@ -33,8 +33,8 @@
 ## 全量校验（本地实跑）
 
 - `pnpm build` / `pnpm typecheck` / `pnpm lint`：通过
-- `pnpm test`：852 用例全绿
-- `pnpm test:coverage`：全绿，All files lines 84.11% / branches 75.55%
+- `pnpm test`：950 用例全绿
+- `pnpm test:coverage`：全绿，All files lines 83.92% / branches 75.71%
 - 未运行 `e2e:desktop`（避免弹窗）。
 
 ## 已知限制
