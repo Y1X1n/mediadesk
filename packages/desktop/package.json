@@ -1,6 +1,6 @@
 {
   "name": "@mediadesk/desktop",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "DSH-MediaDesk desktop: 六步看板 + 公众号发布（Electron + React）",
