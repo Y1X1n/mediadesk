@@ -6,13 +6,9 @@ import {
   atomicWriteJson,
   type WechatArticle,
 } from '@mediadesk/core';
-import {
-  articleFilePath,
-  readWechatArticle,
-  WECHAT_ARTICLE_FILE,
-  type WechatApiClient,
-} from './index.js';
-import { wechatError, WECHAT_CREDENTIAL_MISSING, WECHAT_IMAGE } from './errors.js';
+import { articleFilePath, readWechatArticle, WECHAT_ARTICLE_FILE } from '../service.js';
+import { wechatError, WECHAT_CREDENTIAL_MISSING, WECHAT_IMAGE } from '../errors.js';
+import type { WechatApiClient } from './api.js';
 
 /**
  * 公众号发布编排（V22-WX2）：读取本地 wechat_article → 上传正文图片/封面 →

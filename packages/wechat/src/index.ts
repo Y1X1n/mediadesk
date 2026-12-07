@@ -17,6 +17,7 @@ export {
   WECHAT_API_BASE,
   WECHAT_ERROR_HINTS,
   WECHAT_LIMITS,
+  WECHAT_TOKEN_REFRESH_AHEAD_MS,
   WechatApiClient,
   type AccessTokenState,
   type DraftResult,
@@ -27,7 +28,7 @@ export {
   type UploadImageResult,
   type WechatApiOptions,
   type WechatCredentials,
-} from './api.js';
+} from './official/api.js';
 export {
   assertNoScript,
   externalImageWarnings,
@@ -82,4 +83,4 @@ export {
   type WechatCoverUpload,
   type WechatPublishProgress,
   type WechatPublishStep,
-} from './publish.js';
+} from './official/publish.js';
