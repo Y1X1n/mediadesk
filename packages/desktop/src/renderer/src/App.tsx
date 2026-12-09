@@ -3,6 +3,8 @@ import { AppProvider, useApp } from './state/AppContext';
 import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
 import { CopilotDrawer } from './components/CopilotDrawer';
+import { HomeOverviewPage } from './pages/HomeOverviewPage';
+import { SelfMediaDataPage } from './pages/SelfMediaDataPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
@@ -13,8 +15,10 @@ import { SettingsPage } from './pages/SettingsPage';
 
 function Shell(): ReactNode {
   const { page, copilotOpen } = useApp();
-  const mainColumn = (
-    <main className="main-column">
+  const main = (
+    <>
+      {page === 'home' ? <HomeOverviewPage /> : null}
+      {page === 'selfmedia' ? <SelfMediaDataPage /> : null}
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}
@@ -22,14 +26,9 @@ function Shell(): ReactNode {
       {page === 'publish' ? <PublishPage /> : null}
       {page === 'accounts' ? <AccountsPage /> : null}
       {page === 'settings' ? <SettingsPage /> : null}
-    </main>
+    </>
   );
-  return (
-    <Layout>
-      {mainColumn}
-      {copilotOpen ? <CopilotDrawer /> : null}
-    </Layout>
-  );
+  return <Layout copilot={copilotOpen ? <CopilotDrawer /> : null}>{main}</Layout>;
 }
 
 export function App(): ReactNode {

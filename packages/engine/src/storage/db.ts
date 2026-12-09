@@ -65,7 +65,7 @@ export function openDatabase(filePath: string): Db {
   }
 }
 
-const MIGRATIONS: ReadonlyArray<{ version: number; sql: string }> = [
+export const MIGRATIONS: ReadonlyArray<{ version: number; sql: string }> = [
   {
     version: 1,
     sql: `
@@ -196,6 +196,147 @@ CREATE TABLE IF NOT EXISTS publish_records (
   review_notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+`,
+  },
+  {
+    version: 2,
+    sql: `
+ALTER TABLE references_items ADD COLUMN platform TEXT NOT NULL DEFAULT 'web';
+ALTER TABLE references_items ADD COLUMN category TEXT NOT NULL DEFAULT '待分类';
+ALTER TABLE references_items ADD COLUMN cover_url TEXT;
+ALTER TABLE references_items ADD COLUMN duration_sec INTEGER;
+ALTER TABLE references_items ADD COLUMN collects INTEGER;
+ALTER TABLE references_items ADD COLUMN status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE references_items ADD COLUMN comment_analysis_json TEXT;
+ALTER TABLE references_items ADD COLUMN deep_breakdown_json TEXT;
+
+ALTER TABLE projects ADD COLUMN platform TEXT NOT NULL DEFAULT 'douyin';
+ALTER TABLE projects ADD COLUMN origin_mode TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE projects ADD COLUMN copy_step TEXT NOT NULL DEFAULT 'input';
+ALTER TABLE projects ADD COLUMN compliance_json TEXT;
+ALTER TABLE projects ADD COLUMN viral_score_json TEXT;
+
+CREATE TABLE IF NOT EXISTS news_feeds (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT 'AI资讯',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_fetched_at TEXT,
+  last_error TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS news_items (
+  id TEXT PRIMARY KEY,
+  feed_id TEXT REFERENCES news_feeds(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE,
+  source_name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '精选资讯',
+  published_at TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  is_bookmarked INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS tracked_creators (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  uid TEXT,
+  name TEXT NOT NULL,
+  profile_url TEXT,
+  avatar_url TEXT,
+  ip_location TEXT,
+  bio TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  followers INTEGER,
+  total_likes INTEGER,
+  total_works INTEGER,
+  deep_report_json TEXT,
+  last_synced_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS creator_works (
+  id TEXT PRIMARY KEY,
+  creator_id TEXT NOT NULL REFERENCES tracked_creators(id) ON DELETE CASCADE,
+  platform_item_id TEXT,
+  title TEXT NOT NULL,
+  url TEXT,
+  cover_url TEXT,
+  published_at TEXT,
+  duration_sec INTEGER,
+  views INTEGER,
+  likes INTEGER,
+  collects INTEGER,
+  shares INTEGER,
+  comments INTEGER,
+  transcript TEXT,
+  breakdown_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_creator_work_dedup
+  ON creator_works(creator_id, platform_item_id) WHERE platform_item_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS topic_collections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS topic_collection_items (
+  collection_id TEXT NOT NULL REFERENCES topic_collections(id) ON DELETE CASCADE,
+  reference_id TEXT NOT NULL REFERENCES references_items(id) ON DELETE CASCADE,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (collection_id, reference_id)
+);
+
+CREATE TABLE IF NOT EXISTS card_decks (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  deck_type TEXT NOT NULL DEFAULT 'cards',
+  theme_id TEXT NOT NULL DEFAULT 'editorial_paper',
+  publish_status TEXT NOT NULL DEFAULT 'unpublished',
+  cards_json TEXT NOT NULL DEFAULT '[]',
+  export_dir_rel_path TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS channel_accounts (
+  id TEXT PRIMARY KEY,
+  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  platform TEXT NOT NULL,
+  handle_name TEXT NOT NULL,
+  platform_uid TEXT,
+  profile_url TEXT,
+  followers INTEGER,
+  total_reads INTEGER,
+  total_plays INTEGER,
+  diagnosis_json TEXT,
+  last_synced_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS channel_daily_snapshots (
+  id TEXT PRIMARY KEY,
+  channel_account_id TEXT NOT NULL REFERENCES channel_accounts(id) ON DELETE CASCADE,
+  stat_date TEXT NOT NULL,
+  followers INTEGER,
+  new_followers INTEGER,
+  reads INTEGER,
+  plays INTEGER,
+  created_at TEXT NOT NULL,
+  UNIQUE(channel_account_id, stat_date)
 );
 `,
   },

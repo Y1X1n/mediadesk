@@ -12,7 +12,23 @@ import { errorMessage, unwrap } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
 
 export type PageKey =
-  'workspace' | 'studio' | 'radar' | 'media' | 'publish' | 'accounts' | 'settings';
+  | 'home'
+  | 'workspace'
+  | 'studio'
+  | 'radar'
+  | 'media'
+  | 'publish'
+  | 'selfmedia'
+  | 'accounts'
+  | 'settings'
+  | 'discover'
+  | 'news'
+  | 'creators'
+  | 'breakdown'
+  | 'topics'
+  | 'shortcopy'
+  | 'wechat'
+  | 'cards';
 
 interface AppContextValue {
   page: PageKey;
@@ -48,7 +64,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const toast = useToast();
-  const [page, setPage] = useState<PageKey>('workspace');
+  const [page, setPage] = useState<PageKey>('home');
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalogDto | null>(null);
@@ -56,7 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [loading, setLoading] = useState(true);
   const [activeAccountId, setActiveAccountId] = useState<string | 'all'>('all');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [copilotOpen, setCopilotOpen] = useState(true);
+  const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotPreset, setCopilotPreset] = useState<string | null>(null);
   const [scriptRevision, setScriptRevision] = useState(0);
 

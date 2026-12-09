@@ -24,7 +24,8 @@ export type IconName =
   | 'film'
   | 'share'
   | 'spark'
-  | 'star';
+  | 'star'
+  | 'chart';
 
 const PATHS: Record<IconName, ReactElement> = {
   grid: (
@@ -132,6 +133,11 @@ const PATHS: Record<IconName, ReactElement> = {
   ),
   star: (
     <path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9 2.6-5.3z" />
+  ),
+  chart: (
+    <>
+      <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+    </>
   ),
   spark: (
     <>

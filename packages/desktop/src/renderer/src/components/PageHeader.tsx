@@ -1,34 +1,35 @@
 import type { ReactNode } from 'react';
-import { Icon } from './Icons';
 import { useApp } from '../state/AppContext';
+import { pageMeta } from '../navigation';
 
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
+  kicker?: string;
   actions?: ReactNode;
 }
 
-export function PageHeader({ title, subtitle, actions }: PageHeaderProps): ReactNode {
-  const { copilotOpen, toggleCopilot } = useApp();
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+export function PageHeader({ title, subtitle, kicker, actions }: PageHeaderProps): ReactNode {
+  const { page } = useApp();
+  const meta = pageMeta(page);
+  const today = new Date();
   return (
-    <header className="page-header">
-      <div className="page-header-left">
-        <div className="page-title">{title}</div>
-        {subtitle === undefined ? null : <div className="page-subtitle">{subtitle}</div>}
+    <header className="md-page-head">
+      <div className="md-page-head-left">
+        <div className="cal-card" aria-hidden="true">
+          <span className="cal-month">{today.getMonth() + 1}月</span>
+          <span className="cal-day tabular-nums">{today.getDate()}</span>
+          <span className="cal-week">{WEEKDAYS[today.getDay()]}</span>
+        </div>
+        <div className="md-page-titles">
+          <div className="md-kicker">{kicker ?? meta.group}</div>
+          <h1 className="md-title">{title}</h1>
+          {subtitle === undefined ? null : <div className="md-subtitle">{subtitle}</div>}
+        </div>
       </div>
-      <div className="page-header-actions">
-        {actions}
-        <button
-          type="button"
-          data-testid="copilot-toggle"
-          className={`btn btn-ghost btn-sm copilot-toggle${copilotOpen ? ' is-active' : ''}`}
-          onClick={toggleCopilot}
-          title="AI 副驾 (Ctrl+L)"
-        >
-          <Icon name="panel-right" />
-          AI 副驾
-        </button>
-      </div>
+      {actions === undefined ? null : <div className="md-page-actions">{actions}</div>}
     </header>
   );
 }

@@ -1,4 +1,5 @@
 import { dialog, shell } from 'electron';
+import { existsSync } from 'node:fs';
 import {
   MediaDeskError,
   type CustomProviderConfig,
@@ -10,6 +11,7 @@ import type { IpcContext } from './context.js';
 import {
   asRecord,
   handle,
+  readOptionalNullableString,
   readOptionalString,
   readString,
   readStringArray,
@@ -152,6 +154,53 @@ export function registerSettingsIpc(ctx: IpcContext): void {
   handle(IPC.settingsSaveAsrKey, async (payload) => {
     const record = asRecord(payload);
     return ctx.getEngine().saveAsrKey(readString(record, 'key'));
+  });
+
+  handle(IPC.settingsResolverInfo, async () => ctx.getEngine().resolverInfo());
+
+  handle(IPC.settingsSaveResolver, async (payload) => {
+    const record = asRecord(payload);
+    const provider = readString(record, 'provider');
+    if (provider !== 'off' && provider !== 'tikhub' && provider !== 'custom') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知解析服务模式：${provider}`);
+    }
+    return ctx.getEngine().saveResolverConfig({
+      provider,
+      baseUrl: readString(record, 'baseUrl'),
+      itemEndpointUrl: readOptionalString(record, 'itemEndpointUrl') ?? '',
+      creatorEndpointUrl: readOptionalString(record, 'creatorEndpointUrl') ?? '',
+    });
+  });
+
+  handle(IPC.settingsSaveResolverToken, async (payload) => {
+    const record = asRecord(payload);
+    return ctx.getEngine().saveResolverToken(readString(record, 'token'));
+  });
+
+  handle(IPC.settingsTestParser, async () => ctx.getEngine().testParserConfig());
+
+  handle(IPC.settingsYoutubeInfo, async () => ctx.getEngine().youtubeInfo());
+
+  handle(IPC.settingsSaveYoutubeKey, async (payload) => {
+    const record = asRecord(payload);
+    return ctx.getEngine().saveYoutubeKey(readString(record, 'key'));
+  });
+
+  handle(IPC.settingsTestYoutube, async () => ctx.getEngine().testYoutubeKey());
+
+  handle(IPC.settingsSaveYtdlp, async (payload) => {
+    const record = asRecord(payload);
+    const path = readOptionalNullableString(record, 'path');
+    if (path !== undefined && path !== null) {
+      if (!existsSync(path)) {
+        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `yt-dlp 路径不存在：${path}`);
+      }
+    }
+    ctx.getEngine().saveYtdlpPath(path === undefined ? null : path);
+    return {
+      tools: await ctx.getEngine().mediaToolsInfo(),
+      asr: await ctx.getEngine().asrInfo(),
+    };
   });
 
   handle(IPC.settingsSaveDeepseekTools, async (payload) => {

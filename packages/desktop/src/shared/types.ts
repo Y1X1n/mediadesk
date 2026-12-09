@@ -388,8 +388,102 @@ export interface AsrInfoDto {
 export interface MediaToolsInfoDto {
   ffmpegPath: string | null;
   ffprobePath: string | null;
+  ytdlpPath: string | null;
+  detectedYtdlpPath: string | null;
+  configuredYtdlpPath: string | null;
   detectedJianyingRoot: string | null;
   configuredJianyingRoot: string | null;
+}
+
+export interface ChannelPlatformDto {
+  id: string;
+  label: string;
+}
+
+export interface ChannelAccountDto {
+  id: string;
+  accountId: string | null;
+  platform: string;
+  handleName: string;
+  platformUid: string | null;
+  profileUrl: string | null;
+  followers: number | null;
+  totalReads: number | null;
+  totalPlays: number | null;
+  diagnosis: unknown | null;
+  lastSyncedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ChannelSnapshotDto {
+  id: string;
+  channelAccountId: string;
+  statDate: string;
+  followers: number | null;
+  newFollowers: number | null;
+  reads: number | null;
+  plays: number | null;
+  createdAt: string;
+}
+
+export interface TrendPointDto {
+  date: string;
+  value: number | null;
+}
+
+export interface AnalyticsOverviewDto {
+  metric: 'followers' | 'reads' | 'plays' | 'new_followers';
+  rangeDays: number;
+  totalFollowers: number | null;
+  series: TrendPointDto[];
+  channels: Array<ChannelAccountDto & { latest: ChannelSnapshotDto | null }>;
+  recentProjects: Array<{ id: string; title: string; stage: string; updatedAt: string }>;
+  recentPublishes: Array<{
+    id: string;
+    title: string;
+    platform: string;
+    status: string;
+    updatedAt: string;
+  }>;
+}
+
+export interface SnapshotImportResultDto {
+  rows: number;
+  snapshots: number;
+  createdChannels: number;
+  failed: Array<{ row: number; message: string }>;
+}
+
+export interface ChannelDiagnosisDto {
+  summary: string;
+  strengths: string[];
+  risks: string[];
+  actions: string[];
+}
+
+export type ResolverProviderDto = 'off' | 'tikhub' | 'custom';
+
+export interface ResolverConfigDto {
+  provider: ResolverProviderDto;
+  baseUrl: string;
+  itemEndpointUrl: string;
+  creatorEndpointUrl: string;
+}
+
+export interface ResolverInfoDto extends ResolverConfigDto {
+  tokenConfigured: boolean;
+}
+
+export interface YoutubeInfoDto {
+  configured: boolean;
+  maskedKey: string;
+}
+
+export interface ConnectionTestDto {
+  ok: boolean;
+  status?: number;
+  message: string;
 }
 
 export interface MediaToolsStatusDto {
@@ -561,6 +655,53 @@ export interface MediadeskApi {
       model: string;
     }): Promise<IpcResult<AsrInfoDto>>;
     saveAsrKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
+    resolverInfo(): Promise<IpcResult<ResolverInfoDto>>;
+    saveResolver(input: ResolverConfigDto): Promise<IpcResult<ResolverInfoDto>>;
+    saveResolverToken(token: string): Promise<IpcResult<{ maskedKey: string }>>;
+    testParser(): Promise<IpcResult<ConnectionTestDto>>;
+    youtubeInfo(): Promise<IpcResult<YoutubeInfoDto>>;
+    saveYoutubeKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
+    testYoutube(): Promise<IpcResult<ConnectionTestDto>>;
+    saveYtdlpPath(path: string | null): Promise<IpcResult<MediaToolsStatusDto>>;
+  };
+  analytics: {
+    overview(
+      metric: 'followers' | 'reads' | 'plays' | 'new_followers',
+      rangeDays: number,
+    ): Promise<IpcResult<AnalyticsOverviewDto>>;
+    platforms(): Promise<IpcResult<ChannelPlatformDto[]>>;
+    listChannels(): Promise<IpcResult<ChannelAccountDto[]>>;
+    upsertChannel(input: {
+      id?: string;
+      accountId?: string | null;
+      platform: string;
+      handleName: string;
+      platformUid?: string | null;
+      profileUrl?: string | null;
+      followers?: number | null;
+      totalReads?: number | null;
+      totalPlays?: number | null;
+    }): Promise<IpcResult<ChannelAccountDto>>;
+    deleteChannel(id: string): Promise<IpcResult<{ deleted: boolean }>>;
+    listSnapshots(id: string): Promise<IpcResult<ChannelSnapshotDto[]>>;
+    recordSnapshot(input: {
+      channelAccountId: string;
+      statDate?: string;
+      followers?: number | null;
+      newFollowers?: number | null;
+      reads?: number | null;
+      plays?: number | null;
+    }): Promise<IpcResult<ChannelSnapshotDto>>;
+    importFile(): Promise<IpcResult<SnapshotImportResultDto | null>>;
+    syncOfficial(
+      id: string,
+    ): Promise<IpcResult<{ account: ChannelAccountDto; snapshot: ChannelSnapshotDto }>>;
+    diagnose(
+      id: string,
+    ): Promise<IpcResult<{ diagnosis: ChannelDiagnosisDto; account: ChannelAccountDto }>>;
+  };
+  portal: {
+    open(platform: string): Promise<IpcResult<{ opened: boolean; platform: string }>>;
   };
   accounts: {
     list(): Promise<IpcResult<AccountDto[]>>;
@@ -838,7 +979,36 @@ export const IPC = {
   publishUpdateRecord: 'publish:update-record',
   publishAnalyze: 'publish:analyze',
   publishConfirm: 'publish:confirm',
+  settingsResolverInfo: 'settings:resolver-info',
+  settingsSaveResolver: 'settings:save-resolver',
+  settingsSaveResolverToken: 'settings:save-resolver-token',
+  settingsTestParser: 'settings:test-parser',
+  settingsYoutubeInfo: 'settings:youtube-info',
+  settingsSaveYoutubeKey: 'settings:save-youtube-key',
+  settingsTestYoutube: 'settings:test-youtube',
+  settingsSaveYtdlp: 'settings:save-ytdlp',
+  analyticsOverview: 'analytics:overview',
+  analyticsPlatforms: 'analytics:platforms',
+  analyticsListChannels: 'analytics:list-channels',
+  analyticsUpsertChannel: 'analytics:upsert-channel',
+  analyticsDeleteChannel: 'analytics:delete-channel',
+  analyticsRecordSnapshot: 'analytics:record-snapshot',
+  analyticsImportFile: 'analytics:import-file',
+  analyticsSyncOfficial: 'analytics:sync-official',
+  analyticsDiagnose: 'analytics:diagnose',
+  analyticsListSnapshots: 'analytics:list-snapshots',
+  portalOpen: 'portal:open',
 } as const;
+
+export const CHANNEL_PLATFORM_LABELS: Record<string, string> = {
+  wechat: '公众号',
+  xiaohongshu: '小红书',
+  douyin: '抖音',
+  channels: '视频号',
+  bilibili: 'B站',
+  youtube: 'YouTube',
+  x: 'X',
+};
 
 export const STAGE_LABELS: Record<ProjectStage, string> = {
   idea: '灵感',

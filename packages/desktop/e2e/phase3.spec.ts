@@ -72,6 +72,7 @@ async function capture(name: string): Promise<void> {
 }
 
 test('准备：新建项目并导入视频与图片素材', async () => {
+  await page.getByTestId('nav-workspace').click();
   await page.getByTestId('new-project').click();
   await page.getByTestId('create-project-title').fill('剪辑素材测试项目');
   await page.getByTestId('create-project-submit').click();

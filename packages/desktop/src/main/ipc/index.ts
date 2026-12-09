@@ -5,6 +5,8 @@ import { registerCopilotIpc } from './copilot.js';
 import { registerCreationIpc } from './creation.js';
 import { registerMediaIpc } from './media.js';
 import { registerPublishIpc } from './publish.js';
+import { registerAnalyticsIpc } from './analytics.js';
+import { registerPortalIpc } from './portal.js';
 
 export function registerIpc(ctx: IpcContext): void {
   registerSettingsIpc(ctx);
@@ -13,4 +15,6 @@ export function registerIpc(ctx: IpcContext): void {
   registerCreationIpc(ctx);
   registerMediaIpc(ctx);
   registerPublishIpc(ctx);
+  registerAnalyticsIpc(ctx);
+  registerPortalIpc(ctx);
 }

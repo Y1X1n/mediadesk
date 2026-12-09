@@ -9,6 +9,7 @@ export type MediaDeskErrorCode =
   | 'ERR_NO_PROVIDER_CONFIGURED'
   | 'ERR_PROVIDER_AUTH'
   | 'ERR_PROVIDER_REQUEST'
+  | 'ERR_AI_SCHEMA_INVALID'
   | 'ERR_DB'
   | 'ERR_IO'
   | 'ERR_UNSUPPORTED'

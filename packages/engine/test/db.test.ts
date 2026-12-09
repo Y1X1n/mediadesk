@@ -23,7 +23,7 @@ describe('SQLite 建表与迁移', () => {
   test('幂等迁移创建 9 张业务表', () => {
     const first = runMigrations(db);
     expect(first.from).toBe(0);
-    expect(first.to).toBe(1);
+    expect(first.to).toBe(2);
 
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -40,14 +40,23 @@ describe('SQLite 建表与迁移', () => {
       'copilot_sessions',
       'copilot_messages',
       'publish_records',
+      'news_feeds',
+      'news_items',
+      'tracked_creators',
+      'creator_works',
+      'topic_collections',
+      'topic_collection_items',
+      'card_decks',
+      'channel_accounts',
+      'channel_daily_snapshots',
       'schema_version',
     ]) {
       expect(tables).toContain(expected);
     }
 
     const second = runMigrations(db);
-    expect(second.from).toBe(1);
-    expect(second.to).toBe(1);
+    expect(second.from).toBe(2);
+    expect(second.to).toBe(2);
   });
 
   test('settings 表可读写 JSON', () => {

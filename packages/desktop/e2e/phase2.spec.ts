@@ -69,6 +69,7 @@ async function capture(name: string): Promise<void> {
 }
 
 test('准备：新建项目并写入含 AI 套话的主稿', async () => {
+  await page.getByTestId('nav-workspace').click();
   await page.getByTestId('new-project').click();
   await page.getByTestId('create-project-title').fill('冬季门店引流口播');
   await page.getByTestId('create-project-submit').click();

@@ -83,9 +83,12 @@ export async function detectLocalTools(): Promise<DetectedTools> {
   if (ffprobePath === null) {
     ffprobePath = await findOnPath('ffprobe');
   }
+  const ytdlpPath =
+    findBundled('yt-dlp') ?? (await findOnPath('yt-dlp')) ?? (await findOnPath('ytdlp'));
   return {
     ffmpegPath,
     ffprobePath,
+    ytdlpPath,
     jianyingDraftRoot: findJianyingRoot(),
   };
 }

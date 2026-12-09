@@ -82,6 +82,7 @@ async function projectFolder(): Promise<string> {
 }
 
 test('准备：创建项目与主稿并渲染公众号排版', async () => {
+  await page.getByTestId('nav-workspace').click();
   await page.getByTestId('new-project').click();
   await page.getByTestId('create-project-title').fill('公众号发布测试');
   await page.getByTestId('create-project-submit').click();

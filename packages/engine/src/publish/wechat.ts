@@ -245,6 +245,18 @@ ${script.content.slice(0, 3000)}`,
     };
   }
 
+  async syncAccessToken(): Promise<string | null> {
+    const credentials = await this.getCredentials();
+    if (
+      credentials === null ||
+      credentials.appId.trim().length === 0 ||
+      credentials.appSecret.trim().length === 0
+    ) {
+      return null;
+    }
+    return this.accessToken();
+  }
+
   private async accessToken(force = false): Promise<string> {
     if (!force && this.token !== null && this.token.expiresAt > Date.now() + 60_000) {
       return this.token.accessToken;

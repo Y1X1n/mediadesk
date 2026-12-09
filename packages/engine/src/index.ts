@@ -46,8 +46,18 @@ import {
   type PublishRecord,
   type ReviewAnalysis,
 } from './publish/review.js';
+import {
+  AnalyticsService,
+  CHANNEL_PLATFORMS,
+  type AnalyticsMetric,
+  type AnalyticsOverview,
+  type ChannelAccount,
+  type ChannelDiagnosis,
+  type ChannelSnapshot,
+  type SnapshotImportResult,
+} from './analytics/service.js';
 import { MediaDeskError } from './infra/errors.js';
-import { logger } from './infra/logger.js';
+import { logger, maskKey } from './infra/logger.js';
 
 export * from './infra/errors.js';
 export * from './infra/logger.js';
@@ -83,6 +93,10 @@ export * from './publish/markdown.js';
 export * from './publish/wechat.js';
 export * from './publish/export-pack.js';
 export * from './publish/review.js';
+export * from './analytics/service.js';
+export * from './pi/structured.js';
+export * from './infra/zip-read.js';
+export * from './integrations/xlsx.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -104,6 +118,17 @@ const SETTING_DEEPSEEK_TOOLS = 'tools.deepseek';
 const SETTING_ASR = 'tools.asr';
 const SETTING_DETECTED_TOOLS = 'tools.detected';
 const SETTING_JIANYING_ROOT = 'jianying.draftRoot';
+const SETTING_YTDLP = 'tools.ytdlp.custom';
+const SETTING_RESOLVER = 'resolver.config';
+const PROVIDER_YOUTUBE = 'youtube-api';
+const PROVIDER_RESOLVER = 'resolver-token';
+
+const DEFAULT_RESOLVER_CONFIG: ResolverConfig = {
+  provider: 'off',
+  baseUrl: 'https://api.tikhub.io',
+  itemEndpointUrl: '',
+  creatorEndpointUrl: '',
+};
 
 export interface DeepseekToolsSettings {
   enabled: boolean;
@@ -126,6 +151,9 @@ export interface AsrInfo {
 export interface MediaToolsInfo {
   ffmpegPath: string | null;
   ffprobePath: string | null;
+  ytdlpPath: string | null;
+  detectedYtdlpPath: string | null;
+  configuredYtdlpPath: string | null;
   detectedJianyingRoot: string | null;
   configuredJianyingRoot: string | null;
 }
@@ -133,7 +161,21 @@ export interface MediaToolsInfo {
 export interface DetectedTools {
   ffmpegPath: string | null;
   ffprobePath: string | null;
+  ytdlpPath: string | null;
   jianyingDraftRoot: string | null;
+}
+
+export type ResolverProvider = 'off' | 'tikhub' | 'custom';
+
+export interface ResolverConfig {
+  provider: ResolverProvider;
+  baseUrl: string;
+  itemEndpointUrl: string;
+  creatorEndpointUrl: string;
+}
+
+export interface ResolverInfo extends ResolverConfig {
+  tokenConfigured: boolean;
 }
 
 const DEFAULT_DEEPSEEK_TOOLS: DeepseekToolsSettings = {
@@ -191,6 +233,7 @@ export class MediaDeskEngine {
   readonly wechat: WechatService;
   readonly exportPack: ExportPackService;
   readonly review: ReviewService;
+  readonly analytics: AnalyticsService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -253,6 +296,12 @@ export class MediaDeskEngine {
       this.models,
     );
     this.review = new ReviewService(this.db, this.projects, this.accounts, this.models);
+    this.analytics = new AnalyticsService({
+      db: this.db,
+      models: this.models,
+      getWechatAccessToken: () => this.wechat.syncAccessToken(),
+      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+    });
     const toolServices = {
       workspace: this.workspace,
       projects: this.projects,
@@ -370,6 +419,7 @@ export class MediaDeskEngine {
     const next: DetectedTools = {
       ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
       ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
+      ytdlpPath: typeof detected['ytdlpPath'] === 'string' ? detected['ytdlpPath'] : null,
       jianyingDraftRoot:
         typeof detected['jianyingDraftRoot'] === 'string' ? detected['jianyingDraftRoot'] : null,
     };
@@ -391,9 +441,14 @@ export class MediaDeskEngine {
   async mediaToolsInfo(): Promise<MediaToolsInfo> {
     const detected = this.settings.get<Record<string, unknown>>(SETTING_DETECTED_TOOLS, {});
     const configured = this.settings.get<string>(SETTING_JIANYING_ROOT, '');
+    const configuredYtdlp = this.settings.get<string>(SETTING_YTDLP, '');
+    const detectedYtdlp = typeof detected['ytdlpPath'] === 'string' ? detected['ytdlpPath'] : null;
     return {
       ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
       ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
+      ytdlpPath: configuredYtdlp.length > 0 ? configuredYtdlp : detectedYtdlp,
+      detectedYtdlpPath: detectedYtdlp,
+      configuredYtdlpPath: configuredYtdlp.length > 0 ? configuredYtdlp : null,
       detectedJianyingRoot:
         typeof detected['jianyingDraftRoot'] === 'string' ? detected['jianyingDraftRoot'] : null,
       configuredJianyingRoot: configured.length > 0 ? configured : null,
@@ -402,6 +457,146 @@ export class MediaDeskEngine {
 
   saveJianyingRoot(root: string | null): void {
     this.settings.set(SETTING_JIANYING_ROOT, root === null ? '' : root.trim());
+  }
+
+  saveYtdlpPath(path: string | null): void {
+    this.settings.set(SETTING_YTDLP, path === null ? '' : path.trim());
+  }
+
+  async resolverInfo(): Promise<ResolverInfo> {
+    const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
+    const token = await this.models.getProviderKey(PROVIDER_RESOLVER);
+    return {
+      provider: config.provider,
+      baseUrl: config.baseUrl,
+      itemEndpointUrl: config.itemEndpointUrl,
+      creatorEndpointUrl: config.creatorEndpointUrl,
+      tokenConfigured: token !== undefined && token.trim().length > 0,
+    };
+  }
+
+  async saveResolverConfig(input: ResolverConfig): Promise<ResolverInfo> {
+    if (input.provider !== 'off' && input.provider !== 'tikhub' && input.provider !== 'custom') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知解析服务模式：${input.provider}`);
+    }
+    for (const [field, value] of Object.entries({
+      baseUrl: input.baseUrl,
+      itemEndpointUrl: input.itemEndpointUrl,
+      creatorEndpointUrl: input.creatorEndpointUrl,
+    })) {
+      if (value.trim().length === 0) {
+        continue;
+      }
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `解析服务 ${field} 不是合法 URL。`);
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `解析服务 ${field} 仅支持 http/https。`);
+      }
+    }
+    this.settings.set(SETTING_RESOLVER, {
+      provider: input.provider,
+      baseUrl: input.baseUrl.replace(/\/+$/, ''),
+      itemEndpointUrl: input.itemEndpointUrl.trim(),
+      creatorEndpointUrl: input.creatorEndpointUrl.trim(),
+    });
+    return this.resolverInfo();
+  }
+
+  async saveResolverToken(token: string): Promise<{ maskedKey: string }> {
+    const maskedKey = await this.models.saveProviderKey(PROVIDER_RESOLVER, token);
+    return { maskedKey };
+  }
+
+  async saveYoutubeKey(key: string): Promise<{ maskedKey: string }> {
+    const maskedKey = await this.models.saveProviderKey(PROVIDER_YOUTUBE, key);
+    return { maskedKey };
+  }
+
+  async testParserConfig(): Promise<{ ok: boolean; status?: number; message: string }> {
+    const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
+    if (config.provider === 'off') {
+      return { ok: false, message: '解析服务未启用，请先选择 TikHub 或自定义端点。' };
+    }
+    const token = await this.models.getProviderKey(PROVIDER_RESOLVER);
+    if (config.provider === 'tikhub') {
+      if (token === undefined || token.trim().length === 0) {
+        return { ok: false, message: 'TikHub 解析需要 Token，请先保存。' };
+      }
+      const response = await fetch(
+        `${config.baseUrl.replace(/\/+$/, '')}/api/v1/tikhub/user/get_user_info`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      return {
+        ok: response.status < 500,
+        status: response.status,
+        message:
+          response.status < 500
+            ? `解析服务可达（HTTP ${response.status}）。`
+            : `解析服务异常（HTTP ${response.status}）。`,
+      };
+    }
+    if (config.itemEndpointUrl.trim().length === 0) {
+      return { ok: false, message: '自定义解析需要填写视频解析端点 URL。' };
+    }
+    const response = await fetch(config.itemEndpointUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({
+        rawInput: 'https://www.douyin.com/',
+        url: 'https://www.douyin.com/',
+        canonicalUrl: 'https://www.douyin.com/',
+        platform: 'douyin',
+        kind: 'item',
+        fetchComments: false,
+        test: true,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    return {
+      ok: response.status < 500,
+      status: response.status,
+      message:
+        response.status < 500
+          ? `自定义解析端点可达（HTTP ${response.status}）。`
+          : `自定义解析端点异常（HTTP ${response.status}）。`,
+    };
+  }
+
+  async testYoutubeKey(): Promise<{ ok: boolean; status: number; message: string }> {
+    const key = await this.models.getProviderKey(PROVIDER_YOUTUBE);
+    if (key === undefined || key.trim().length === 0) {
+      return { ok: false, status: 0, message: '尚未配置 YouTube Data API Key。' };
+    }
+    const response = await fetch(
+      `https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${encodeURIComponent(key)}`,
+      { signal: AbortSignal.timeout(20_000) },
+    );
+    return {
+      ok: response.status === 200,
+      status: response.status,
+      message:
+        response.status === 200
+          ? 'YouTube Data API 连接成功。'
+          : `YouTube Data API 返回 HTTP ${response.status}。`,
+    };
+  }
+
+  async youtubeInfo(): Promise<{ configured: boolean; maskedKey: string }> {
+    const key = await this.models.getProviderKey(PROVIDER_YOUTUBE);
+    if (key === undefined || key.trim().length === 0) {
+      return { configured: false, maskedKey: '' };
+    }
+    return { configured: true, maskedKey: maskKey(key) };
   }
 
   async asrInfo(): Promise<AsrInfo> {
@@ -618,6 +813,67 @@ export class MediaDeskEngine {
     rules: string[],
   ): Promise<{ record: PublishRecord; accountUpdated: boolean }> {
     return this.review.confirmReview(id, rules);
+  }
+
+  analyticsOverview(metric: AnalyticsMetric, rangeDays: number): AnalyticsOverview {
+    return this.analytics.getOverview(metric, rangeDays);
+  }
+
+  listChannelPlatforms(): ReadonlyArray<{ id: string; label: string }> {
+    return CHANNEL_PLATFORMS;
+  }
+
+  upsertChannelAccount(input: {
+    id?: string;
+    accountId?: string | null;
+    platform: string;
+    handleName: string;
+    platformUid?: string | null;
+    profileUrl?: string | null;
+    followers?: number | null;
+    totalReads?: number | null;
+    totalPlays?: number | null;
+  }): ChannelAccount {
+    return this.analytics.upsertChannelAccount(input);
+  }
+
+  deleteChannelAccount(id: string): void {
+    this.analytics.deleteChannelAccount(id);
+  }
+
+  listChannelSnapshots(channelAccountId: string, limit = 30): ChannelSnapshot[] {
+    return this.analytics.listSnapshots(channelAccountId, limit);
+  }
+
+  recordChannelSnapshot(input: {
+    channelAccountId: string;
+    statDate?: string;
+    followers?: number | null;
+    newFollowers?: number | null;
+    reads?: number | null;
+    plays?: number | null;
+  }): ChannelSnapshot {
+    return this.analytics.recordSnapshot(input);
+  }
+
+  importChannelSnapshots(csvText: string): Promise<SnapshotImportResult> {
+    return this.analytics.importSnapshotsCsv(csvText);
+  }
+
+  importChannelSnapshotsFile(buffer: Uint8Array, fileName: string): Promise<SnapshotImportResult> {
+    return this.analytics.importSnapshotsFile(buffer, fileName);
+  }
+
+  async syncOfficialChannel(
+    channelAccountId: string,
+  ): Promise<{ account: ChannelAccount; snapshot: ChannelSnapshot }> {
+    return this.analytics.syncOfficialChannel(channelAccountId);
+  }
+
+  async diagnoseChannel(
+    channelAccountId: string,
+  ): Promise<{ diagnosis: ChannelDiagnosis; account: ChannelAccount }> {
+    return this.analytics.diagnoseChannel(channelAccountId);
   }
 
   getSetting<T>(key: string, fallback: T): T {

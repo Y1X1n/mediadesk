@@ -70,7 +70,11 @@ async function capture(name: string): Promise<void> {
 
 test('启动：node:sqlite 可用、三栏外壳与无控制台报错', async () => {
   await expect(page.getByTestId('shell-sidebar')).toBeVisible();
+  await expect(page.getByTestId('page-home')).toBeVisible();
+  await expect(page.getByTestId('copilot-drawer')).toHaveCount(0);
+  await page.getByTestId('nav-workspace').click();
   await expect(page.getByTestId('page-workspace')).toBeVisible();
+  await page.keyboard.press('Control+l');
   await expect(page.getByTestId('copilot-drawer')).toBeVisible();
 
   const info = await page.evaluate(async () => {

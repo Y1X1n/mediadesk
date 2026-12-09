@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type {
   AsrInfoDto,
+  ConnectionTestDto,
   CustomProviderDto,
   DeepseekToolsInfoDto,
   MediaToolsStatusDto,
   ModelSelectionDto,
   ModelsConfigDto,
   ProviderCardDto,
+  ResolverInfoDto,
+  YoutubeInfoDto,
 } from '../../../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
@@ -67,6 +70,17 @@ export function SettingsPage(): ReactNode {
   const [asrKey, setAsrKey] = useState('');
   const [savingAsr, setSavingAsr] = useState(false);
   const [mediaStatus, setMediaStatus] = useState<MediaToolsStatusDto | null>(null);
+  const [resolverInfo, setResolverInfo] = useState<ResolverInfoDto | null>(null);
+  const [resolverProvider, setResolverProvider] = useState<'off' | 'tikhub' | 'custom'>('off');
+  const [resolverBaseUrl, setResolverBaseUrl] = useState('https://api.tikhub.io');
+  const [resolverItemUrl, setResolverItemUrl] = useState('');
+  const [resolverCreatorUrl, setResolverCreatorUrl] = useState('');
+  const [resolverToken, setResolverToken] = useState('');
+  const [parserTest, setParserTest] = useState<ConnectionTestDto | null>(null);
+  const [youtubeInfo, setYoutubeInfo] = useState<YoutubeInfoDto | null>(null);
+  const [youtubeKey, setYoutubeKey] = useState('');
+  const [youtubeTest, setYoutubeTest] = useState<ConnectionTestDto | null>(null);
+  const [ytdlpInput, setYtdlpInput] = useState('');
 
   useEffect(() => {
     if (catalog !== null) {
@@ -103,6 +117,22 @@ export function SettingsPage(): ReactNode {
         setMediaStatus(status);
       } catch {
         setMediaStatus(null);
+      }
+      try {
+        const info = await unwrap(window.mediadesk.settings.resolverInfo());
+        setResolverInfo(info);
+        setResolverProvider(info.provider);
+        setResolverBaseUrl(info.baseUrl);
+        setResolverItemUrl(info.itemEndpointUrl);
+        setResolverCreatorUrl(info.creatorEndpointUrl);
+      } catch {
+        setResolverInfo(null);
+      }
+      try {
+        const yt = await unwrap(window.mediadesk.settings.youtubeInfo());
+        setYoutubeInfo(yt);
+      } catch {
+        setYoutubeInfo(null);
       }
     })();
   }, []);
@@ -432,6 +462,229 @@ export function SettingsPage(): ReactNode {
 
           <section className="card">
             <div className="card-header">
+              <span className="card-title">内容源与解析服务（可选）</span>
+              <span
+                className={`badge${resolverInfo?.tokenConfigured === true ? ' is-success' : ''}`}
+              >
+                {resolverInfo?.tokenConfigured === true ? 'Token 已配置' : 'Token 未配置'}
+              </span>
+            </div>
+            <div
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div className="form-grid">
+                <div className="field">
+                  <label className="field-label" htmlFor="resolver-provider">
+                    分享链接解析服务
+                  </label>
+                  <select
+                    id="resolver-provider"
+                    className="select"
+                    data-testid="resolver-provider"
+                    value={resolverProvider}
+                    onChange={(event) => {
+                      const value =
+                        event.target.value === 'tikhub'
+                          ? 'tikhub'
+                          : event.target.value === 'custom'
+                            ? 'custom'
+                            : 'off';
+                      setResolverProvider(value);
+                    }}
+                  >
+                    <option value="off">关闭（仅官方直解 + yt-dlp）</option>
+                    <option value="tikhub">TikHub 合规聚合 API</option>
+                    <option value="custom">自定义解析端点</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="resolver-base">
+                    Base URL
+                  </label>
+                  <input
+                    id="resolver-base"
+                    className="input"
+                    value={resolverBaseUrl}
+                    onChange={(event) => setResolverBaseUrl(event.target.value)}
+                  />
+                </div>
+              </div>
+              {resolverProvider === 'custom' ? (
+                <div className="form-grid">
+                  <div className="field">
+                    <label className="field-label">视频解析端点 URL</label>
+                    <input
+                      className="input"
+                      value={resolverItemUrl}
+                      onChange={(event) => setResolverItemUrl(event.target.value)}
+                      placeholder="https://your-parser/api/item"
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label">博主解析端点 URL</label>
+                    <input
+                      className="input"
+                      value={resolverCreatorUrl}
+                      onChange={(event) => setResolverCreatorUrl(event.target.value)}
+                      placeholder="https://your-parser/api/creator"
+                    />
+                  </div>
+                </div>
+              ) : null}
+              <div className="provider-key-row">
+                <input
+                  className="input"
+                  type="password"
+                  value={resolverToken}
+                  placeholder={
+                    resolverInfo?.tokenConfigured === true
+                      ? '解析 Token 已配置，输入可替换'
+                      : '解析服务 Token（safeStorage 加密）'
+                  }
+                  onChange={(event) => setResolverToken(event.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={resolverToken.trim().length === 0}
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await unwrap(
+                          window.mediadesk.settings.saveResolverToken(resolverToken.trim()),
+                        );
+                        setResolverToken('');
+                        setResolverInfo(await unwrap(window.mediadesk.settings.resolverInfo()));
+                        toast.notify('解析 Token 已加密保存。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      }
+                    })();
+                  }}
+                >
+                  保存 Token
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="resolver-save"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const info = await unwrap(
+                          window.mediadesk.settings.saveResolver({
+                            provider: resolverProvider,
+                            baseUrl: resolverBaseUrl,
+                            itemEndpointUrl: resolverItemUrl,
+                            creatorEndpointUrl: resolverCreatorUrl,
+                          }),
+                        );
+                        setResolverInfo(info);
+                        toast.notify('解析服务配置已保存。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      }
+                    })();
+                  }}
+                >
+                  保存配置
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const result = await unwrap(window.mediadesk.settings.testParser());
+                        setParserTest(result);
+                      } catch (error) {
+                        setParserTest({ ok: false, message: errorMessage(error) });
+                      }
+                    })();
+                  }}
+                >
+                  测试解析
+                </Button>
+              </div>
+              {parserTest === null ? null : (
+                <div className={`provider-test-result ${parserTest.ok ? 'test-ok' : 'test-fail'}`}>
+                  {parserTest.message}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">YouTube Data API（可选）</span>
+              <span className={`badge${youtubeInfo?.configured === true ? ' is-success' : ''}`}>
+                {youtubeInfo?.configured === true ? `已配置 ${youtubeInfo.maskedKey}` : '未配置'}
+              </span>
+            </div>
+            <div
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+            >
+              <div className="provider-key-row">
+                <input
+                  className="input"
+                  type="password"
+                  data-testid="youtube-key"
+                  value={youtubeKey}
+                  placeholder="YouTube Data API v3 Key"
+                  onChange={(event) => setYoutubeKey(event.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={youtubeKey.trim().length === 0}
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await unwrap(window.mediadesk.settings.saveYoutubeKey(youtubeKey.trim()));
+                        setYoutubeKey('');
+                        setYoutubeInfo(await unwrap(window.mediadesk.settings.youtubeInfo()));
+                        toast.notify('YouTube API Key 已加密保存。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      }
+                    })();
+                  }}
+                >
+                  保存
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const result = await unwrap(window.mediadesk.settings.testYoutube());
+                        setYoutubeTest(result);
+                      } catch (error) {
+                        setYoutubeTest({ ok: false, message: errorMessage(error) });
+                      }
+                    })();
+                  }}
+                >
+                  测试连接
+                </Button>
+              </div>
+              {youtubeTest === null ? null : (
+                <div className={`provider-test-result ${youtubeTest.ok ? 'test-ok' : 'test-fail'}`}>
+                  {youtubeTest.message}
+                </div>
+              )}
+              <div className="field-hint">
+                配置后可精准同步频道订阅粉丝与总播放；未配置时仍可通过 oembed
+                取公开标题与封面。YouTube 官方后台在独立安全窗口打开，登录与发布由你手动完成。
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
               <span className="card-title">DeepSeek 工具能力（可选）</span>
               <Button
                 variant="primary"
@@ -658,6 +911,48 @@ export function SettingsPage(): ReactNode {
                 >
                   {mediaStatus?.tools.ffprobePath !== null ? '可用' : '未检测到'}
                 </span>
+              </div>
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">yt-dlp（可选，本地兜底解析）</div>
+                  <div className="settings-row-desc">
+                    {mediaStatus === null
+                      ? '检测中…'
+                      : mediaStatus.tools.ytdlpPath !== null
+                        ? `已检测到：${mediaStatus.tools.ytdlpPath}`
+                        : '未检测到（可选；未配置第三方解析时用于 yt-dlp 兜底）'}
+                  </div>
+                </div>
+                <div className="row">
+                  <input
+                    className="input"
+                    style={{ width: 190 }}
+                    value={ytdlpInput}
+                    placeholder="手动指定 yt-dlp 路径"
+                    onChange={(event) => setYtdlpInput(event.target.value)}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={ytdlpInput.trim().length === 0}
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const next = await unwrap(
+                            window.mediadesk.settings.saveYtdlpPath(ytdlpInput.trim()),
+                          );
+                          setMediaStatus(next);
+                          setYtdlpInput('');
+                          toast.notify('yt-dlp 路径已保存。', 'success');
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    保存
+                  </Button>
+                </div>
               </div>
               <div className="settings-row">
                 <div>
