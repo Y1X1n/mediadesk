@@ -11,7 +11,8 @@ import type {
 import { errorMessage, unwrap } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
 
-export type PageKey = 'workspace' | 'studio' | 'radar' | 'media' | 'accounts' | 'settings';
+export type PageKey =
+  'workspace' | 'studio' | 'radar' | 'media' | 'publish' | 'accounts' | 'settings';
 
 interface AppContextValue {
   page: PageKey;

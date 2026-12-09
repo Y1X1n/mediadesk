@@ -37,7 +37,9 @@ export default defineConfig(({ command }) => {
   const isDev = command === 'serve';
   return {
     main: {
-      plugins: [externalizeDepsPlugin()],
+      // 将 @mediadesk/engine 打入主进程 bundle，确保安装包内无 workspace symlink 依赖；
+      // pi-ai 等纯 JS 依赖保持 external，由 electron-builder 的 node_modules 提供。
+      plugins: [externalizeDepsPlugin({ exclude: ['@mediadesk/engine'] })],
       build: {
         outDir: resolve(rootDir, 'dist/main'),
         emptyOutDir: true,

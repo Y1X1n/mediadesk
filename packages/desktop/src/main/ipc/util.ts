@@ -77,6 +77,20 @@ export function readOptionalNullableString(
   return value;
 }
 
+export function readOptionalNumber(
+  raw: Record<string, unknown>,
+  field: string,
+): number | undefined {
+  const value = raw[field];
+  if (value === undefined || value === null || value === '') {
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new MediaDeskError('ERR_INVALID_ARGUMENT', `参数「${field}」必须是数字。`);
+  }
+  return value;
+}
+
 export function readBoolean(raw: Record<string, unknown>, field: string): boolean | undefined {
   const value = raw[field];
   if (value === undefined) {

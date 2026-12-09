@@ -27,6 +27,25 @@ import { EditDirectorService, EditPlanSchema, type EditPlan } from './media/edit
 import { ImageGenerationService } from './integrations/image-gen.js';
 import { JianyingService, type JianyingExportResult } from './media/jianying.js';
 import type { SubtitleCue } from './media/subtitle.js';
+import {
+  WechatService,
+  type WechatCredentials,
+  type RenderWechatInput,
+  type RenderWechatResult,
+  type WechatExportResult,
+} from './publish/wechat.js';
+import {
+  ExportPackService,
+  PLATFORMS,
+  type ExportPackResult,
+  type PlatformId,
+} from './publish/export-pack.js';
+import {
+  ReviewService,
+  type PublishMetrics,
+  type PublishRecord,
+  type ReviewAnalysis,
+} from './publish/review.js';
 import { MediaDeskError } from './infra/errors.js';
 import { logger } from './infra/logger.js';
 
@@ -58,6 +77,12 @@ export * from './media/asr.js';
 export * from './media/edit-director.js';
 export * from './media/jianying.js';
 export * from './integrations/image-gen.js';
+export * from './infra/zip.js';
+export * from './publish/html.js';
+export * from './publish/markdown.js';
+export * from './publish/wechat.js';
+export * from './publish/export-pack.js';
+export * from './publish/review.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -163,6 +188,9 @@ export class MediaDeskEngine {
   readonly imageGen: ImageGenerationService;
   readonly editDirector: EditDirectorService;
   readonly jianying: JianyingService;
+  readonly wechat: WechatService;
+  readonly exportPack: ExportPackService;
+  readonly review: ReviewService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -213,6 +241,18 @@ export class MediaDeskEngine {
     });
     this.editDirector = new EditDirectorService(this.media, this.projects, this.models);
     this.jianying = new JianyingService(this.media, this.projects, this.workspace);
+    this.wechat = new WechatService(this.projects, this.workspace, this.media, () =>
+      this.wechatCredentials(),
+    );
+    this.exportPack = new ExportPackService(
+      this.db,
+      this.workspace,
+      this.projects,
+      this.accounts,
+      this.media,
+      this.models,
+    );
+    this.review = new ReviewService(this.db, this.projects, this.accounts, this.models);
     const toolServices = {
       workspace: this.workspace,
       projects: this.projects,
@@ -225,6 +265,9 @@ export class MediaDeskEngine {
       imageGen: this.imageGen,
       editDirector: this.editDirector,
       jianying: this.jianying,
+      wechat: this.wechat,
+      exportPack: this.exportPack,
+      review: this.review,
     };
     this.copilot = new CopilotService({
       db: this.db,
@@ -458,6 +501,123 @@ export class MediaDeskEngine {
       copyToDraftRoot,
       draftRoot: configured.length > 0 ? configured : null,
     });
+  }
+
+  private async wechatCredentials(): Promise<WechatCredentials | null> {
+    const raw = await this.models.getProviderKey('wechat-app');
+    if (raw === undefined || raw.length === 0) {
+      return null;
+    }
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        typeof (parsed as Record<string, unknown>)['appId'] === 'string' &&
+        typeof (parsed as Record<string, unknown>)['appSecret'] === 'string'
+      ) {
+        return {
+          appId: (parsed as Record<string, unknown>)['appId'] as string,
+          appSecret: (parsed as Record<string, unknown>)['appSecret'] as string,
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  async wechatInfo(): Promise<{
+    appIdMasked: string;
+    appIdConfigured: boolean;
+    secretConfigured: boolean;
+  }> {
+    return this.wechat.info();
+  }
+
+  async saveWechatConfig(input: {
+    appId: string;
+    appSecret: string;
+  }): Promise<{ appIdMasked: string; appIdConfigured: boolean; secretConfigured: boolean }> {
+    const existing = await this.wechatCredentials();
+    const appId = input.appId.trim().length > 0 ? input.appId.trim() : (existing?.appId ?? '');
+    const appSecret =
+      input.appSecret.trim().length > 0 ? input.appSecret.trim() : (existing?.appSecret ?? '');
+    if (appId.length === 0 || appSecret.length === 0) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '公众号 AppID 与 AppSecret 必须同时配置。');
+    }
+    await this.models.saveProviderKey('wechat-app', JSON.stringify({ appId, appSecret }));
+    return this.wechat.info();
+  }
+
+  async renderWechat(input: RenderWechatInput): Promise<RenderWechatResult> {
+    return this.wechat.render(input);
+  }
+
+  async suggestWechatTitles(projectId: string): Promise<{ titles: string[]; digest: string }> {
+    return this.wechat.suggestTitles(projectId, this.models);
+  }
+
+  async exportWechatHtml(input: RenderWechatInput): Promise<WechatExportResult> {
+    return this.wechat.exportHtmlZip(input);
+  }
+
+  async pushWechatDraft(input: {
+    projectId: string;
+    themeId: string;
+    title?: string;
+    digest?: string;
+    coverAssetId?: string;
+  }): Promise<{ mediaId: string }> {
+    return this.wechat.pushDraft(input);
+  }
+
+  async exportPlatformPack(projectId: string, platform: string): Promise<ExportPackResult> {
+    return this.exportPack.generate(projectId, platform);
+  }
+
+  listPlatforms(): ReadonlyArray<{ id: PlatformId; label: string }> {
+    return PLATFORMS.map((platform) => ({ id: platform.id, label: platform.label }));
+  }
+
+  listPublishRecords(projectId?: string): PublishRecord[] {
+    return this.review.listRecords(projectId);
+  }
+
+  createPublishRecord(input: {
+    projectId: string;
+    platform: string;
+    status?: string;
+    publishedUrl?: string | null;
+    publishedAt?: string | null;
+    metrics?: PublishMetrics;
+    reviewNotes?: string;
+  }): PublishRecord {
+    return this.review.createRecord(input);
+  }
+
+  updatePublishRecord(
+    id: string,
+    patch: {
+      status?: string;
+      publishedUrl?: string | null;
+      publishedAt?: string | null;
+      metrics?: PublishMetrics;
+      reviewNotes?: string;
+    },
+  ): PublishRecord {
+    return this.review.updateRecord(id, patch);
+  }
+
+  async analyzePublishReview(id: string): Promise<ReviewAnalysis> {
+    return this.review.analyze(id);
+  }
+
+  async confirmPublishReview(
+    id: string,
+    rules: string[],
+  ): Promise<{ record: PublishRecord; accountUpdated: boolean }> {
+    return this.review.confirmReview(id, rules);
   }
 
   getSetting<T>(key: string, fallback: T): T {

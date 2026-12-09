@@ -109,6 +109,24 @@ const api: MediadeskApi = {
     clearJianyingRoot: () => invoke(IPC.mediaClearJianyingRoot),
     openPath: (projectId, relPath) => invoke(IPC.mediaOpenPath, { projectId, relPath }),
   },
+  publish: {
+    themes: () => invoke(IPC.publishThemes),
+    wechatInfo: () => invoke(IPC.publishWechatInfo),
+    saveWechatConfig: (input) => invoke(IPC.publishSaveWechatConfig, input),
+    render: (input) => invoke(IPC.publishRender, input),
+    suggestTitles: (projectId) => invoke(IPC.publishSuggestTitles, { projectId }),
+    exportHtml: (input) => invoke(IPC.publishExportHtml, input),
+    pushDraft: (input) => invoke(IPC.publishPushDraft, input),
+    platforms: () => invoke(IPC.publishPlatforms),
+    exportPlatform: (projectId, platform) =>
+      invoke(IPC.publishExportPlatform, { projectId, platform }),
+    records: (projectId) =>
+      invoke(IPC.publishRecords, projectId === undefined ? {} : { projectId }),
+    createRecord: (input) => invoke(IPC.publishCreateRecord, input),
+    updateRecord: (id, patch) => invoke(IPC.publishUpdateRecord, { id, ...patch }),
+    analyze: (recordId) => invoke(IPC.publishAnalyze, { recordId }),
+    confirm: (recordId, rules) => invoke(IPC.publishConfirm, { recordId, rules }),
+  },
   writing: {
     variants: (input) => invoke(IPC.writingVariants, input),
     abort: (requestId) => invoke(IPC.writingAbort, { requestId }),

@@ -442,6 +442,99 @@ export interface JianyingExportDto {
   warnings: string[];
 }
 
+export interface WechatThemeDto {
+  id: string;
+  label: string;
+}
+
+export interface WechatInfoDto {
+  appIdMasked: string;
+  appIdConfigured: boolean;
+  secretConfigured: boolean;
+}
+
+export interface WechatRenderDto {
+  title: string;
+  digest: string;
+  html: string;
+  htmlBody: string;
+  themeId: string;
+  plainText: string;
+}
+
+export interface WechatExportDto {
+  htmlRelPath: string;
+  zipRelPath: string;
+  title: string;
+}
+
+export interface WechatDraftResultDto {
+  mediaId: string;
+}
+
+export interface PlatformDto {
+  id: string;
+  label: string;
+}
+
+export interface PlatformAdaptationDto {
+  title: string;
+  summary: string;
+  tags: string[];
+  coverSuggestion: string;
+  notes: string;
+}
+
+export interface PlatformExportResultDto {
+  recordId: string;
+  exportRelPath: string;
+  zipRelPath: string;
+  adaptation: PlatformAdaptationDto;
+  manifest: {
+    platform: string;
+    label: string;
+    generatedAt: string;
+    files: Array<{ name: string; bytes: number; sha256: string }>;
+    checksum: string;
+  };
+}
+
+export interface PublishMetricsDto {
+  views?: number;
+  likes?: number;
+  favorites?: number;
+  comments?: number;
+  shares?: number;
+  followersGained?: number;
+}
+
+export interface PublishRecordDto {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  platform: string;
+  status: string;
+  exportRelPath: string | null;
+  externalId: string | null;
+  publishedUrl: string | null;
+  publishedAt: string | null;
+  metrics: PublishMetricsDto;
+  reviewNotes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewAnalysisDto {
+  summary: string;
+  insights: string[];
+  rules: string[];
+}
+
+export interface ReviewConfirmDto {
+  record: PublishRecordDto;
+  accountUpdated: boolean;
+}
+
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
@@ -576,6 +669,62 @@ export interface MediadeskApi {
     clearJianyingRoot(): Promise<IpcResult<MediaToolsStatusDto>>;
     openPath(projectId: string, relPath: string): Promise<IpcResult<{ opened: boolean }>>;
   };
+  publish: {
+    themes(): Promise<IpcResult<WechatThemeDto[]>>;
+    wechatInfo(): Promise<IpcResult<WechatInfoDto>>;
+    saveWechatConfig(input: {
+      appId: string;
+      appSecret: string;
+    }): Promise<IpcResult<WechatInfoDto>>;
+    render(input: {
+      projectId: string;
+      themeId: string;
+      title?: string;
+      digest?: string;
+      markdown?: string;
+    }): Promise<IpcResult<WechatRenderDto>>;
+    suggestTitles(projectId: string): Promise<IpcResult<{ titles: string[]; digest: string }>>;
+    exportHtml(input: {
+      projectId: string;
+      themeId: string;
+      title?: string;
+      digest?: string;
+    }): Promise<IpcResult<WechatExportDto>>;
+    pushDraft(input: {
+      projectId: string;
+      themeId: string;
+      title?: string;
+      digest?: string;
+      coverAssetId?: string;
+    }): Promise<IpcResult<WechatDraftResultDto>>;
+    platforms(): Promise<IpcResult<PlatformDto[]>>;
+    exportPlatform(
+      projectId: string,
+      platform: string,
+    ): Promise<IpcResult<PlatformExportResultDto>>;
+    records(projectId?: string): Promise<IpcResult<PublishRecordDto[]>>;
+    createRecord(input: {
+      projectId: string;
+      platform: string;
+      status?: string;
+      publishedUrl?: string | null;
+      publishedAt?: string | null;
+      metrics?: PublishMetricsDto;
+      reviewNotes?: string;
+    }): Promise<IpcResult<PublishRecordDto>>;
+    updateRecord(
+      id: string,
+      patch: {
+        status?: string;
+        publishedUrl?: string | null;
+        publishedAt?: string | null;
+        metrics?: PublishMetricsDto;
+        reviewNotes?: string;
+      },
+    ): Promise<IpcResult<PublishRecordDto>>;
+    analyze(recordId: string): Promise<IpcResult<ReviewAnalysisDto>>;
+    confirm(recordId: string, rules: string[]): Promise<IpcResult<ReviewConfirmDto>>;
+  };
   writing: {
     variants(input: {
       projectId: string;
@@ -675,6 +824,20 @@ export const IPC = {
   mediaPickJianyingRoot: 'media:pick-jianying-root',
   mediaClearJianyingRoot: 'media:clear-jianying-root',
   mediaOpenPath: 'media:open-path',
+  publishThemes: 'publish:themes',
+  publishWechatInfo: 'publish:wechat-info',
+  publishSaveWechatConfig: 'publish:save-wechat-config',
+  publishRender: 'publish:render',
+  publishSuggestTitles: 'publish:suggest-titles',
+  publishExportHtml: 'publish:export-html',
+  publishPushDraft: 'publish:push-draft',
+  publishPlatforms: 'publish:platforms',
+  publishExportPlatform: 'publish:export-platform',
+  publishRecords: 'publish:records',
+  publishCreateRecord: 'publish:create-record',
+  publishUpdateRecord: 'publish:update-record',
+  publishAnalyze: 'publish:analyze',
+  publishConfirm: 'publish:confirm',
 } as const;
 
 export const STAGE_LABELS: Record<ProjectStage, string> = {

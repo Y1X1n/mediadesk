@@ -15,6 +15,11 @@ import {
   createPlanVideoEditTool,
   createTranscribeMediaTool,
 } from './media-tools.js';
+import {
+  createAnalyzePublishReviewTool,
+  createFormatWechatArticleTool,
+  createPlatformExportPackTool,
+} from './publish-tools.js';
 import type { AccountsService } from '../../accounts/service.js';
 import type { ProjectsService } from '../../projects/service.js';
 import type { Workspace } from '../../storage/workspace.js';
@@ -26,6 +31,9 @@ import type { AsrService } from '../../media/asr.js';
 import type { EditDirectorService } from '../../media/edit-director.js';
 import type { ImageGenerationService } from '../../integrations/image-gen.js';
 import type { JianyingService } from '../../media/jianying.js';
+import type { WechatService } from '../../publish/wechat.js';
+import type { ExportPackService } from '../../publish/export-pack.js';
+import type { ReviewService } from '../../publish/review.js';
 
 export interface ToolServices {
   workspace: Workspace;
@@ -39,6 +47,9 @@ export interface ToolServices {
   imageGen: ImageGenerationService;
   editDirector: EditDirectorService;
   jianying: JianyingService;
+  wechat: WechatService;
+  exportPack: ExportPackService;
+  review: ReviewService;
 }
 
 export interface CopilotApplyAction {
@@ -269,6 +280,9 @@ export function createCopilotTools(services: ToolServices) {
     createGenerateCoverImageTool(services),
     createPlanVideoEditTool(services),
     createExportJianyingDraftTool(services),
+    createFormatWechatArticleTool(services),
+    createPlatformExportPackTool(services),
+    createAnalyzePublishReviewTool(services),
   ] as const;
 }
 

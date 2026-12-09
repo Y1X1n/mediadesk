@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/coverage/**',
       '**/release/**',
       '**/dist-types/**',
+      'packages/desktop/scripts/**',
       'sandbox/**',
       'workspaces/**',
       'resources/**',

@@ -7,6 +7,7 @@ import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
 import { MediaEditPage } from './pages/MediaEditPage';
+import { PublishPage } from './pages/PublishPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -18,6 +19,7 @@ function Shell(): ReactNode {
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}
       {page === 'media' ? <MediaEditPage /> : null}
+      {page === 'publish' ? <PublishPage /> : null}
       {page === 'accounts' ? <AccountsPage /> : null}
       {page === 'settings' ? <SettingsPage /> : null}
     </main>
