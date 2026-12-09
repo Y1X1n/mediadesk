@@ -1,4 +1,4 @@
-# MediaDesk v5.0
+# MediaDesk v5.1
 
 以 `pi` 1.8.0 为真实 AI 大脑的**纯 Electron 桌面创作工作台**：从选题雷达、对标拆解、口播写稿、5 维爆款打分，到 3:4 贴图、公众号排版、视频发布预检与多平台导出，再到真实数据复盘与本地 MCP 接入。
 
@@ -90,6 +90,21 @@ node packages/desktop/scripts/verify-packaged.mjs
 
 8 个真实工具：`list_references`、`resolve_link`、`list_topics`、`get_breakdown`、`list_projects`、`read_script`、`save_draft_version`、`create_card_deck`。全部读写工作区真实数据，草稿只写入 `versions/` 或新建贴图，不覆盖主稿。
 
+## OAuth 2.0 与 7 渠道账号
+
+首页「7 渠道矩阵」的卡片直接打开 `ChannelConnectModal`：
+
+- **YouTube / X / 抖音开放平台 / B站开放平台**：标准 OAuth 2.0 + PKCE（`S256`）授权，仅监听 `127.0.0.1` 临时端口；`state` 防 CSRF；授权完成后自动拉取真实账号名、头像、粉丝/播放/订阅数据并写入今日快照。
+- **B站**：无需 OAuth，填数字 UID 或 `space.bilibili.com/<mid>` 即可通过官方公开 `api.bilibili.com/x/web-interface/card` 同步昵称、头像、粉丝与获赞。
+- **微信公众号**：AppID / AppSecret 一键校验并同步总粉丝；凭据仅经 safeStorage 加密保存。
+- **小红书 / 视频号**：诚实说明官方未向个人桌面开放 OAuth 读数接口，支持主页链接、手动建档、CSV/Excel 与官方后台联动。
+- OAuth token 只存 `safeStorage` 凭据层，绝不写 SQLite 明文；到期前 5 分钟支持自动刷新。
+- 每个渠道可关联一个「账号与人设」，首页、账号数据页与账号人设页三处状态一致。
+
+官方后台窗口允许 Google/B站/抖音/小红书/微信官方 SSO 登录域名跳转，但仍保持 `webviewTag:false` 且不调用 `executeJavaScript`。`portal:sessionStatus` 只检查 `persist:creator-portals` 分区 Cookie 是否存在，向界面返回纯布尔值，不读取或回传 Cookie 内容。
+
+模型层接入 `pi-ai` 原生 OAuth：支持 OAuth 的厂商卡片显示「OAuth 订阅登录」，凭据类型为 `oauth` 时按 `OAuth 已授权` 展示，可一键退出。
+
 ## 数据与安全
 
 - **索引**：`<workspace>/mediadesk.db`，使用 Electron 内置 `node:sqlite`（打包产物已实启动验证），Migration v2 含 9 张 v5 新表，幂等迁移。
@@ -101,8 +116,8 @@ node packages/desktop/scripts/verify-packaged.mjs
 
 ## 验证与证据
 
-- 单元测试：SQLite 迁移、原子写与版本防覆盖、路径穿越、SSRF、密钥脱敏、Agent 工具循环、MCP 401/initialize/tools list/call、Token 轮换、首帧双封面、CSV 空指标、ASR、SRT、剪映草稿、XSS 净化、公众号 token 重试、复盘回写等。
-- Playwright Electron E2E：51 项覆盖 v4 回归 + v5 五波主流程与 17 页全量走查；17 页 1440×900 截图位于 `docs/evidence/v5.0/final/`。
+- 单元测试：SQLite Migration v3、原子写与版本防覆盖、路径穿越、SSRF、密钥脱敏、Agent 工具循环、MCP 401/initialize/tools list/call、Token 轮换、PKCE/state/OAuth loopback、B站公开主页同步、首帧双封面、CSV 空指标、ASR、SRT、剪映草稿、XSS 净化、公众号 token 重试、复盘回写等。
+- Playwright Electron E2E：58 项覆盖 v4 回归 + v5.0 五波主流程与 17 页全量走查；v5.1 新增 7 项 OAuth/渠道弹窗/会话状态专项；截图位于 `docs/evidence/v5.0/final/` 与 `docs/evidence/v5.1/`。
 - 打包实测：`docs/evidence/v5.0/final/packaged-launch.json`（`node:sqlite`、safeStorage、1080×1440 PNG 全部通过）。
 - 真实 DeepSeek 冒烟结果：`docs/evidence/v5.0/wave3/real-smoke.json`（连接、8 章节、产品重写、评论分析；证据只含遮罩 Key）。
 - 架构与执行规范见 `docs/REFACTOR_SPEC_v5.0.md`。

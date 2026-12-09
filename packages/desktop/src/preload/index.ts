@@ -5,6 +5,7 @@ import {
   type MediadeskApi,
   type CopilotEventDto,
   type CreationEventDto,
+  type ProviderOAuthEventDto,
 } from '../shared/types.js';
 
 function invoke<T>(channel: string, payload?: unknown): Promise<IpcResult<T>> {
@@ -20,6 +21,19 @@ const api: MediadeskApi = {
     saveKey: (input) => invoke(IPC.settingsSaveKey, input),
     deleteKey: (providerId) => invoke(IPC.settingsDeleteKey, { providerId }),
     testProvider: (input) => invoke(IPC.settingsTestProvider, input),
+    startProviderOAuth: (providerId) => invoke(IPC.settingsStartProviderOAuth, { providerId }),
+    submitProviderOAuthInput: (promptId, value) =>
+      invoke(IPC.settingsProviderOAuthInput, { promptId, value }),
+    logoutProvider: (providerId) => invoke(IPC.settingsLogoutProvider, { providerId }),
+    onProviderOAuthEvent: (callback: (event: ProviderOAuthEventDto) => void) => {
+      const listener = (_event: IpcRendererEvent, payload: ProviderOAuthEventDto): void => {
+        callback(payload);
+      };
+      ipcRenderer.on(IPC.settingsProviderOAuthEvent, listener);
+      return () => {
+        ipcRenderer.removeListener(IPC.settingsProviderOAuthEvent, listener);
+      };
+    },
     pickWorkspace: () => invoke(IPC.settingsPickWorkspace),
     openWorkspace: () => invoke(IPC.settingsOpenWorkspace),
     deepseekTools: () => invoke(IPC.settingsDeepseekTools),
@@ -126,6 +140,8 @@ const api: MediadeskApi = {
     platforms: () => invoke(IPC.analyticsPlatforms),
     listChannels: () => invoke(IPC.analyticsListChannels),
     upsertChannel: (input) => invoke(IPC.analyticsUpsertChannel, input),
+    oauthConnect: (input) => invoke(IPC.analyticsOauthConnect, input),
+    inspectProfile: (input) => invoke(IPC.analyticsInspectProfile, input),
     deleteChannel: (id) => invoke(IPC.analyticsDeleteChannel, { id }),
     listSnapshots: (id) => invoke(IPC.analyticsListSnapshots, { id }),
     recordSnapshot: (input) => invoke(IPC.analyticsRecordSnapshot, input),
@@ -135,6 +151,14 @@ const api: MediadeskApi = {
   },
   portal: {
     open: (platform) => invoke(IPC.portalOpen, { platform }),
+    sessionStatus: () => invoke(IPC.portalSessionStatus),
+    onSessionChanged: (callback: () => void) => {
+      const listener = (): void => callback();
+      ipcRenderer.on(IPC.portalSessionChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(IPC.portalSessionChanged, listener);
+      };
+    },
   },
   resolver: {
     parse: (rawInput) => invoke(IPC.resolverParse, { rawInput }),

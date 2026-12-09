@@ -1,7 +1,7 @@
 import { IPC } from '../../shared/types.js';
 import type { IpcContext } from './context.js';
 import { asRecord, handle, readString } from './util.js';
-import { openOfficialPortal } from '../portal-window.js';
+import { getPortalSessionStatus, openOfficialPortal } from '../portal-window.js';
 import { resolvePortalUrl } from '../portal-urls.js';
 
 export function registerPortalIpc(ctx: IpcContext): void {
@@ -14,5 +14,7 @@ export function registerPortalIpc(ctx: IpcContext): void {
     openOfficialPortal(platform);
     return { opened: true, platform };
   });
+
+  handle(IPC.portalSessionStatus, async () => getPortalSessionStatus());
   void ctx;
 }

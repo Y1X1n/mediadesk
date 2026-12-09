@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { AuthInteraction } from '@earendil-works/pi-ai';
 import { openDatabase, runMigrations, type Db } from './storage/db.js';
 import { SettingsStore } from './storage/settings.js';
 import { Workspace } from './storage/workspace.js';
@@ -29,6 +30,11 @@ import { ViralScoreService } from './writing/viral-score.js';
 import { CardsService } from './cards/service.js';
 import { LocalMcpServer } from './mcp/server.js';
 import { createMcpTools } from './mcp/tools.js';
+import {
+  ChannelOAuthService,
+  type ChannelOAuthConfig,
+  type ChannelOAuthProfile,
+} from './auth/channel-oauth.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
 import {
@@ -130,12 +136,16 @@ export * from './cards/service.js';
 export * from './pi/structured.js';
 export * from './mcp/server.js';
 export * from './mcp/tools.js';
+export * from './auth/channel-oauth.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
   credentialPersistence: CredentialPersistence;
+  openExternal?: (url: string) => void | Promise<void>;
+  channelOAuthFetch?: typeof fetch;
+  analyticsFetch?: typeof fetch;
 }
 
 export interface EngineDescription {
@@ -146,7 +156,7 @@ export interface EngineDescription {
   sqlite: boolean;
 }
 
-const ENGINE_VERSION = '5.0.0';
+const ENGINE_VERSION = '5.1.0';
 const SETTING_CUSTOM_PROVIDERS = 'models.custom_providers';
 const SETTING_DEFAULT_MODELS = 'models.default';
 const SETTING_DEEPSEEK_TOOLS = 'tools.deepseek';
@@ -284,6 +294,7 @@ export class MediaDeskEngine {
   readonly exportPack: ExportPackService;
   readonly review: ReviewService;
   readonly analytics: AnalyticsService;
+  readonly channelOauth: ChannelOAuthService;
   readonly resolver: LinkResolverService;
   readonly news: NewsService;
   readonly creators: CreatorsService;
@@ -407,6 +418,16 @@ export class MediaDeskEngine {
       models: this.models,
       getWechatAccessToken: () => this.wechat.syncAccessToken(),
       getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+      ...(options.analyticsFetch === undefined ? {} : { fetchImpl: options.analyticsFetch }),
+    });
+    this.channelOauth = new ChannelOAuthService({
+      credentials: this.credentials,
+      ...(options.openExternal === undefined ? {} : { openExternal: options.openExternal }),
+      ...(options.channelOAuthFetch === undefined ? {} : { fetchImpl: options.channelOAuthFetch }),
+      onConnected: async (profile) => {
+        const { account } = await this.analytics.applyChannelProfile(profile, 'oauth');
+        return { channelAccountId: account.id };
+      },
     });
     const toolServices = {
       workspace: this.workspace,
@@ -564,6 +585,17 @@ export class MediaDeskEngine {
 
   async testProvider(input: { provider?: string; modelId?: string }): Promise<ProviderTestResult> {
     return this.models.testConnection(input);
+  }
+
+  async startProviderOAuth(
+    providerId: string,
+    interaction: AuthInteraction,
+  ): Promise<{ authType: 'oauth' }> {
+    return this.models.startProviderOAuth(providerId, interaction);
+  }
+
+  async logoutProvider(providerId: string): Promise<void> {
+    await this.models.logoutProvider(providerId);
   }
 
   async deepseekToolsInfo(): Promise<DeepseekToolsInfo> {
@@ -1045,9 +1077,13 @@ export class MediaDeskEngine {
     handleName: string;
     platformUid?: string | null;
     profileUrl?: string | null;
+    avatarUrl?: string | null;
+    authMode?: ChannelAccount['authMode'];
+    oauthExpiresAt?: string | null;
     followers?: number | null;
     totalReads?: number | null;
     totalPlays?: number | null;
+    totalLikes?: number | null;
   }): ChannelAccount {
     return this.analytics.upsertChannelAccount(input);
   }
@@ -1082,7 +1118,91 @@ export class MediaDeskEngine {
   async syncOfficialChannel(
     channelAccountId: string,
   ): Promise<{ account: ChannelAccount; snapshot: ChannelSnapshot }> {
+    const account = this.analytics.getChannelAccount(channelAccountId);
+    if (
+      account.authMode === 'oauth' &&
+      (account.platform === 'youtube' || account.platform === 'x' || account.platform === 'douyin')
+    ) {
+      const connected = await this.channelOauth.syncProfile(account.platform, channelAccountId);
+      const token = await this.channelOauth.getToken(channelAccountId);
+      if (token !== null && typeof token.expires === 'number') {
+        this.analytics.markOAuthExpiry(
+          connected.channelAccountId,
+          new Date(token.expires).toISOString(),
+        );
+      }
+      const latest = this.analytics.listSnapshots(connected.channelAccountId, 1)[0];
+      if (latest === undefined) {
+        throw new MediaDeskError('ERR_DB', 'OAuth 同步后未生成快照。');
+      }
+      return {
+        account: this.analytics.getChannelAccount(connected.channelAccountId),
+        snapshot: latest,
+      };
+    }
     return this.analytics.syncOfficialChannel(channelAccountId);
+  }
+
+  async connectChannelOAuth(input: ChannelOAuthConfig & { accountId?: string | null }): Promise<{
+    account: ChannelAccount;
+    profile: ChannelOAuthProfile;
+    expiresAt: string;
+  }> {
+    const result = await this.channelOauth.connect({
+      platform: input.platform,
+      clientId: input.clientId,
+      ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),
+      ...(input.redirectPort === undefined ? {} : { redirectPort: input.redirectPort }),
+    });
+    this.analytics.markOAuthExpiry(result.channelAccountId, result.tokens.expiresAt);
+    if (input.accountId !== undefined && input.accountId !== null) {
+      this.analytics.setChannelAccountLink(result.channelAccountId, input.accountId);
+    }
+    return {
+      account: this.analytics.getChannelAccount(result.channelAccountId),
+      profile: result.profile,
+      expiresAt: result.tokens.expiresAt,
+    };
+  }
+
+  async inspectChannelProfile(input: {
+    platform: string;
+    platformUid?: string | null;
+    profileUrl?: string | null;
+  }): Promise<{
+    platform: string;
+    platformUid: string;
+    handleName: string;
+    avatarUrl: string | null;
+    followers: number | null;
+    totalReads: number | null;
+    totalPlays: number | null;
+    totalLikes: number | null;
+  }> {
+    if (input.platform === 'bilibili') {
+      return this.analytics.inspectChannelProfile(input);
+    }
+    if (input.platform !== 'douyin' && input.platform !== 'xiaohongshu') {
+      throw new MediaDeskError(
+        'ERR_UNSUPPORTED',
+        '该平台暂不支持主页自动读取，请手动填写账号信息。',
+      );
+    }
+    const raw = input.profileUrl?.trim() || input.platformUid?.trim() || '';
+    if (raw.length === 0) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '请先粘贴主页链接。');
+    }
+    const profile = await this.resolver.resolveCreator(raw);
+    return {
+      platform: input.platform,
+      platformUid: profile.uid ?? '',
+      handleName: profile.name,
+      avatarUrl: profile.avatarUrl,
+      followers: profile.metrics.followers,
+      totalReads: null,
+      totalPlays: null,
+      totalLikes: profile.metrics.totalLikes,
+    };
   }
 
   async diagnoseChannel(

@@ -96,6 +96,7 @@ async function bootstrap(): Promise<void> {
         load: () => secretStore.loadMap(),
         save: (map) => secretStore.saveMap(map),
       },
+      openExternal: (url) => shell.openExternal(url),
     });
     await engine.init();
     engine.setDetectedTools(await detectLocalTools());

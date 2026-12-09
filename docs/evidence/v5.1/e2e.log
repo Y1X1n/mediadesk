@@ -1,0 +1,20 @@
+(node:38648) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 7 tests using 1 worker
+
+(node:45080) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[MediaDesk][info] 2026-12-09T14:46:43.279Z 引擎已初始化 {
+  workspaceRoot: 'E:\\mediadesk\\sandbox\\e2e-v51\\ws-a18fd6c7',
+  schemaVersion: 3
+}
+  ok 1 e2e\v51-oauth-channels.spec.ts:84:1 › 首页 7 渠道矩阵：去添加直接弹对应平台弹窗，不离开首页 (2.0s)
+  ok 2 e2e\v51-oauth-channels.spec.ts:110:1 › 已有渠道可编辑，首页卡片实时更新 (68ms)
+  ok 3 e2e\v51-oauth-channels.spec.ts:121:1 › 账号数据：totalReads / totalPlays 回退渲染、编辑入口与趋势刷新 (689ms)
+  ok 4 e2e\v51-oauth-channels.spec.ts:139:1 › 设置页展示 pi-ai 原生 OAuth 订阅登录入口 (634ms)
+  ok 5 e2e\v51-oauth-channels.spec.ts:147:1 › 首页全部项目跳转 shortcopy，portal sessionStatus 仅返回布尔值 (51ms)
+  ok 6 e2e\v51-oauth-channels.spec.ts:159:1 › 官方后台会话状态只返回布尔值，并驱动待建档徽章 (611ms)
+  ok 7 e2e\v51-oauth-channels.spec.ts:184:1 › 收尾：全程无渲染层控制台错误 (1ms)
+
+  7 passed (6.7s)

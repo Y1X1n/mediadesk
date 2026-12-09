@@ -116,10 +116,29 @@ export interface ProviderCardDto {
   name: string;
   kind: 'builtin' | 'custom';
   configured: boolean;
+  authType: 'api_key' | 'oauth' | 'none';
+  supportsOAuth: boolean;
   maskedKey: string;
   baseUrl?: string;
   models: string[];
   imageModels: string[];
+}
+
+export interface ProviderOAuthEventDto {
+  requestId: string;
+  event: {
+    type: string;
+    message?: string;
+    url?: string;
+    instructions?: string;
+    userCode?: string;
+    verificationUri?: string;
+    promptId?: string;
+    promptType?: 'text' | 'secret' | 'select' | 'manual_code';
+    promptMessage?: string;
+    placeholder?: string;
+    options?: Array<{ id: string; label: string; description?: string }>;
+  };
 }
 
 export interface ModelCatalogDto {
@@ -416,13 +435,28 @@ export interface ChannelAccountDto {
   handleName: string;
   platformUid: string | null;
   profileUrl: string | null;
+  avatarUrl: string | null;
+  authMode: 'oauth' | 'official_api' | 'public_profile' | 'portal_manual' | 'manual';
+  oauthExpiresAt: string | null;
   followers: number | null;
   totalReads: number | null;
   totalPlays: number | null;
+  totalLikes: number | null;
   diagnosis: unknown | null;
   lastSyncedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ChannelProfileDto {
+  platform: string;
+  platformUid: string;
+  handleName: string;
+  avatarUrl: string | null;
+  followers: number | null;
+  totalReads: number | null;
+  totalPlays: number | null;
+  totalLikes: number | null;
 }
 
 export interface ChannelSnapshotDto {
@@ -1015,6 +1049,13 @@ export interface MediadeskApi {
       provider?: string;
       modelId?: string;
     }): Promise<IpcResult<ProviderTestResultDto>>;
+    startProviderOAuth(providerId: string): Promise<IpcResult<{ authType: 'oauth' }>>;
+    submitProviderOAuthInput(
+      promptId: string,
+      value: string,
+    ): Promise<IpcResult<{ accepted: boolean }>>;
+    logoutProvider(providerId: string): Promise<IpcResult<{ loggedOut: boolean }>>;
+    onProviderOAuthEvent(callback: (event: ProviderOAuthEventDto) => void): () => void;
     pickWorkspace(): Promise<IpcResult<AppInfoDto>>;
     openWorkspace(): Promise<IpcResult<{ opened: boolean }>>;
     deepseekTools(): Promise<IpcResult<DeepseekToolsInfoDto>>;
@@ -1056,10 +1097,28 @@ export interface MediadeskApi {
       handleName: string;
       platformUid?: string | null;
       profileUrl?: string | null;
+      avatarUrl?: string | null;
+      authMode?: 'oauth' | 'official_api' | 'public_profile' | 'portal_manual' | 'manual';
+      oauthExpiresAt?: string | null;
       followers?: number | null;
       totalReads?: number | null;
       totalPlays?: number | null;
+      totalLikes?: number | null;
     }): Promise<IpcResult<ChannelAccountDto>>;
+    oauthConnect(input: {
+      platform: string;
+      clientId: string;
+      clientSecret?: string;
+      redirectPort?: number;
+      accountId?: string | null;
+    }): Promise<
+      IpcResult<{ account: ChannelAccountDto; profile: ChannelProfileDto; expiresAt: string }>
+    >;
+    inspectProfile(input: {
+      platform: string;
+      platformUid?: string | null;
+      profileUrl?: string | null;
+    }): Promise<IpcResult<ChannelProfileDto>>;
     deleteChannel(id: string): Promise<IpcResult<{ deleted: boolean }>>;
     listSnapshots(id: string): Promise<IpcResult<ChannelSnapshotDto[]>>;
     recordSnapshot(input: {
@@ -1080,6 +1139,8 @@ export interface MediadeskApi {
   };
   portal: {
     open(platform: string): Promise<IpcResult<{ opened: boolean; platform: string }>>;
+    sessionStatus(): Promise<IpcResult<Record<string, boolean>>>;
+    onSessionChanged(callback: () => void): () => void;
   };
   resolver: {
     parse(rawInput: string): Promise<IpcResult<ParsedShareDto>>;
@@ -1415,6 +1476,10 @@ export const IPC = {
   settingsSaveKey: 'settings:save-key',
   settingsDeleteKey: 'settings:delete-key',
   settingsTestProvider: 'settings:test-provider',
+  settingsStartProviderOAuth: 'settings:start-provider-oauth',
+  settingsProviderOAuthInput: 'settings:provider-oauth-input',
+  settingsProviderOAuthEvent: 'settings:provider-oauth-event',
+  settingsLogoutProvider: 'settings:logout-provider',
   settingsPickWorkspace: 'settings:pick-workspace',
   settingsOpenWorkspace: 'settings:open-workspace',
   accountsList: 'accounts:list',
@@ -1516,6 +1581,8 @@ export const IPC = {
   analyticsPlatforms: 'analytics:platforms',
   analyticsListChannels: 'analytics:list-channels',
   analyticsUpsertChannel: 'analytics:upsert-channel',
+  analyticsOauthConnect: 'analytics:oauth-connect',
+  analyticsInspectProfile: 'analytics:inspect-profile',
   analyticsDeleteChannel: 'analytics:delete-channel',
   analyticsRecordSnapshot: 'analytics:record-snapshot',
   analyticsImportFile: 'analytics:import-file',
@@ -1523,6 +1590,8 @@ export const IPC = {
   analyticsDiagnose: 'analytics:diagnose',
   analyticsListSnapshots: 'analytics:list-snapshots',
   portalOpen: 'portal:open',
+  portalSessionStatus: 'portal:session-status',
+  portalSessionChanged: 'portal:session-changed',
   resolverParse: 'resolver:parse',
   resolverResolve: 'resolver:resolve',
   resolverCreator: 'resolver:creator',

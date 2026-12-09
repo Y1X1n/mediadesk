@@ -340,6 +340,16 @@ CREATE TABLE IF NOT EXISTS channel_daily_snapshots (
 );
 `,
   },
+  {
+    version: 3,
+    sql: `
+-- Migration v3: 渠道鉴权模式、头像、OAuth 过期时间与公开获赞数
+ALTER TABLE channel_accounts ADD COLUMN auth_mode TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE channel_accounts ADD COLUMN avatar_url TEXT;
+ALTER TABLE channel_accounts ADD COLUMN oauth_expires_at TEXT;
+ALTER TABLE channel_accounts ADD COLUMN total_likes INTEGER;
+`,
+  },
 ];
 
 export function currentSchemaVersion(db: Db): number {

@@ -159,7 +159,7 @@ test('数据总览：真实聚合趋势图与近期动态', async () => {
   expect(await page.locator('.trend-svg circle').count()).toBeGreaterThan(0);
   await expect(page.locator('.platform-matrix')).toContainText('抖音');
   await expect(page.locator('.platform-matrix')).toContainText('小红书');
-  expect(await page.locator('.platform-matrix .badge', { hasText: '1 个账号' }).count()).toBe(2);
+  expect(await page.locator('.platform-matrix .badge', { hasText: '已绑定' }).count()).toBe(2);
   await page.getByRole('button', { name: '14 天' }).click();
   await expect(page.locator('.trend-svg')).toBeVisible();
   await capture('05-home-data.png');

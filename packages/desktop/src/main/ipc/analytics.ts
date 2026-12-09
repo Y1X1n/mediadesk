@@ -31,6 +31,15 @@ function optionalNumberOrNull(
   return value === undefined ? undefined : Math.round(value);
 }
 
+const AUTH_MODES = ['oauth', 'official_api', 'public_profile', 'portal_manual', 'manual'] as const;
+type ChannelAuthMode = (typeof AUTH_MODES)[number];
+
+function authModeOf(value: unknown): ChannelAuthMode | undefined {
+  return typeof value === 'string' && AUTH_MODES.includes(value as ChannelAuthMode)
+    ? (value as ChannelAuthMode)
+    : undefined;
+}
+
 export function registerAnalyticsIpc(ctx: IpcContext): void {
   handle(IPC.analyticsOverview, async (payload) => {
     const record = asRecord(payload);
@@ -50,6 +59,8 @@ export function registerAnalyticsIpc(ctx: IpcContext): void {
     const accountId = readOptionalNullableString(record, 'accountId');
     const platformUid = readOptionalNullableString(record, 'platformUid');
     const profileUrl = readOptionalNullableString(record, 'profileUrl');
+    const avatarUrl = readOptionalNullableString(record, 'avatarUrl');
+    const oauthExpiresAt = readOptionalNullableString(record, 'oauthExpiresAt');
     return ctx.getEngine().upsertChannelAccount({
       platform: readString(record, 'platform'),
       handleName: readString(record, 'handleName'),
@@ -57,6 +68,11 @@ export function registerAnalyticsIpc(ctx: IpcContext): void {
       ...(accountId === undefined ? {} : { accountId }),
       ...(platformUid === undefined ? {} : { platformUid }),
       ...(profileUrl === undefined ? {} : { profileUrl }),
+      ...(avatarUrl === undefined ? {} : { avatarUrl }),
+      ...(oauthExpiresAt === undefined ? {} : { oauthExpiresAt }),
+      ...(authModeOf(record['authMode']) === undefined
+        ? {}
+        : { authMode: authModeOf(record['authMode']) }),
       ...(optionalNumberOrNull(record, 'followers') === undefined
         ? {}
         : { followers: optionalNumberOrNull(record, 'followers') }),
@@ -66,6 +82,43 @@ export function registerAnalyticsIpc(ctx: IpcContext): void {
       ...(optionalNumberOrNull(record, 'totalPlays') === undefined
         ? {}
         : { totalPlays: optionalNumberOrNull(record, 'totalPlays') }),
+      ...(optionalNumberOrNull(record, 'totalLikes') === undefined
+        ? {}
+        : { totalLikes: optionalNumberOrNull(record, 'totalLikes') }),
+    });
+  });
+
+  handle(IPC.analyticsOauthConnect, async (payload) => {
+    const record = asRecord(payload);
+    const platform = readString(record, 'platform');
+    if (
+      platform !== 'youtube' &&
+      platform !== 'x' &&
+      platform !== 'douyin' &&
+      platform !== 'bilibili'
+    ) {
+      throw new Error(`平台「${platform}」不支持 OAuth 授权。`);
+    }
+    const clientSecret = readOptionalString(record, 'clientSecret');
+    const redirectPort = readOptionalNumber(record, 'redirectPort');
+    const accountId = readOptionalNullableString(record, 'accountId');
+    return ctx.getEngine().connectChannelOAuth({
+      platform,
+      clientId: readString(record, 'clientId'),
+      ...(clientSecret === undefined ? {} : { clientSecret }),
+      ...(redirectPort === undefined ? {} : { redirectPort: Math.round(redirectPort) }),
+      ...(accountId === undefined ? {} : { accountId }),
+    });
+  });
+
+  handle(IPC.analyticsInspectProfile, async (payload) => {
+    const record = asRecord(payload);
+    const platformUid = readOptionalNullableString(record, 'platformUid');
+    const profileUrl = readOptionalNullableString(record, 'profileUrl');
+    return ctx.getEngine().inspectChannelProfile({
+      platform: readString(record, 'platform'),
+      ...(platformUid === undefined ? {} : { platformUid }),
+      ...(profileUrl === undefined ? {} : { profileUrl }),
     });
   });
 

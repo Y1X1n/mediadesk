@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import type { AccountDto, AccountMode } from '../../../shared/types';
-import { MODE_LABELS, formatDateTime } from '../../../shared/types';
+import type { AccountDto, AccountMode, ChannelAccountDto } from '../../../shared/types';
+import { CHANNEL_PLATFORM_LABELS, MODE_LABELS, formatDateTime } from '../../../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
@@ -55,12 +55,23 @@ function formFromAccount(account: AccountDto): AccountForm {
 }
 
 export function AccountsPage(): ReactNode {
-  const { accounts, refreshAccounts, refreshProjects } = useApp();
+  const { accounts, refreshAccounts, refreshProjects, setPage } = useApp();
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [form, setForm] = useState<AccountForm>(BLANK_FORM);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AccountDto | null>(null);
+  const [channels, setChannels] = useState<ChannelAccountDto[]>([]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setChannels(await unwrap(window.mediadesk.analytics.listChannels()));
+      } catch {
+        setChannels([]);
+      }
+    })();
+  }, [selectedId, accounts]);
 
   useEffect(() => {
     if (selectedId === null && accounts.length > 0) {
@@ -136,6 +147,7 @@ export function AccountsPage(): ReactNode {
   };
 
   const selected = accounts.find((account) => account.id === selectedId) ?? null;
+  const linkedChannels = channels.filter((channel) => channel.accountId === selectedId);
 
   return (
     <div
@@ -362,6 +374,50 @@ export function AccountsPage(): ReactNode {
               )}
             </div>
           </div>
+
+          {selected === null ? null : (
+            <section className="bento-card" style={{ marginTop: 4 }} data-testid="account-channels">
+              <div className="card-head-row">
+                <span className="card-title">已绑定的渠道账号</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="account-bind-channel"
+                  onClick={() => setPage('selfmedia')}
+                >
+                  去绑定渠道
+                </Button>
+              </div>
+              {linkedChannels.length === 0 ? (
+                <div className="text-xs muted">
+                  还没有关联渠道。到「账号数据」或首页 7 渠道矩阵连接平台账号后，会自动出现在这里。
+                </div>
+              ) : (
+                <div className="activity-list">
+                  {linkedChannels.map((channel) => (
+                    <div key={channel.id} className="activity-row is-static">
+                      <span className="activity-main">
+                        <span className="activity-title">
+                          {CHANNEL_PLATFORM_LABELS[channel.platform] ?? channel.platform} ·{' '}
+                          {channel.handleName}
+                        </span>
+                        <span className="activity-meta">
+                          {channel.authMode === 'oauth'
+                            ? 'OAuth 已授权'
+                            : channel.authMode === 'official_api'
+                              ? '官方已连接'
+                              : channel.authMode === 'public_profile'
+                                ? '主页已同步'
+                                : '已绑定'}{' '}
+                          · 粉丝 {channel.followers?.toLocaleString('zh-CN') ?? '—'}
+                        </span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
 

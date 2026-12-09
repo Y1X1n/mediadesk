@@ -27,7 +27,7 @@ test('v1 数据库无损升级到 v2（新增列与 9 张新表）', async () =>
     db = openDatabase(join(root, 'mediadesk.db'));
     const result = runMigrations(db);
     expect(result.from).toBe(1);
-    expect(result.to).toBe(2);
+    expect(result.to).toBe(3);
 
     const refColumns = db
       .prepare('PRAGMA table_info(references_items)')
@@ -64,6 +64,13 @@ test('v1 数据库无损升级到 v2（新增列与 9 张新表）', async () =>
       .map((row) => row.name);
     expect(tables).toContain('channel_daily_snapshots');
     expect(tables).toContain('card_decks');
+    const channelColumns = db
+      .prepare('PRAGMA table_info(channel_accounts)')
+      .all<{ name: string }>()
+      .map((row) => row.name);
+    expect(channelColumns).toContain('auth_mode');
+    expect(channelColumns).toContain('avatar_url');
+    expect(channelColumns).toContain('oauth_expires_at');
 
     const legacyProject = 'p-1';
     db.prepare(

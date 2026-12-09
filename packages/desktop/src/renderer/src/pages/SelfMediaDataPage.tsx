@@ -16,6 +16,7 @@ import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { TrendChart } from '../components/TrendChart';
 import { useToast } from '../components/ui/Toast';
+import { ChannelConnectModal } from '../components/ChannelConnectModal';
 import { errorMessage, unwrap } from '../lib/api';
 
 interface ChannelDraft {
@@ -24,6 +25,7 @@ interface ChannelDraft {
   platformUid: string;
   profileUrl: string;
   followers: string;
+  accountId: string;
 }
 
 const EMPTY_DRAFT: ChannelDraft = {
@@ -32,6 +34,7 @@ const EMPTY_DRAFT: ChannelDraft = {
   platformUid: '',
   profileUrl: '',
   followers: '',
+  accountId: '',
 };
 
 interface SnapshotDraft {
@@ -79,6 +82,7 @@ export function SelfMediaDataPage(): ReactNode {
   const [snapshotDraft, setSnapshotDraft] = useState<SnapshotDraft | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChannelAccountDto | null>(null);
   const [diagnosis, setDiagnosis] = useState<ChannelDiagnosisDto | null>(null);
+  const [editingChannel, setEditingChannel] = useState<ChannelAccountDto | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -159,6 +163,7 @@ export function SelfMediaDataPage(): ReactNode {
           ...(draft.followers.trim().length === 0
             ? {}
             : { followers: parseOptional(draft.followers) }),
+          ...(draft.accountId.length === 0 ? {} : { accountId: draft.accountId }),
         }),
       );
       setDraft(null);
@@ -232,7 +237,9 @@ export function SelfMediaDataPage(): ReactNode {
     setBusy(`sync-${channel.id}`);
     try {
       await unwrap(window.mediadesk.analytics.syncOfficial(channel.id));
+      setSelectedId(channel.id);
       await load();
+      setSnapshots(await unwrap(window.mediadesk.analytics.listSnapshots(channel.id)));
       toast.notify('官方数据已同步。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -409,7 +416,11 @@ export function SelfMediaDataPage(): ReactNode {
                   <span className="platform-name">
                     {CHANNEL_PLATFORM_LABELS[channel.platform] ?? channel.platform}
                   </span>
-                  {channel.platform === 'wechat' || channel.platform === 'youtube' ? (
+                  {channel.platform === 'wechat' ||
+                  channel.platform === 'youtube' ||
+                  channel.platform === 'bilibili' ||
+                  channel.platform === 'x' ||
+                  channel.platform === 'douyin' ? (
                     <button
                       type="button"
                       className="chip"
@@ -434,13 +445,13 @@ export function SelfMediaDataPage(): ReactNode {
                   <div>
                     <span className="channel-stat-label">阅读</span>
                     <span className="channel-stat-value tabular-nums">
-                      {formatNumber(channel.latest?.reads ?? null)}
+                      {formatNumber(channel.latest?.reads ?? channel.totalReads)}
                     </span>
                   </div>
                   <div>
                     <span className="channel-stat-label">播放</span>
                     <span className="channel-stat-value tabular-nums">
-                      {formatNumber(channel.latest?.plays ?? null)}
+                      {formatNumber(channel.latest?.plays ?? channel.totalPlays)}
                     </span>
                   </div>
                 </div>
@@ -470,6 +481,16 @@ export function SelfMediaDataPage(): ReactNode {
                     }}
                   >
                     官方后台 ↗
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setEditingChannel(channel);
+                    }}
+                  >
+                    编辑
                   </Button>
                   <Button
                     variant="ghost"
@@ -565,9 +586,23 @@ export function SelfMediaDataPage(): ReactNode {
               />
             </div>
           </div>
-          {accounts.length === 0 ? null : (
+          <div className="field">
+            <label className="field-label">关联写作人设（可选）</label>
+            <select
+              className="select"
+              data-testid="channel-account-link"
+              value={draft.accountId}
+              onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
+            >
+              <option value="">不关联</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                </option>
+              ))}
+            </select>
             <div className="field-hint">可关联到「账号与人设」中的账号，也可不关联。</div>
-          )}
+          </div>
           <div className="field">
             <label className="field-label">平台 UID / Channel ID（YouTube 同步必填）</label>
             <input
@@ -726,6 +761,18 @@ export function SelfMediaDataPage(): ReactNode {
             ))}
           </div>
         </Modal>
+      )}
+
+      {editingChannel === null ? null : (
+        <ChannelConnectModal
+          key={`${editingChannel.id}-${editingChannel.platform}`}
+          platform={editingChannel.platform}
+          existing={editingChannel}
+          onClose={() => setEditingChannel(null)}
+          onSaved={() => {
+            void load();
+          }}
+        />
       )}
     </div>
   );

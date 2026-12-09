@@ -3,6 +3,7 @@ import {
   envApiKeyAuth,
   type Api,
   type AssistantMessage,
+  type AuthInteraction,
   type CredentialStore,
   type ImageApi,
   type ImageModel,
@@ -44,6 +45,8 @@ export interface ProviderCard {
   name: string;
   kind: 'builtin' | 'custom';
   configured: boolean;
+  authType: 'api_key' | 'oauth' | 'none';
+  supportsOAuth: boolean;
   maskedKey: string;
   baseUrl?: string;
   models: string[];
@@ -69,6 +72,8 @@ const BUILTIN_PROVIDERS: ReadonlyArray<{ id: string; name: string }> = [
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'openai', name: 'OpenAI' },
   { id: 'anthropic', name: 'Anthropic' },
+  { id: 'openai-codex', name: 'OpenAI Codex' },
+  { id: 'github-copilot', name: 'GitHub Copilot' },
 ];
 
 const EMPTY_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -197,6 +202,8 @@ export class ModelRegistry {
         name: custom.name,
         kind: 'custom',
         configured,
+        authType: configured ? 'api_key' : 'none',
+        supportsOAuth: false,
         maskedKey: await this.maskedKeyOf(custom.id),
         baseUrl: custom.baseUrl,
         models: [...custom.modelIds],
@@ -213,11 +220,15 @@ export class ModelRegistry {
   private async buildBuiltinCard(id: string, name: string): Promise<ProviderCard> {
     const chatModels = this.models.getModels(id).map((model) => model.id);
     const imageModels = this.models.getModelsOfType('image', id).map((model) => model.id);
+    const provider = this.models.getProvider(id);
+    const auth = await this.models.checkAuth(id);
     return {
       id,
       name,
       kind: 'builtin',
-      configured: await this.isConfigured(id),
+      configured: auth !== undefined,
+      authType: auth?.type ?? 'none',
+      supportsOAuth: provider?.auth.oauth !== undefined,
       maskedKey: await this.maskedKeyOf(id),
       models: chatModels,
       imageModels,
@@ -251,6 +262,31 @@ export class ModelRegistry {
 
   async deleteProviderKey(providerId: string): Promise<void> {
     await this.credentials.delete(providerId);
+  }
+
+  async startProviderOAuth(
+    providerId: string,
+    interaction: AuthInteraction,
+  ): Promise<{ authType: 'oauth' }> {
+    const provider = this.models.getProvider(providerId);
+    if (provider === undefined) {
+      throw new MediaDeskError('ERR_NOT_FOUND', `未知厂商：${providerId}`);
+    }
+    if (provider.auth.oauth === undefined) {
+      throw new MediaDeskError(
+        'ERR_UNSUPPORTED',
+        `厂商「${provider.name}」不支持 OAuth 订阅登录。`,
+      );
+    }
+    const credential = await this.models.login(providerId, 'oauth', interaction);
+    if (credential.type !== 'oauth') {
+      throw new MediaDeskError('ERR_PROVIDER_AUTH', 'OAuth 登录未返回 OAuth 凭据。');
+    }
+    return { authType: 'oauth' };
+  }
+
+  async logoutProvider(providerId: string): Promise<void> {
+    await this.models.logout(providerId);
   }
 
   async getProviderKey(providerId: string): Promise<string | undefined> {

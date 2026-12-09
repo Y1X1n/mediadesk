@@ -57,6 +57,7 @@ interface AppContextValue {
   refreshCatalog: () => Promise<void>;
   refreshInfo: () => Promise<void>;
   openStudio: (projectId: string) => void;
+  openShortCopy: (projectId: string) => void;
   setProjectStage: (projectId: string, stage: ProjectStage) => Promise<void>;
   pendingBreakdownRefId: string | null;
   setPendingBreakdownRefId: (referenceId: string | null) => void;
@@ -171,6 +172,11 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     setPage('studio');
   }, []);
 
+  const openShortCopy = useCallback((projectId: string) => {
+    setActiveProjectId(projectId);
+    setPage('shortcopy');
+  }, []);
+
   const setProjectStage = useCallback(async (projectId: string, stage: ProjectStage) => {
     const updated = await unwrap(window.mediadesk.projects.updateStage(projectId, stage));
     setProjects((current) =>
@@ -220,6 +226,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         refreshCatalog,
         refreshInfo,
         openStudio,
+        openShortCopy,
         setProjectStage,
         pendingBreakdownRefId,
         setPendingBreakdownRefId,

@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import type { AnalyticsOverviewDto } from '../../../shared/types';
+import type { AnalyticsOverviewDto, ChannelAccountDto } from '../../../shared/types';
 import { CHANNEL_PLATFORM_LABELS, STAGE_LABELS, formatDateTime } from '../../../shared/types';
 import { useApp } from '../state/AppContext';
+import { ChannelConnectModal } from '../components/ChannelConnectModal';
 import { PageHeader } from '../components/PageHeader';
 import { TrendChart } from '../components/TrendChart';
 import { Button } from '../components/ui/Button';
@@ -25,12 +26,15 @@ function formatNumber(value: number | null): string {
 }
 
 export function HomeOverviewPage(): ReactNode {
-  const { setPage, openStudio, visibleProjects, catalog } = useApp();
+  const { setPage, openShortCopy, visibleProjects, catalog } = useApp();
   const toast = useToast();
   const [overview, setOverview] = useState<AnalyticsOverviewDto | null>(null);
   const [metric, setMetric] = useState<MetricKey>('new_followers');
   const [rangeDays, setRangeDays] = useState(7);
   const [loading, setLoading] = useState(true);
+  const [connectPlatform, setConnectPlatform] = useState<string | null>(null);
+  const [editingChannel, setEditingChannel] = useState<ChannelAccountDto | null>(null);
+  const [portalStatus, setPortalStatus] = useState<Record<string, boolean>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,6 +51,20 @@ export function HomeOverviewPage(): ReactNode {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const refreshPortal = async (): Promise<void> => {
+      try {
+        setPortalStatus(await unwrap(window.mediadesk.portal.sessionStatus()));
+      } catch {
+        setPortalStatus({});
+      }
+    };
+    void refreshPortal();
+    return window.mediadesk.portal.onSessionChanged(() => {
+      void refreshPortal();
+    });
+  }, []);
 
   const platforms = Object.entries(CHANNEL_PLATFORM_LABELS).map(([id, label]) => ({
     id,
@@ -79,7 +97,7 @@ export function HomeOverviewPage(): ReactNode {
               <Icon name="chart" size={13} />
               导入数据
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setPage('workspace')}>
+            <Button variant="secondary" size="sm" onClick={() => setPage('shortcopy')}>
               <Icon name="plus" size={13} />
               新建项目
             </Button>
@@ -160,17 +178,46 @@ export function HomeOverviewPage(): ReactNode {
         <div className="platform-matrix">
           {platforms.map((platform) => {
             const platformChannels = channels.filter((channel) => channel.platform === platform.id);
+            const firstChannel = platformChannels[0];
             const followers = platformChannels
               .map((channel) => channel.latest?.followers ?? channel.followers)
               .filter((value): value is number => value !== null);
+            const hasPortalSession = portalStatus[platform.id] === true;
+            const statusLabel =
+              firstChannel === undefined
+                ? hasPortalSession
+                  ? '后台已登录 · 待建档'
+                  : '未添加'
+                : firstChannel.authMode === 'oauth'
+                  ? 'OAuth 已授权'
+                  : firstChannel.authMode === 'official_api'
+                    ? '官方已连接'
+                    : firstChannel.authMode === 'public_profile'
+                      ? '主页已同步'
+                      : `${hasPortalSession ? '已绑定 · 后台在线' : '已绑定'}`;
+            const badgeClass =
+              firstChannel !== undefined ? ' is-success' : hasPortalSession ? ' is-warning' : '';
             return (
-              <div key={platform.id} className="platform-card">
+              <div
+                key={platform.id}
+                className="platform-card"
+                data-testid={`platform-card-${platform.id}`}
+              >
                 <div className="platform-card-head">
                   <span className="platform-name">{platform.label}</span>
-                  <span className={`badge${platformChannels.length > 0 ? ' is-success' : ''}`}>
-                    {platformChannels.length > 0 ? `${platformChannels.length} 个账号` : '未添加'}
-                  </span>
+                  <span className={`badge${badgeClass}`}>{statusLabel}</span>
                 </div>
+                {firstChannel?.avatarUrl === null ||
+                firstChannel?.avatarUrl === undefined ? null : (
+                  <img
+                    src={firstChannel.avatarUrl}
+                    alt=""
+                    style={{ width: 28, height: 28, borderRadius: 14, objectFit: 'cover' }}
+                  />
+                )}
+                {firstChannel === undefined ? null : (
+                  <div className="text-xs muted">{firstChannel.handleName}</div>
+                )}
                 <div className="platform-stat tabular-nums">
                   {followers.length === 0
                     ? '—'
@@ -178,8 +225,16 @@ export function HomeOverviewPage(): ReactNode {
                   <span className="platform-stat-unit"> 粉丝</span>
                 </div>
                 <div className="platform-card-actions">
-                  <Button variant="ghost" size="sm" onClick={() => setPage('selfmedia')}>
-                    {platformChannels.length > 0 ? '管理' : '去添加'}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid={`platform-connect-${platform.id}`}
+                    onClick={() => {
+                      setEditingChannel(firstChannel ?? null);
+                      setConnectPlatform(platform.id);
+                    }}
+                  >
+                    {firstChannel !== undefined ? '管理' : hasPortalSession ? '完成绑定' : '去添加'}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => void openPortal(platform.id)}>
                     官方后台 ↗
@@ -194,7 +249,7 @@ export function HomeOverviewPage(): ReactNode {
           <section className="bento-card">
             <div className="card-head-row">
               <span className="card-title">近期创作</span>
-              <Button variant="ghost" size="sm" onClick={() => setPage('workspace')}>
+              <Button variant="ghost" size="sm" onClick={() => setPage('shortcopy')}>
                 全部项目
               </Button>
             </div>
@@ -204,7 +259,7 @@ export function HomeOverviewPage(): ReactNode {
                 title="还没有创作项目"
                 description="新建项目即可开始写稿，数据与模型配置均为可选。"
                 action={
-                  <Button variant="primary" size="sm" onClick={() => setPage('workspace')}>
+                  <Button variant="primary" size="sm" onClick={() => setPage('shortcopy')}>
                     新建项目
                   </Button>
                 }
@@ -216,7 +271,7 @@ export function HomeOverviewPage(): ReactNode {
                     key={project.id}
                     type="button"
                     className="activity-row"
-                    onClick={() => openStudio(project.id)}
+                    onClick={() => openShortCopy(project.id)}
                   >
                     <span className="activity-main">
                       <span className="activity-title">{project.title}</span>
@@ -266,6 +321,21 @@ export function HomeOverviewPage(): ReactNode {
           </section>
         </div>
       </div>
+
+      {connectPlatform === null ? null : (
+        <ChannelConnectModal
+          key={`${connectPlatform}-${editingChannel?.id ?? 'new'}`}
+          platform={connectPlatform}
+          existing={editingChannel}
+          onClose={() => {
+            setConnectPlatform(null);
+            setEditingChannel(null);
+          }}
+          onSaved={() => {
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

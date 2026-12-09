@@ -118,6 +118,22 @@ export function ShortVideoCopyPage(): ReactNode {
     [projects, toast],
   );
 
+  const createProject = async (): Promise<void> => {
+    try {
+      const created = await unwrap(
+        window.mediadesk.projects.create({
+          title: `短视频文案 ${new Date().toLocaleDateString('zh-CN')}`,
+        }),
+      );
+      await refreshProjects();
+      setActiveProjectId(created.id);
+      await loadProject(created.id);
+      toast.notify('已新建短视频文案项目。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
   useEffect(() => {
     if (selectedId === null && projects[0] !== undefined) {
       void loadProject(projects[0].id);
@@ -325,8 +341,17 @@ export function ShortVideoCopyPage(): ReactNode {
       >
         <aside className="creator-list" style={{ width: 250 }}>
           <div className="section-title">文案项目</div>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="shortcopy-new-project"
+            style={{ marginBottom: 8 }}
+            onClick={() => void createProject()}
+          >
+            新建短视频项目
+          </Button>
           {projects.length === 0 ? (
-            <div className="text-xs muted">还没有项目，请先到项目工作台新建。</div>
+            <div className="text-xs muted">还没有项目，点击上方新建即可开始。</div>
           ) : view === 'cards' ? (
             projects.map((item) => (
               <button

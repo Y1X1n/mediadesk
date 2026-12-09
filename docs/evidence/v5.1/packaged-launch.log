@@ -1,0 +1,7 @@
+(node:47028) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[MediaDesk][info] 2026-12-09T14:45:58.054Z 引擎已初始化 {
+  workspaceRoot: 'C:\\Users\\yixin\\AppData\\Local\\Temp\\mediadesk-packaged-ws-zOKbYy',
+  schemaVersion: 3
+}
+{"executablePath":"E:\\mediadesk\\packages\\desktop\\release\\win-unpacked\\MediaDesk.exe","title":"MediaDesk","shellVisible":true,"workspaceRoot":"C:\\Users\\yixin\\AppData\\Local\\Temp\\mediadesk-packaged-ws-zOKbYy","sqlite":true,"schemaVersion":3,"encryptionAvailable":true,"keySaved":true,"maskedKey":"sk-****only","png":{"bytes":62291,"width":1080,"height":1440,"signature":"89504e470d0a1a0a"}}

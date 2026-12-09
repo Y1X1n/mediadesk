@@ -10,6 +10,7 @@ import type {
   ModelSelectionDto,
   ModelsConfigDto,
   ProviderCardDto,
+  ProviderOAuthEventDto,
   ResolverInfoDto,
   YoutubeInfoDto,
 } from '../../../shared/types';
@@ -86,6 +87,17 @@ export function SettingsPage(): ReactNode {
   const [mcpEnabled, setMcpEnabled] = useState(false);
   const [mcpPort, setMcpPort] = useState('18765');
   const [savingMcp, setSavingMcp] = useState(false);
+  const [oauthProvider, setOauthProvider] = useState<ProviderCardDto | null>(null);
+  const [oauthEvent, setOauthEvent] = useState<ProviderOAuthEventDto | null>(null);
+  const [oauthPromptValue, setOauthPromptValue] = useState('');
+  const [oauthBusy, setOauthBusy] = useState(false);
+
+  useEffect(() => {
+    return window.mediadesk.settings.onProviderOAuthEvent((payload) => {
+      setOauthEvent(payload);
+      setOauthPromptValue('');
+    });
+  }, []);
 
   useEffect(() => {
     if (catalog !== null) {
@@ -284,7 +296,11 @@ export function SettingsPage(): ReactNode {
           <div className="row">
             <span className="provider-card-name">{provider.name}</span>
             <span className={`badge${provider.configured ? ' is-success' : ''}`}>
-              {provider.configured ? '已连接' : '未配置'}
+              {provider.authType === 'oauth'
+                ? 'OAuth 已授权'
+                : provider.configured
+                  ? '已连接'
+                  : '未配置'}
             </span>
           </div>
           <span className="row">
@@ -305,7 +321,11 @@ export function SettingsPage(): ReactNode {
           </span>
         </div>
         <div className="provider-meta">
-          {provider.maskedKey.length > 0 ? `密钥：${provider.maskedKey}` : '尚未保存密钥'}
+          {provider.authType === 'oauth'
+            ? 'OAuth 订阅凭据已加密保存'
+            : provider.maskedKey.length > 0
+              ? `密钥：${provider.maskedKey}`
+              : '尚未保存密钥'}
           {provider.baseUrl !== undefined ? `\nBase URL：${provider.baseUrl}` : ''}
           {`\n模型：${provider.models.length} 个对话${provider.imageModels.length > 0 ? ` · ${provider.imageModels.length} 个生图` : ''}`}
         </div>
@@ -329,6 +349,48 @@ export function SettingsPage(): ReactNode {
             保存
           </Button>
         </div>
+        {provider.supportsOAuth ? (
+          <div className="row">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid={`provider-oauth-${provider.id}`}
+              disabled={oauthBusy && oauthProvider?.id === provider.id}
+              onClick={() => {
+                if (provider.authType === 'oauth') {
+                  void (async () => {
+                    try {
+                      await unwrap(window.mediadesk.settings.logoutProvider(provider.id));
+                      await refreshCatalog();
+                      toast.notify('已退出 OAuth 订阅登录。', 'success');
+                    } catch (error) {
+                      toast.notify(errorMessage(error), 'error');
+                    }
+                  })();
+                  return;
+                }
+                setOauthProvider(provider);
+                setOauthEvent(null);
+                setOauthBusy(true);
+                void (async () => {
+                  try {
+                    await unwrap(window.mediadesk.settings.startProviderOAuth(provider.id));
+                    await refreshCatalog();
+                    setOauthProvider(null);
+                    toast.notify(`${provider.name} OAuth 订阅登录成功。`, 'success');
+                  } catch (error) {
+                    toast.notify(errorMessage(error), 'error');
+                    setOauthProvider(null);
+                  } finally {
+                    setOauthBusy(false);
+                  }
+                })();
+              }}
+            >
+              {provider.authType === 'oauth' ? '退出 OAuth' : 'OAuth 订阅登录'}
+            </Button>
+          </div>
+        ) : null}
         <div className="row">
           <Button
             variant="ghost"
@@ -1302,6 +1364,92 @@ export function SettingsPage(): ReactNode {
           </div>
         </Modal>
       ) : null}
+
+      {oauthProvider === null ? null : (
+        <Modal
+          title={`${oauthProvider.name} OAuth 订阅登录`}
+          onClose={() => setOauthProvider(null)}
+          footer={
+            <Button variant="secondary" onClick={() => setOauthProvider(null)}>
+              关闭
+            </Button>
+          }
+        >
+          <div className="text-sm" style={{ lineHeight: 1.7 }}>
+            正在通过厂商官方 OAuth
+            流程登录。浏览器会自动打开授权页；完成后本窗口会自动刷新凭据状态。
+          </div>
+          {oauthEvent === null ? (
+            <div className="text-xs muted">等待厂商返回授权地址…</div>
+          ) : (
+            <div className="provider-test-result test-ok" data-testid="provider-oauth-event">
+              {oauthEvent.event.message ?? oauthEvent.event.promptMessage ?? oauthEvent.event.type}
+              {oauthEvent.event.url === undefined ? null : (
+                <div className="text-xs" style={{ wordBreak: 'break-all', marginTop: 6 }}>
+                  {oauthEvent.event.url}
+                </div>
+              )}
+              {oauthEvent.event.userCode === undefined ? null : (
+                <div className="text-sm" style={{ marginTop: 6 }}>
+                  设备码：<strong>{oauthEvent.event.userCode}</strong>
+                </div>
+              )}
+            </div>
+          )}
+          {oauthEvent?.event.type === 'prompt' && oauthEvent.event.promptId !== undefined ? (
+            <div className="field" style={{ marginTop: 12 }}>
+              <label className="field-label">{oauthEvent.event.promptMessage}</label>
+              {oauthEvent.event.promptType === 'select' &&
+              oauthEvent.event.options !== undefined ? (
+                <select
+                  className="select"
+                  value={oauthPromptValue}
+                  onChange={(event) => setOauthPromptValue(event.target.value)}
+                >
+                  <option value="">请选择</option>
+                  {oauthEvent.event.options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  className="input"
+                  value={oauthPromptValue}
+                  placeholder={oauthEvent.event.placeholder ?? '粘贴授权码'}
+                  onChange={(event) => setOauthPromptValue(event.target.value)}
+                />
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={oauthPromptValue.trim().length === 0}
+                onClick={() => {
+                  const promptId = oauthEvent.event.promptId;
+                  if (promptId === undefined) return;
+                  void (async () => {
+                    try {
+                      await unwrap(
+                        window.mediadesk.settings.submitProviderOAuthInput(
+                          promptId,
+                          oauthPromptValue,
+                        ),
+                      );
+                      setOauthPromptValue('');
+                    } catch (error) {
+                      toast.notify(errorMessage(error), 'error');
+                    }
+                  })();
+                }}
+              >
+                提交
+              </Button>
+            </div>
+          ) : null}
+          {oauthBusy ? <div className="text-xs muted">等待授权完成…</div> : null}
+        </Modal>
+      )}
 
       {deleteTarget === null ? null : (
         <Modal

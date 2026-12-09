@@ -19,3 +19,14 @@ test('官方后台窗口仅允许白名单 https 域及其子域', () => {
   expect(isAllowedPortalUrl('https://studio.youtube.com/channel/1', 'youtube')).toBe(true);
   expect(isAllowedPortalUrl('javascript:alert(1)', 'youtube')).toBe(false);
 });
+
+test('官方 SSO 登录跳转白名单放行，跨平台与伪造域仍拦截', () => {
+  expect(isAllowedPortalUrl('https://accounts.google.com/o/oauth2/v2/auth', 'youtube')).toBe(true);
+  expect(isAllowedPortalUrl('https://passport.bilibili.com/login', 'bilibili')).toBe(true);
+  expect(isAllowedPortalUrl('https://sso.douyin.com/login', 'douyin')).toBe(true);
+  expect(isAllowedPortalUrl('https://passport.xiaohongshu.com/login', 'xiaohongshu')).toBe(true);
+  expect(isAllowedPortalUrl('https://open.weixin.qq.com/connect/qrconnect', 'wechat')).toBe(true);
+  expect(isAllowedPortalUrl('https://twitter.com/i/oauth2/authorize', 'x')).toBe(true);
+  expect(isAllowedPortalUrl('https://evil.example.com/', 'youtube')).toBe(false);
+  expect(isAllowedPortalUrl('http://accounts.google.com/', 'youtube')).toBe(false);
+});

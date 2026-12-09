@@ -34,9 +34,13 @@ export interface ChannelAccount {
   handleName: string;
   platformUid: string | null;
   profileUrl: string | null;
+  avatarUrl: string | null;
+  authMode: 'oauth' | 'official_api' | 'public_profile' | 'portal_manual' | 'manual';
+  oauthExpiresAt: string | null;
   followers: number | null;
   totalReads: number | null;
   totalPlays: number | null;
+  totalLikes: number | null;
   diagnosis: unknown | null;
   lastSyncedAt: string | null;
   createdAt: string;
@@ -97,9 +101,13 @@ interface ChannelRow {
   handle_name: string;
   platform_uid: string | null;
   profile_url: string | null;
+  avatar_url: string | null;
+  auth_mode: string;
+  oauth_expires_at: string | null;
   followers: number | null;
   total_reads: number | null;
   total_plays: number | null;
+  total_likes: number | null;
   diagnosis_json: string | null;
   last_synced_at: string | null;
   created_at: string;
@@ -183,6 +191,13 @@ function parseJsonOrNull(text: string | null): unknown | null {
 }
 
 function rowToChannel(row: ChannelRow): ChannelAccount {
+  const authMode =
+    row.auth_mode === 'oauth' ||
+    row.auth_mode === 'official_api' ||
+    row.auth_mode === 'public_profile' ||
+    row.auth_mode === 'portal_manual'
+      ? row.auth_mode
+      : 'manual';
   return {
     id: row.id,
     accountId: row.account_id,
@@ -190,9 +205,13 @@ function rowToChannel(row: ChannelRow): ChannelAccount {
     handleName: row.handle_name,
     platformUid: row.platform_uid,
     profileUrl: row.profile_url,
+    avatarUrl: row.avatar_url,
+    authMode,
+    oauthExpiresAt: row.oauth_expires_at,
     followers: row.followers,
     totalReads: row.total_reads,
     totalPlays: row.total_plays,
+    totalLikes: row.total_likes,
     diagnosis: parseJsonOrNull(row.diagnosis_json),
     lastSyncedAt: row.last_synced_at,
     createdAt: row.created_at,
@@ -252,9 +271,13 @@ export class AnalyticsService {
     handleName: string;
     platformUid?: string | null;
     profileUrl?: string | null;
+    avatarUrl?: string | null;
+    authMode?: ChannelAccount['authMode'];
+    oauthExpiresAt?: string | null;
     followers?: number | null;
     totalReads?: number | null;
     totalPlays?: number | null;
+    totalLikes?: number | null;
   }): ChannelAccount {
     if (!PLATFORM_IDS.has(input.platform)) {
       throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知渠道平台：${input.platform}`);
@@ -269,7 +292,8 @@ export class AnalyticsService {
       this.deps.db
         .prepare(
           `UPDATE channel_accounts SET account_id = ?, platform = ?, handle_name = ?,
-            platform_uid = ?, profile_url = ?, followers = ?, total_reads = ?, total_plays = ?,
+            platform_uid = ?, profile_url = ?, avatar_url = ?, auth_mode = ?, oauth_expires_at = ?,
+            followers = ?, total_reads = ?, total_plays = ?, total_likes = ?,
             updated_at = ? WHERE id = ?`,
         )
         .run(
@@ -278,9 +302,13 @@ export class AnalyticsService {
           handleName,
           input.platformUid === undefined ? current.platformUid : input.platformUid,
           input.profileUrl === undefined ? current.profileUrl : input.profileUrl,
+          input.avatarUrl === undefined ? current.avatarUrl : input.avatarUrl,
+          input.authMode === undefined ? current.authMode : input.authMode,
+          input.oauthExpiresAt === undefined ? current.oauthExpiresAt : input.oauthExpiresAt,
           input.followers === undefined ? current.followers : input.followers,
           input.totalReads === undefined ? current.totalReads : input.totalReads,
           input.totalPlays === undefined ? current.totalPlays : input.totalPlays,
+          input.totalLikes === undefined ? current.totalLikes : input.totalLikes,
           now,
           input.id,
         );
@@ -290,9 +318,9 @@ export class AnalyticsService {
     this.deps.db
       .prepare(
         `INSERT INTO channel_accounts (id, account_id, platform, handle_name, platform_uid,
-          profile_url, followers, total_reads, total_plays, diagnosis_json, last_synced_at,
-          created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
+          profile_url, avatar_url, auth_mode, oauth_expires_at, followers, total_reads, total_plays,
+          total_likes, diagnosis_json, last_synced_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)`,
       )
       .run(
         id,
@@ -301,9 +329,13 @@ export class AnalyticsService {
         handleName,
         input.platformUid ?? null,
         input.profileUrl ?? null,
+        input.avatarUrl ?? null,
+        input.authMode ?? 'manual',
+        input.oauthExpiresAt ?? null,
         input.followers ?? null,
         input.totalReads ?? null,
         input.totalPlays ?? null,
+        input.totalLikes ?? null,
         now,
         now,
       );
@@ -313,6 +345,155 @@ export class AnalyticsService {
   deleteChannelAccount(id: string): void {
     this.getChannelAccount(id);
     this.deps.db.prepare('DELETE FROM channel_accounts WHERE id = ?').run(id);
+  }
+
+  async applyChannelProfile(
+    profile: {
+      platform: string;
+      platformUid: string;
+      handleName: string;
+      avatarUrl: string | null;
+      followers: number | null;
+      totalReads: number | null;
+      totalPlays: number | null;
+      totalLikes: number | null;
+    },
+    authMode: ChannelAccount['authMode'],
+    oauthExpiresAt: string | null = null,
+  ): Promise<{ account: ChannelAccount; snapshot: ChannelSnapshot }> {
+    const existing = this.listChannelAccounts().find(
+      (channel) =>
+        channel.platform === profile.platform &&
+        ((profile.platformUid.length > 0 && channel.platformUid === profile.platformUid) ||
+          channel.handleName.toLowerCase() === profile.handleName.toLowerCase()),
+    );
+    const account = this.upsertChannelAccount({
+      ...(existing === undefined ? {} : { id: existing.id }),
+      platform: profile.platform,
+      handleName: profile.handleName,
+      platformUid: profile.platformUid,
+      avatarUrl: profile.avatarUrl,
+      authMode,
+      oauthExpiresAt,
+      followers: profile.followers,
+      totalReads: profile.totalReads,
+      totalPlays: profile.totalPlays,
+      totalLikes: profile.totalLikes,
+    });
+    const now = nowIso();
+    this.deps.db
+      .prepare('UPDATE channel_accounts SET last_synced_at = ?, updated_at = ? WHERE id = ?')
+      .run(now, now, account.id);
+    const snapshot = this.recordSnapshot({
+      channelAccountId: account.id,
+      followers: profile.followers,
+      reads: profile.totalReads,
+      plays: profile.totalPlays,
+    });
+    return { account: this.getChannelAccount(account.id), snapshot };
+  }
+
+  async fetchBilibiliPublicProfile(input: {
+    platformUid?: string | null;
+    profileUrl?: string | null;
+  }): Promise<{
+    platform: 'bilibili';
+    platformUid: string;
+    handleName: string;
+    avatarUrl: string | null;
+    followers: number | null;
+    totalReads: number | null;
+    totalPlays: number | null;
+    totalLikes: number | null;
+  }> {
+    const fromUrl = input.profileUrl?.match(/space\.bilibili\.com\/(\d+)/i)?.[1] ?? null;
+    const mid = input.platformUid?.trim() || fromUrl;
+    if (mid === null || !/^\d+$/.test(mid)) {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        'B站公开主页同步需要数字 UID（可在主页链接 space.bilibili.com/<mid> 中获取）。',
+      );
+    }
+    const response = await this.fetchImpl(
+      `https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(mid)}`,
+      { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20_000) },
+    );
+    const text = await response.text();
+    if (!response.ok) {
+      throw new MediaDeskError('ERR_PROVIDER_REQUEST', `B站主页读取失败：HTTP ${response.status}`);
+    }
+    let parsed: {
+      code?: number;
+      message?: string;
+      data?: {
+        card?: { mid?: string; name?: string; face?: string; fans?: number };
+        like_num?: number;
+        follower?: number;
+      };
+    };
+    try {
+      parsed = JSON.parse(text) as typeof parsed;
+    } catch {
+      throw new MediaDeskError('ERR_PROVIDER_REQUEST', 'B站返回非 JSON 响应。');
+    }
+    if (parsed.code !== 0 || parsed.data === undefined) {
+      throw new MediaDeskError(
+        'ERR_PROVIDER_REQUEST',
+        `B站主页读取失败：${parsed.message ?? `code ${parsed.code ?? '未知'}`}`,
+      );
+    }
+    const card = parsed.data.card;
+    return {
+      platform: 'bilibili',
+      platformUid: card?.mid ?? mid,
+      handleName: card?.name ?? `B站 UP 主 ${mid}`,
+      avatarUrl: card?.face ?? null,
+      followers: card?.fans ?? parsed.data.follower ?? null,
+      totalReads: null,
+      totalPlays: null,
+      totalLikes: parsed.data.like_num ?? null,
+    };
+  }
+
+  async inspectChannelProfile(input: {
+    platform: string;
+    platformUid?: string | null;
+    profileUrl?: string | null;
+  }): Promise<{
+    platform: string;
+    platformUid: string;
+    handleName: string;
+    avatarUrl: string | null;
+    followers: number | null;
+    totalReads: number | null;
+    totalPlays: number | null;
+    totalLikes: number | null;
+  }> {
+    if (input.platform === 'bilibili') {
+      return this.fetchBilibiliPublicProfile(input);
+    }
+    throw new MediaDeskError(
+      'ERR_UNSUPPORTED',
+      '该平台主页读取需要已配置的合规解析服务；请手动填写昵称与粉丝，或配置解析服务后重试。',
+    );
+  }
+
+  markOAuthExpiry(id: string, expiresAt: string): ChannelAccount {
+    this.getChannelAccount(id);
+    this.deps.db
+      .prepare(
+        "UPDATE channel_accounts SET auth_mode = 'oauth', oauth_expires_at = ?, updated_at = ? WHERE id = ?",
+      )
+      .run(expiresAt, nowIso(), id);
+    return this.getChannelAccount(id);
+  }
+
+  setChannelAccountLink(id: string, accountId: string | null): ChannelAccount {
+    this.getChannelAccount(id);
+    this.deps.db
+      .prepare('UPDATE channel_accounts SET account_id = ?, updated_at = ? WHERE id = ?')
+      .run(accountId, nowIso(), id);
+    return this.getChannelAccount(id);
   }
 
   recordSnapshot(input: {
@@ -480,6 +661,13 @@ export class AnalyticsService {
     channelAccountId: string,
   ): Promise<{ account: ChannelAccount; snapshot: ChannelSnapshot }> {
     const account = this.getChannelAccount(channelAccountId);
+    if (account.platform === 'bilibili') {
+      const profile = await this.fetchBilibiliPublicProfile({
+        platformUid: account.platformUid,
+        profileUrl: account.profileUrl,
+      });
+      return this.applyChannelProfile(profile, 'public_profile');
+    }
     if (account.platform === 'youtube') {
       const apiKey = await this.deps.getYoutubeApiKey();
       if (apiKey === undefined || apiKey.trim().length === 0) {
@@ -522,7 +710,7 @@ export class AnalyticsService {
       const totalPlays = statistics.viewCount === undefined ? null : Number(statistics.viewCount);
       this.deps.db
         .prepare(
-          'UPDATE channel_accounts SET followers = ?, total_plays = ?, last_synced_at = ?, updated_at = ? WHERE id = ?',
+          "UPDATE channel_accounts SET followers = ?, total_plays = ?, auth_mode = 'official_api', last_synced_at = ?, updated_at = ? WHERE id = ?",
         )
         .run(
           Number.isFinite(followers) ? followers : null,
@@ -562,7 +750,7 @@ export class AnalyticsService {
       }
       this.deps.db
         .prepare(
-          'UPDATE channel_accounts SET followers = ?, last_synced_at = ?, updated_at = ? WHERE id = ?',
+          "UPDATE channel_accounts SET followers = ?, auth_mode = 'official_api', last_synced_at = ?, updated_at = ? WHERE id = ?",
         )
         .run(parsed.total, nowIso(), nowIso(), channelAccountId);
       const snapshot = this.recordSnapshot({ channelAccountId, followers: parsed.total });

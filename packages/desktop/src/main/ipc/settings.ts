@@ -1,12 +1,14 @@
 import { clipboard, dialog, shell } from 'electron';
 import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import type { AuthEvent, AuthInteraction, AuthPrompt } from '@earendil-works/pi-ai';
 import {
   MediaDeskError,
   type CustomProviderConfig,
   type ModelsConfig,
   type ModelSelection,
 } from '@mediadesk/engine';
-import { IPC, type AppInfoDto } from '../../shared/types.js';
+import { IPC, type AppInfoDto, type ProviderOAuthEventDto } from '../../shared/types.js';
 import type { IpcContext } from './context.js';
 import {
   asRecord,
@@ -19,6 +21,52 @@ import {
   readStringField,
 } from './util.js';
 import { persistWorkspaceRoot } from '../workspace-root.js';
+
+const pendingOAuthPrompts = new Map<string, (value: string) => void>();
+
+function oauthEventOf(requestId: string, event: AuthEvent): ProviderOAuthEventDto {
+  return {
+    requestId,
+    event: {
+      type: event.type,
+      ...(event.type === 'auth_url'
+        ? { url: event.url, instructions: event.instructions ?? '' }
+        : event.type === 'device_code'
+          ? {
+              userCode: event.userCode,
+              verificationUri: event.verificationUri,
+              message: `请在浏览器输入设备码 ${event.userCode}`,
+            }
+          : event.type === 'info'
+            ? { message: event.message }
+            : { message: event.message }),
+    },
+  };
+}
+
+function promptEventOf(
+  requestId: string,
+  promptId: string,
+  prompt: AuthPrompt,
+): ProviderOAuthEventDto {
+  const placeholder =
+    'placeholder' in prompt && typeof prompt.placeholder === 'string'
+      ? prompt.placeholder
+      : undefined;
+  return {
+    requestId,
+    event: {
+      type: 'prompt',
+      promptId,
+      promptType: prompt.type,
+      promptMessage: prompt.message,
+      ...(placeholder === undefined ? {} : { placeholder }),
+      ...(prompt.type === 'select'
+        ? { options: prompt.options.map((option) => ({ ...option })) }
+        : {}),
+    },
+  };
+}
 
 function parseSelection(raw: unknown, _field: string): ModelSelection | null {
   if (raw === null || raw === undefined) {
@@ -103,6 +151,58 @@ export function registerSettingsIpc(ctx: IpcContext): void {
       ...(provider === undefined ? {} : { provider }),
       ...(modelId === undefined ? {} : { modelId }),
     });
+  });
+
+  handle(IPC.settingsStartProviderOAuth, async (payload) => {
+    const record = asRecord(payload);
+    const providerId = readString(record, 'providerId');
+    const requestId = randomUUID();
+    const win = ctx.getWindow();
+    const interaction: AuthInteraction = {
+      prompt: (prompt) =>
+        new Promise<string>((resolve, reject) => {
+          const promptId = randomUUID();
+          pendingOAuthPrompts.set(promptId, resolve);
+          const abort = (): void => {
+            pendingOAuthPrompts.delete(promptId);
+            reject(new MediaDeskError('ERR_PROVIDER_AUTH', 'OAuth 登录已取消。'));
+          };
+          prompt.signal?.addEventListener('abort', abort, { once: true });
+          win?.webContents.send(
+            IPC.settingsProviderOAuthEvent,
+            promptEventOf(requestId, promptId, prompt),
+          );
+        }),
+      notify: (event) => {
+        if (event.type === 'auth_url') {
+          void shell.openExternal(event.url);
+        }
+        if (event.type === 'device_code') {
+          void shell.openExternal(event.verificationUri);
+        }
+        win?.webContents.send(IPC.settingsProviderOAuthEvent, oauthEventOf(requestId, event));
+      },
+    };
+    return ctx.getEngine().startProviderOAuth(providerId, interaction);
+  });
+
+  handle(IPC.settingsProviderOAuthInput, async (payload) => {
+    const record = asRecord(payload);
+    const promptId = readString(record, 'promptId');
+    const value = readString(record, 'value');
+    const resolve = pendingOAuthPrompts.get(promptId);
+    if (resolve === undefined) {
+      throw new MediaDeskError('ERR_NOT_FOUND', 'OAuth 输入请求已结束或不存在。');
+    }
+    pendingOAuthPrompts.delete(promptId);
+    resolve(value);
+    return { accepted: true };
+  });
+
+  handle(IPC.settingsLogoutProvider, async (payload) => {
+    const record = asRecord(payload);
+    await ctx.getEngine().logoutProvider(readString(record, 'providerId'));
+    return { loggedOut: true };
   });
 
   handle(IPC.settingsPickWorkspace, async () => {
