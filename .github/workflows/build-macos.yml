@@ -12,7 +12,7 @@ concurrency:
 jobs:
   build-macos-dmg:
     name: Build macOS DMG
-    runs-on: macos-latest
+    runs-on: macos-14
     env:
       CI: true
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
