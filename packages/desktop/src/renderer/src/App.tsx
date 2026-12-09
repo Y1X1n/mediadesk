@@ -5,6 +5,9 @@ import { Layout } from './components/Layout';
 import { CopilotDrawer } from './components/CopilotDrawer';
 import { HomeOverviewPage } from './pages/HomeOverviewPage';
 import { SelfMediaDataPage } from './pages/SelfMediaDataPage';
+import { DiscoverMaterialsPage } from './pages/DiscoverMaterialsPage';
+import { HotNewsPage } from './pages/HotNewsPage';
+import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
@@ -19,6 +22,9 @@ function Shell(): ReactNode {
     <>
       {page === 'home' ? <HomeOverviewPage /> : null}
       {page === 'selfmedia' ? <SelfMediaDataPage /> : null}
+      {page === 'discover' ? <DiscoverMaterialsPage /> : null}
+      {page === 'news' ? <HotNewsPage /> : null}
+      {page === 'creators' ? <TrackedCreatorsPage /> : null}
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}

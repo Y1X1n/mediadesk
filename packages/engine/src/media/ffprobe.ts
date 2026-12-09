@@ -14,6 +14,7 @@ export interface MediaProbe {
 export interface MediaToolPaths {
   ffmpegPath: string | null;
   ffprobePath: string | null;
+  ytdlpPath: string | null;
 }
 
 interface FfprobeOutput {

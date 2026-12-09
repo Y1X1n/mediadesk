@@ -56,6 +56,9 @@ export interface CreateProjectInput {
   accountId?: string | null;
   goal?: string;
   tags?: string[];
+  platform?: string;
+  originMode?: string;
+  copyStep?: string;
   sourceRefId?: string | null;
   sourceAngleId?: string | null;
 }
@@ -169,8 +172,9 @@ export class ProjectsService {
     this.db
       .prepare(
         `INSERT INTO projects (id, account_id, title, stage, goal, folder_rel_path,
-          source_ref_id, source_angle_id, tags_json, script_updated_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          source_ref_id, source_angle_id, tags_json, script_updated_at, platform, origin_mode,
+          copy_step, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         project.id,
@@ -183,6 +187,9 @@ export class ProjectsService {
         project.sourceAngleId,
         JSON.stringify(project.tags),
         null,
+        input.platform ?? 'douyin',
+        input.originMode ?? 'manual',
+        input.copyStep ?? 'input',
         createdAt,
         createdAt,
       );

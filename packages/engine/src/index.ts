@@ -17,7 +17,11 @@ import { PersistentCredentialStore, type CredentialPersistence } from './pi/cred
 import { CopilotService } from './pi/copilot.js';
 import { createCopilotTools } from './pi/tools/index.js';
 import { DeepseekTools } from './integrations/deepseek-tools.js';
-import { RadarService } from './radar/service.js';
+import { DiscoverRadarService } from './radar/discover-service.js';
+import { DISCOVER_COLUMNS } from './radar/discover.js';
+import { LinkResolverService } from './resolver/service.js';
+import { NewsService } from './news/service.js';
+import { CreatorsService } from './creators/service.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
 import { MediaService, type ImportMediaResult, type MediaAsset } from './media/service.js';
@@ -94,6 +98,15 @@ export * from './publish/wechat.js';
 export * from './publish/export-pack.js';
 export * from './publish/review.js';
 export * from './analytics/service.js';
+export * from './resolver/share.js';
+export * from './resolver/redirect.js';
+export * from './resolver/adapters.js';
+export * from './resolver/service.js';
+export * from './radar/discover.js';
+export * from './radar/discover-service.js';
+export * from './news/rss.js';
+export * from './news/service.js';
+export * from './creators/service.js';
 export * from './pi/structured.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
@@ -222,7 +235,7 @@ export class MediaDeskEngine {
   readonly accounts: AccountsService;
   readonly projects: ProjectsService;
   readonly deepseek: DeepseekTools;
-  readonly radar: RadarService;
+  readonly radar: DiscoverRadarService;
   readonly deconstruct: DeconstructService;
   readonly writing: WritingService;
   readonly media: MediaService;
@@ -234,6 +247,9 @@ export class MediaDeskEngine {
   readonly exportPack: ExportPackService;
   readonly review: ReviewService;
   readonly analytics: AnalyticsService;
+  readonly resolver: LinkResolverService;
+  readonly news: NewsService;
+  readonly creators: CreatorsService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -258,7 +274,15 @@ export class MediaDeskEngine {
         this.settings.get<DeepseekToolsSettings>(SETTING_DEEPSEEK_TOOLS, DEFAULT_DEEPSEEK_TOOLS),
       getApiKey: () => this.models.getProviderKey('deepseek'),
     });
-    this.radar = new RadarService(this.db, this.deepseek);
+    this.resolver = new LinkResolverService({
+      getConfig: () => this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG),
+      getResolverToken: () => this.models.getProviderKey(PROVIDER_RESOLVER),
+      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+      getYtdlpPath: () => this.mediaToolPaths().ytdlpPath ?? null,
+    });
+    this.radar = new DiscoverRadarService(this.db, this.deepseek, {
+      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+    });
     this.deconstruct = new DeconstructService(this.db, this.radar, this.models);
     this.writing = new WritingService(
       this.workspace,
@@ -271,6 +295,20 @@ export class MediaDeskEngine {
     this.media = new MediaService(this.db, this.workspace, this.projects, () =>
       this.mediaToolPaths(),
     );
+    this.news = new NewsService(this.db, this.projects, this.deepseek);
+    this.creators = new CreatorsService(this.db, this.resolver, {
+      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+      getTikhub: async () => {
+        const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
+        if (config.provider !== 'tikhub') {
+          return null;
+        }
+        return {
+          baseUrl: config.baseUrl,
+          token: await this.models.getProviderKey(PROVIDER_RESOLVER),
+        };
+      },
+    });
     this.asr = new AsrService({
       media: this.media,
       getSettings: () => this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS),
@@ -432,9 +470,16 @@ export class MediaDeskEngine {
 
   private mediaToolPaths(): MediaToolPaths {
     const detected = this.settings.get<Record<string, unknown>>(SETTING_DETECTED_TOOLS, {});
+    const configuredYtdlp = this.settings.get<string>(SETTING_YTDLP, '');
     return {
       ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
       ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
+      ytdlpPath:
+        configuredYtdlp.length > 0
+          ? configuredYtdlp
+          : typeof detected['ytdlpPath'] === 'string'
+            ? detected['ytdlpPath']
+            : null,
     };
   }
 
@@ -821,6 +866,10 @@ export class MediaDeskEngine {
 
   listChannelPlatforms(): ReadonlyArray<{ id: string; label: string }> {
     return CHANNEL_PLATFORMS;
+  }
+
+  listDiscoverColumns(): ReadonlyArray<{ key: string; label: string }> {
+    return DISCOVER_COLUMNS.map((column) => ({ key: column.key, label: column.label }));
   }
 
   upsertChannelAccount(input: {

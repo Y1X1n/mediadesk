@@ -34,6 +34,13 @@ export interface ReferenceItem {
   contentText: string;
   isStarred: boolean;
   deconstruct: unknown | null;
+  platform: string;
+  category: string;
+  coverUrl: string | null;
+  durationSec: number | null;
+  collects: number | null;
+  status: string;
+  transcript: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +62,12 @@ interface ReferenceRow {
   content_text: string;
   is_starred: number;
   deconstruct_json: string | null;
+  platform?: string;
+  category?: string;
+  cover_url?: string | null;
+  duration_sec?: number | null;
+  collects?: number | null;
+  status?: string;
   created_at: string;
   updated_at: string;
 }
@@ -112,6 +125,13 @@ function rowToReference(row: ReferenceRow): ReferenceItem {
     contentText: row.content_text,
     isStarred: row.is_starred === 1,
     deconstruct: parseJsonOrNull(row.deconstruct_json),
+    platform: row.platform ?? 'web',
+    category: row.category ?? '待分类',
+    coverUrl: row.cover_url ?? null,
+    durationSec: row.duration_sec ?? null,
+    collects: row.collects ?? null,
+    status: row.status ?? 'active',
+    transcript: row.content_text ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -119,8 +139,12 @@ function rowToReference(row: ReferenceRow): ReferenceItem {
 
 export class RadarService {
   constructor(
-    private readonly db: Db,
-    private readonly deepseek: DeepseekTools,
+    readonly db: Db,
+    readonly deepseek: DeepseekTools,
+    protected readonly syncDeps?: {
+      fetchImpl?: typeof fetch;
+      getYoutubeApiKey?: () => Promise<string | undefined>;
+    },
   ) {}
 
   list(filter: RadarFilter = {}): ReferenceItem[] {

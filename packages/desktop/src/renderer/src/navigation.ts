@@ -19,13 +19,18 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     label: '数据中心',
     entries: [
       { key: 'home', label: '数据总览', icon: 'grid' },
+      { key: 'discover', label: '超爆选题', icon: 'radar' },
+      { key: 'news', label: '热门资讯', icon: 'file' },
       { key: 'selfmedia', label: '账号数据', icon: 'chart' },
     ],
   },
   {
     key: 'breakdown',
     label: '拆解中心',
-    entries: [{ key: 'radar', label: '选题与拆解', icon: 'radar' }],
+    entries: [
+      { key: 'radar', label: '选题与拆解', icon: 'radar' },
+      { key: 'creators', label: '跟踪对标博主', icon: 'users' },
+    ],
   },
   {
     key: 'copy',

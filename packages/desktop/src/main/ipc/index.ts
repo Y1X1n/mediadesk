@@ -7,6 +7,8 @@ import { registerMediaIpc } from './media.js';
 import { registerPublishIpc } from './publish.js';
 import { registerAnalyticsIpc } from './analytics.js';
 import { registerPortalIpc } from './portal.js';
+import { registerResolverDiscoverIpc } from './resolver-discover.js';
+import { registerNewsCreatorsIpc } from './news-creators.js';
 
 export function registerIpc(ctx: IpcContext): void {
   registerSettingsIpc(ctx);
@@ -17,4 +19,6 @@ export function registerIpc(ctx: IpcContext): void {
   registerPublishIpc(ctx);
   registerAnalyticsIpc(ctx);
   registerPortalIpc(ctx);
+  registerResolverDiscoverIpc(ctx);
+  registerNewsCreatorsIpc(ctx);
 }

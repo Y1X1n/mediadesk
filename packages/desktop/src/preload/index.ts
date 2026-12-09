@@ -132,6 +132,40 @@ const api: MediadeskApi = {
   portal: {
     open: (platform) => invoke(IPC.portalOpen, { platform }),
   },
+  resolver: {
+    parse: (rawInput) => invoke(IPC.resolverParse, { rawInput }),
+    resolve: (rawInput, extractTranscript) =>
+      invoke(IPC.resolverResolve, { rawInput, extractTranscript }),
+    resolveCreator: (rawInput) => invoke(IPC.resolverCreator, { rawInput }),
+  },
+  discover: {
+    columns: () => invoke(IPC.discoverColumns),
+    list: (filter) => invoke(IPC.discoverList, filter),
+    sync: (column, query) => invoke(IPC.discoverSync, { column, query }),
+    setStatus: (id, status) => invoke(IPC.discoverSetStatus, { id, status }),
+    importResolved: (item) => invoke(IPC.discoverImportResolved, item),
+    exportCsv: (filter) => invoke(IPC.discoverExportCsv, filter),
+  },
+  news: {
+    feeds: () => invoke(IPC.newsFeeds),
+    upsertFeed: (input) => invoke(IPC.newsUpsertFeed, input),
+    deleteFeed: (id) => invoke(IPC.newsDeleteFeed, { id }),
+    refresh: (feedIds) => invoke(IPC.newsRefresh, feedIds === undefined ? {} : { feedIds }),
+    items: (filter) => invoke(IPC.newsItems, filter ?? {}),
+    searchHot: (query) => invoke(IPC.newsSearchHot, { query }),
+    toggleBookmark: (id) => invoke(IPC.newsToggleBookmark, { id }),
+    sendToTopic: (id) => invoke(IPC.newsSendToTopic, { id }),
+    sendToShortCopy: (id) => invoke(IPC.newsSendToShortCopy, { id }),
+  },
+  creators: {
+    list: (platform) => invoke(IPC.creatorsList, platform === undefined ? {} : { platform }),
+    detail: (id, metric) => invoke(IPC.creatorsDetail, { id, metric }),
+    addFromUrl: (url) => invoke(IPC.creatorsAddFromUrl, { url }),
+    addManual: (input) => invoke(IPC.creatorsAddManual, input),
+    delete: (id) => invoke(IPC.creatorsDelete, { id }),
+    syncWorks: (id) => invoke(IPC.creatorsSyncWorks, { id }),
+    importWorksCsv: (id) => invoke(IPC.creatorsImportWorks, { id }),
+  },
   publish: {
     themes: () => invoke(IPC.publishThemes),
     wechatInfo: () => invoke(IPC.publishWechatInfo),
