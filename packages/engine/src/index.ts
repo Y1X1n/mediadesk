@@ -24,6 +24,9 @@ import { NewsService } from './news/service.js';
 import { CreatorsService } from './creators/service.js';
 import { DeepReportService } from './deconstruct/deep-report-service.js';
 import { TopicsService } from './topics/service.js';
+import { ComplianceService } from './writing/compliance.js';
+import { ViralScoreService } from './writing/viral-score.js';
+import { CardsService } from './cards/service.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
 import { MediaService, type ImportMediaResult, type MediaAsset } from './media/service.js';
@@ -112,6 +115,11 @@ export * from './creators/service.js';
 export * from './deconstruct/deep-report.js';
 export * from './deconstruct/deep-report-service.js';
 export * from './topics/service.js';
+export * from './writing/compliance.js';
+export * from './writing/viral-score.js';
+export * from './cards/types.js';
+export * from './cards/templates.js';
+export * from './cards/service.js';
 export * from './pi/structured.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
@@ -257,6 +265,9 @@ export class MediaDeskEngine {
   readonly creators: CreatorsService;
   readonly deepReport: DeepReportService;
   readonly topics: TopicsService;
+  readonly compliance: ComplianceService;
+  readonly viral: ViralScoreService;
+  readonly cards: CardsService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -299,6 +310,9 @@ export class MediaDeskEngine {
       this.models,
     );
     this.topics = new TopicsService(this.db, this.radar);
+    this.compliance = new ComplianceService(this.db, this.projects, this.accounts, this.models);
+    this.viral = new ViralScoreService(this.db, this.projects, this.models);
+    this.cards = new CardsService(this.db, this.models);
     this.writing = new WritingService(
       this.workspace,
       this.projects,

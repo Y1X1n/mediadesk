@@ -40,6 +40,9 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
       { key: 'workspace', label: '项目工作台', icon: 'folder' },
       { key: 'studio', label: '创作室', icon: 'pen' },
       { key: 'topics', label: '我的选题', icon: 'star' },
+      { key: 'shortcopy', label: '短视频文案', icon: 'pen' },
+      { key: 'wechat', label: '公众号文案', icon: 'file' },
+      { key: 'cards', label: '贴图制作', icon: 'grid' },
     ],
   },
   {

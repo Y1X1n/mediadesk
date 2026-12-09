@@ -10,6 +10,8 @@ import { HotNewsPage } from './pages/HotNewsPage';
 import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
 import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
 import { MyTopicsPage } from './pages/MyTopicsPage';
+import { ShortVideoCopyPage } from './pages/ShortVideoCopyPage';
+import { CardsStudioPage } from './pages/CardsStudioPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
@@ -29,11 +31,14 @@ function Shell(): ReactNode {
       {page === 'creators' ? <TrackedCreatorsPage /> : null}
       {page === 'breakdown' ? <VideoBreakdownPage /> : null}
       {page === 'topics' ? <MyTopicsPage /> : null}
+      {page === 'shortcopy' ? <ShortVideoCopyPage /> : null}
+      {page === 'cards' ? <CardsStudioPage /> : null}
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}
       {page === 'media' ? <MediaEditPage /> : null}
       {page === 'publish' ? <PublishPage /> : null}
+      {page === 'wechat' ? <PublishPage mode="wechat" /> : null}
       {page === 'accounts' ? <AccountsPage /> : null}
       {page === 'settings' ? <SettingsPage /> : null}
     </>

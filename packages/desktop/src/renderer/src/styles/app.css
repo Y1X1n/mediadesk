@@ -3164,3 +3164,140 @@ a {
   border-color: var(--md-ok-border);
   color: var(--md-ok);
 }
+
+/* ===== Wave 4: 5 步画布 / 合规 / 雷达 / 贴图 ===== */
+.step-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.step-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--md-line);
+  background: var(--md-surface);
+  color: var(--md-muted);
+  font-size: 11px;
+}
+.step-pill.is-active {
+  background: var(--md-spark-soft);
+  border-color: var(--md-spark-border);
+  color: var(--md-spark-deep);
+  font-weight: 600;
+}
+.step-pill.is-done {
+  color: var(--md-ok);
+  border-color: var(--md-ok-border);
+  background: var(--md-ok-soft);
+}
+.compliance-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.compliance-preview {
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  min-height: 160px;
+}
+.compliance-preview mark.compliance-high {
+  background: var(--md-danger-soft);
+  color: var(--md-danger);
+  border-bottom: 2px solid var(--md-danger);
+  padding: 0 1px;
+}
+.compliance-preview mark.compliance-medium {
+  background: var(--md-warn-soft);
+  color: var(--md-warn);
+  border-bottom: 2px solid var(--md-warn);
+  padding: 0 1px;
+}
+.score-layout {
+  display: grid;
+  grid-template-columns: 160px 320px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.prep-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.prompter-crosshair {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 38%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ea580c 20%, #ea580c 80%, transparent);
+  z-index: 91;
+  pointer-events: none;
+}
+.prompter-body {
+  font-weight: 500;
+}
+.prompter-body.is-mirrored {
+}
+.cards-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 320px;
+  gap: 14px;
+  align-items: start;
+  margin-top: 12px;
+}
+.cards-slides {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cards-slide-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-sm);
+  text-align: left;
+  background: var(--md-surface);
+}
+.cards-slide-item.is-active {
+  border-color: var(--md-spark);
+  background: var(--md-spark-soft);
+}
+.cards-slide-no {
+  font-family: var(--md-font-mono);
+  font-size: 10px;
+  color: var(--md-muted);
+}
+.cards-slide-title {
+  font-size: 12px;
+  color: var(--md-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cards-preview {
+  display: flex;
+  justify-content: center;
+}
+.card-frame {
+  width: 405px;
+  height: 540px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  box-shadow: var(--md-shadow-card);
+  background: #fff;
+  transform-origin: top center;
+}
+.cards-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

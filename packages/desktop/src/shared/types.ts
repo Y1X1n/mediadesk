@@ -911,6 +911,84 @@ export interface TopicItemDto extends ReferenceDto {
   collectionIds: string[];
 }
 
+export interface ComplianceHitDto {
+  id: string;
+  start: number;
+  end: number;
+  matchedText: string;
+  category: string;
+  severity: 'high' | 'medium';
+  reason: string;
+  safeReplacement: string;
+  source: 'local' | 'ai';
+}
+export interface ViralDimensionDto {
+  score: number;
+  comment: string;
+}
+export interface ViralScoreDto {
+  totalScore: number;
+  gradeLabel: '待打磨' | '可发布' | '潜力爆款' | '高爆款潜质';
+  estimatedSec: number;
+  dimensions: {
+    hookPower: ViralDimensionDto;
+    infoDensity: ViralDimensionDto;
+    emotionArc: ViralDimensionDto;
+    oralFluency: ViralDimensionDto;
+    conversionCta: ViralDimensionDto;
+  };
+  actionableFixes: Array<{ dimension: string; issue: string; suggestion: string }>;
+}
+export interface CopyStateDto {
+  projectId: string;
+  step: 'input' | 'rewrite' | 'compliance' | 'score' | 'final';
+  compliance: unknown | null;
+  viralScore: ViralScoreDto | null;
+}
+export interface CardSlideDto {
+  id: string;
+  index: number;
+  kind: 'cover' | 'step' | 'list' | 'quote' | 'summary';
+  kicker: string;
+  heading: string;
+  body: string;
+  bullets: string[];
+  highlightBox: string;
+  imageDataUrl?: string | null;
+  imageRelPath?: string | null;
+  footnote: string;
+}
+export interface CardDeckDto {
+  id: string;
+  projectId: string | null;
+  accountId: string | null;
+  title: string;
+  deckType: string;
+  themeId: string;
+  publishStatus: string;
+  slides: CardSlideDto[];
+  exportDirRelPath: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface CardDeckSummaryDto {
+  id: string;
+  title: string;
+  projectId: string | null;
+  themeId: string;
+  slideCount: number;
+  exportDirRelPath: string | null;
+  updatedAt: string;
+}
+export interface CardExportResultDto {
+  dirRelPath: string;
+  absoluteDir: string;
+  files: string[];
+  pngBytes: number[];
+  widths: number[];
+  heights: number[];
+}
+
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
@@ -1043,6 +1121,49 @@ export interface MediadeskApi {
     importWorksCsv(
       id: string,
     ): Promise<IpcResult<{ rows: number; inserted: number; failed: number } | null>>;
+  };
+  copy: {
+    state(projectId: string): Promise<IpcResult<CopyStateDto>>;
+    scan(input: {
+      projectId: string;
+      text?: string;
+      useAi?: boolean;
+    }): Promise<IpcResult<{ content: string; hits: ComplianceHitDto[]; aiUsed: boolean }>>;
+    applyFixes(input: {
+      projectId: string;
+      content: string;
+      fixIds: string[];
+    }): Promise<
+      IpcResult<{ content: string; applied: number; backupRelPath: string; saved: boolean }>
+    >;
+    score(projectId: string): Promise<IpcResult<ViralScoreDto>>;
+    optimize(
+      projectId: string,
+    ): Promise<IpcResult<{ version: ScriptVersionDto; text: string; score: ViralScoreDto }>>;
+    setStep(projectId: string, step: string): Promise<IpcResult<CopyStateDto>>;
+  };
+  cards: {
+    list(projectId?: string): Promise<IpcResult<CardDeckSummaryDto[]>>;
+    get(id: string): Promise<IpcResult<CardDeckDto>>;
+    create(input: {
+      title: string;
+      projectId?: string | null;
+      themeId?: string;
+      slideCount?: number;
+    }): Promise<IpcResult<CardDeckDto>>;
+    generate(input: {
+      deckId: string;
+      sourceText: string;
+      count: 4 | 6 | 8;
+    }): Promise<IpcResult<CardDeckDto>>;
+    update(
+      id: string,
+      patch: { title?: string; themeId?: string; slides?: CardSlideDto[] },
+    ): Promise<IpcResult<CardDeckDto>>;
+    delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
+    preview(input: { deckId: string; slideIndex: number }): Promise<IpcResult<{ html: string }>>;
+    exportPng(id: string): Promise<IpcResult<CardExportResultDto>>;
+    exportMarkdown(id: string): Promise<IpcResult<{ markdown: string }>>;
   };
   breakdown: {
     list(): Promise<IpcResult<BreakdownSummaryDto[]>>;
@@ -1417,6 +1538,21 @@ export const IPC = {
   topicsList: 'topics:list',
   topicsAssign: 'topics:assign',
   topicsRemove: 'topics:remove',
+  copyState: 'copy:state',
+  copyScan: 'copy:scan',
+  copyApplyFixes: 'copy:apply-fixes',
+  copyScore: 'copy:score',
+  copyOptimize: 'copy:optimize',
+  copySetStep: 'copy:set-step',
+  cardsList: 'cards:list',
+  cardsGet: 'cards:get',
+  cardsCreate: 'cards:create',
+  cardsGenerate: 'cards:generate',
+  cardsUpdate: 'cards:update',
+  cardsDelete: 'cards:delete',
+  cardsPreview: 'cards:preview',
+  cardsExportPng: 'cards:export-png',
+  cardsExportMd: 'cards:export-md',
 } as const;
 
 export const CHANNEL_PLATFORM_LABELS: Record<string, string> = {

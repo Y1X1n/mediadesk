@@ -61,7 +61,7 @@ function metricsToForm(record: PublishRecordDto): MetricsForm {
   };
 }
 
-export function PublishPage(): ReactNode {
+export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): ReactNode {
   const { activeProjectId, activeProject, projects, setActiveProjectId } = useApp();
   const toast = useToast();
 
@@ -534,8 +534,12 @@ export function PublishPage(): ReactNode {
       style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
     >
       <PageHeader
-        title="发布与复盘"
-        subtitle={`${activeProject.title} · 公众号排版 / 多平台导出 / 数据复盘`}
+        title={mode === 'wechat' ? '公众号文案' : '发布与复盘'}
+        subtitle={
+          mode === 'wechat'
+            ? `${activeProject.title} · 5 套主题 · 复制富文本 / ZIP / 官方推草稿`
+            : `${activeProject.title} · 公众号排版 / 多平台导出 / 数据复盘`
+        }
         actions={headerActions}
       />
       <div className="publish-tabs">
@@ -546,20 +550,24 @@ export function PublishPage(): ReactNode {
         >
           公众号
         </button>
-        <button
-          type="button"
-          className={`chip${tab === 'platform' ? ' is-on' : ''}`}
-          onClick={() => setTab('platform')}
-        >
-          多平台导出
-        </button>
-        <button
-          type="button"
-          className={`chip${tab === 'review' ? ' is-on' : ''}`}
-          onClick={() => setTab('review')}
-        >
-          数据复盘
-        </button>
+        {mode === 'wechat' ? null : (
+          <>
+            <button
+              type="button"
+              className={`chip${tab === 'platform' ? ' is-on' : ''}`}
+              onClick={() => setTab('platform')}
+            >
+              多平台导出
+            </button>
+            <button
+              type="button"
+              className={`chip${tab === 'review' ? ' is-on' : ''}`}
+              onClick={() => setTab('review')}
+            >
+              数据复盘
+            </button>
+          </>
+        )}
       </div>
 
       <div className="page-canvas" style={{ display: 'flex', minHeight: 0 }}>
@@ -737,7 +745,7 @@ export function PublishPage(): ReactNode {
           </div>
         ) : null}
 
-        {tab === 'platform' ? (
+        {mode === 'full' && tab === 'platform' ? (
           <div className="publish-layout" data-testid="publish-platform">
             <div className="publish-config">
               <div className="field">
@@ -825,7 +833,7 @@ export function PublishPage(): ReactNode {
           </div>
         ) : null}
 
-        {tab === 'review' ? (
+        {mode === 'full' && tab === 'review' ? (
           <div className="review-layout" data-testid="publish-review">
             <div className="review-list">
               <div className="media-side-head">

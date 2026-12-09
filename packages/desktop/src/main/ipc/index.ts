@@ -11,6 +11,8 @@ import { registerResolverDiscoverIpc } from './resolver-discover.js';
 import { registerNewsCreatorsIpc } from './news-creators.js';
 import { registerBreakdownIpc } from './breakdown.js';
 import { registerTopicsIpc } from './topics.js';
+import { registerCopyIpc } from './copy.js';
+import { registerCardsIpc } from './cards.js';
 
 export function registerIpc(ctx: IpcContext): void {
   registerSettingsIpc(ctx);
@@ -25,4 +27,6 @@ export function registerIpc(ctx: IpcContext): void {
   registerNewsCreatorsIpc(ctx);
   registerBreakdownIpc(ctx);
   registerTopicsIpc(ctx);
+  registerCopyIpc(ctx);
+  registerCardsIpc(ctx);
 }
