@@ -9,18 +9,18 @@ const rootDir = fileURLToPath(new URL('.', import.meta.url));
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
   "font-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
-  "frame-ancestors 'none'",
+  "frame-src 'self'",
 ].join('; ');
 
 function cspPlugin(isDev: boolean) {
   return {
-    name: 'mdesk-csp',
+    name: 'mediadesk-csp',
     transformIndexHtml(html: string): string {
       if (isDev) {
         return html;

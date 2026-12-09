@@ -1,34 +1,22 @@
 {
   "name": "@mediadesk/desktop",
-  "version": "1.0.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
-  "description": "DSH-MediaDesk desktop: 六步看板 + 公众号发布（Electron + React）",
+  "description": "MediaDesk v4.0 desktop: Electron + React workstation",
   "main": "./dist/main/index.js",
   "scripts": {
     "build": "electron-vite build",
-    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json && tsc --noEmit -p tsconfig.tools.json",
+    "typecheck": "tsc -p tsconfig.json",
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
-    "test": "vitest run --testTimeout=30000 --hookTimeout=30000",
     "e2e:desktop": "playwright test --config playwright.config.ts",
-    "dist:dir": "electron-vite build && electron-builder --dir",
-    "dist:nsis": "electron-vite build && electron-builder --win nsis --x64",
-    "icon": "node ../../scripts/generate-icon.mjs"
+    "dist:dir": "electron-vite build && electron-builder --dir"
   },
   "dependencies": {
-    "@mediadesk/connectors": "workspace:*",
-    "@mediadesk/core": "workspace:*",
-    "@mediadesk/credits": "workspace:*",
-    "@mediadesk/deconstruct": "workspace:*",
-    "@mediadesk/director": "workspace:*",
-    "@mediadesk/metrics": "workspace:*",
-    "@mediadesk/publisher": "workspace:*",
-    "@mediadesk/radar": "workspace:*",
-    "@mediadesk/wechat": "workspace:*",
+    "@mediadesk/engine": "workspace:*",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "zod": "4.6.7"
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
@@ -42,7 +30,6 @@
     "electron-vite": "6.0.0",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vite": "8.4.1",
-    "vitest": "5.1.2"
+    "vite": "8.4.1"
   }
 }

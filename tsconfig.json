@@ -1,42 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "files": [],
-  "references": [
-    {
-      "path": "packages/core"
-    },
-    {
-      "path": "packages/deepseek-tools"
-    },
-    {
-      "path": "packages/publisher"
-    },
-    {
-      "path": "packages/deconstruct"
-    },
-    {
-      "path": "packages/subtitle"
-    },
-    {
-      "path": "packages/connectors"
-    },
-    {
-      "path": "packages/wechat"
-    },
-    {
-      "path": "packages/cover"
-    },
-    {
-      "path": "packages/cli"
-    },
-    {
-      "path": "packages/pi-extension"
-    },
-    {
-      "path": "packages/desktop"
-    },
-    {
-      "path": "packages/metrics"
-    }
-  ]
+  "references": [{ "path": "packages/engine" }, { "path": "packages/desktop" }]
 }

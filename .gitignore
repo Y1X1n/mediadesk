@@ -1,7 +1,9 @@
 node_modules/
 dist/
+dist-types/
 out/
 coverage/
+release*/
 .worktrees/
 sandbox/
 workspaces/
@@ -24,11 +26,10 @@ auth.json
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
 # FFmpeg/ffprobe 平台二进制由构建期复制，不入库
 resources/bin/
 
-# electron-builder 输出（安装包/未打包目录不入库）
-packages/desktop/release*/
-
-# electron-builder 输出（含被占用的 default_app.asar），不入库
+# electron-builder 输出
+packages/desktop/release/
 packages/desktop/dist-installer/

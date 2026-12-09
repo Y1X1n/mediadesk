@@ -1,0 +1,52 @@
+:root {
+  /* 表面层级（克制中性浅色） */
+  --bg-app: #f7f7f8;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f2f4;
+  --bg-active: #e8eefc;
+
+  /* 边框（极细 1px 秩序感） */
+  --border-subtle: #eceef1;
+  --border-default: #e2e5ea;
+  --border-strong: #cfd5de;
+
+  /* 文字层级 */
+  --text-primary: #14171f;
+  --text-secondary: #5a6270;
+  --text-muted: #8b93a1;
+
+  /* 单一克制品牌色（石板墨蓝） */
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #eff4ff;
+
+  /* 语义色（克制低饱和） */
+  --success: #15803d;
+  --success-bg: #eefbf3;
+  --warning: #b45309;
+  --warning-bg: #fef7eb;
+  --danger: #b91c1c;
+  --danger-bg: #fef2f2;
+
+  /* 字体与字号（零外部 CDN） */
+  --font-sans: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+
+  /* 圆角与克制阴影 */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+  /* 布局尺寸 */
+  --sidebar-width: 216px;
+  --sidebar-collapsed: 56px;
+  --topbar-height: 48px;
+  --drawer-width: 360px;
+}

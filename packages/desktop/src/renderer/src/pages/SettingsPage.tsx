@@ -1,0 +1,576 @@
+import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+import type {
+  CustomProviderDto,
+  ModelSelectionDto,
+  ModelsConfigDto,
+  ProviderCardDto,
+} from '../../../shared/types';
+import { useApp } from '../state/AppContext';
+import { PageHeader } from '../components/PageHeader';
+import { Button } from '../components/ui/Button';
+import { Modal } from '../components/ui/Modal';
+import { Icon } from '../components/Icons';
+import { useToast } from '../components/ui/Toast';
+import { errorMessage, unwrap } from '../lib/api';
+
+interface TestResult {
+  ok: boolean;
+  text: string;
+}
+
+function parseSelectionValue(value: string): ModelSelectionDto | null {
+  if (value.length === 0) {
+    return null;
+  }
+  const separator = value.indexOf(':');
+  if (separator <= 0) {
+    return null;
+  }
+  return { provider: value.slice(0, separator), id: value.slice(separator + 1) };
+}
+
+function selectionValue(selection: ModelSelectionDto | null): string {
+  return selection === null ? '' : `${selection.provider}:${selection.id}`;
+}
+
+export function SettingsPage(): ReactNode {
+  const { catalog, info, refreshCatalog, refreshInfo, refreshAll } = useApp();
+  const toast = useToast();
+  const [defaults, setDefaults] = useState<ModelsConfigDto>({
+    chat: null,
+    utility: null,
+    image: null,
+  });
+  const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
+  const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProviderCardDto | null>(null);
+  const [showCustom, setShowCustom] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customBaseUrl, setCustomBaseUrl] = useState('');
+  const [customModels, setCustomModels] = useState('');
+  const [customKey, setCustomKey] = useState('');
+  const [savingCustom, setSavingCustom] = useState(false);
+
+  useEffect(() => {
+    if (catalog !== null) {
+      setDefaults(catalog.defaults);
+    }
+  }, [catalog]);
+
+  const providers = catalog?.providers ?? [];
+  const customProviders = catalog?.customProviders ?? [];
+
+  const saveKey = async (provider: ProviderCardDto): Promise<void> => {
+    const key = (keyInputs[provider.id] ?? '').trim();
+    if (key.length === 0) {
+      toast.notify('请先粘贴 API Key。', 'error');
+      return;
+    }
+    try {
+      const result = await unwrap(
+        window.mediadesk.settings.saveKey({ providerId: provider.id, key }),
+      );
+      setKeyInputs((current) => ({ ...current, [provider.id]: '' }));
+      await refreshCatalog();
+      toast.notify(`密钥已加密保存：${result.maskedKey}`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const testProvider = async (provider: ProviderCardDto): Promise<void> => {
+    setTestingId(provider.id);
+    try {
+      const result = await unwrap(
+        window.mediadesk.settings.testProvider({ provider: provider.id }),
+      );
+      setTestResults((current) => ({
+        ...current,
+        [provider.id]: {
+          ok: true,
+          text: `连接成功 · ${result.model} · ${result.latencyMs}ms · 回复「${result.sample}」`,
+        },
+      }));
+    } catch (error) {
+      setTestResults((current) => ({
+        ...current,
+        [provider.id]: { ok: false, text: errorMessage(error) },
+      }));
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const confirmDelete = async (): Promise<void> => {
+    if (deleteTarget === null) {
+      return;
+    }
+    try {
+      if (deleteTarget.kind === 'custom') {
+        await unwrap(
+          window.mediadesk.settings.saveCustomProviders(
+            customProviders.filter((provider) => provider.id !== deleteTarget.id),
+          ),
+        );
+      }
+      await unwrap(window.mediadesk.settings.deleteKey(deleteTarget.id));
+      await refreshCatalog();
+      toast.notify('已删除。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const saveDefaults = async (): Promise<void> => {
+    setSavingDefaults(true);
+    try {
+      await unwrap(window.mediadesk.settings.saveDefaults(defaults));
+      await refreshCatalog();
+      toast.notify('默认模型配置已保存。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setSavingDefaults(false);
+    }
+  };
+
+  const addCustomProvider = async (): Promise<void> => {
+    const name = customName.trim();
+    const baseUrl = customBaseUrl.trim();
+    const modelIds = customModels
+      .split(/[\n,，]+/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+    if (name.length === 0 || baseUrl.length === 0 || modelIds.length === 0) {
+      toast.notify('请填写厂商名称、Base URL 与至少一个模型 ID。', 'error');
+      return;
+    }
+    setSavingCustom(true);
+    try {
+      const id = `custom-${Date.now().toString(36)}`;
+      const next: CustomProviderDto[] = [...customProviders, { id, name, baseUrl, modelIds }];
+      await unwrap(window.mediadesk.settings.saveCustomProviders(next));
+      const key = customKey.trim();
+      if (key.length > 0) {
+        await unwrap(window.mediadesk.settings.saveKey({ providerId: id, key }));
+      }
+      await refreshCatalog();
+      setShowCustom(false);
+      setCustomName('');
+      setCustomBaseUrl('');
+      setCustomModels('');
+      setCustomKey('');
+      toast.notify('自定义端点已添加。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setSavingCustom(false);
+    }
+  };
+
+  const chatOptions = providers.flatMap((provider) =>
+    provider.models.map((modelId) => ({
+      value: `${provider.id}:${modelId}`,
+      label: `${provider.name} / ${modelId}`,
+    })),
+  );
+  const imageOptions = providers.flatMap((provider) =>
+    provider.imageModels.map((modelId) => ({
+      value: `${provider.id}:${modelId}`,
+      label: `${provider.name} / ${modelId}`,
+    })),
+  );
+
+  const renderProviderCard = (provider: ProviderCardDto): ReactNode => {
+    const result = testResults[provider.id];
+    return (
+      <div key={provider.id} className="provider-card" data-testid={`provider-card-${provider.id}`}>
+        <div className="provider-card-head">
+          <div className="row">
+            <span className="provider-card-name">{provider.name}</span>
+            <span className={`badge${provider.configured ? ' is-success' : ''}`}>
+              {provider.configured ? '已连接' : '未配置'}
+            </span>
+          </div>
+          <span className="row">
+            {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
+            {provider.configured ? (
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 24, height: 24 }}
+                title={provider.kind === 'custom' ? '删除端点与密钥' : '删除密钥'}
+                onClick={() => {
+                  setDeleteTarget(provider);
+                }}
+              >
+                <Icon name="trash" size={13} />
+              </button>
+            ) : null}
+          </span>
+        </div>
+        <div className="provider-meta">
+          {provider.maskedKey.length > 0 ? `密钥：${provider.maskedKey}` : '尚未保存密钥'}
+          {provider.baseUrl !== undefined ? `\nBase URL：${provider.baseUrl}` : ''}
+          {`\n模型：${provider.models.length} 个对话${provider.imageModels.length > 0 ? ` · ${provider.imageModels.length} 个生图` : ''}`}
+        </div>
+        <div className="provider-key-row">
+          <input
+            className="input"
+            type="password"
+            data-testid={`provider-key-${provider.id}`}
+            value={keyInputs[provider.id] ?? ''}
+            placeholder={provider.configured ? '输入新 Key 替换' : '粘贴 API Key'}
+            onChange={(event) => {
+              setKeyInputs((current) => ({ ...current, [provider.id]: event.target.value }));
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid={`provider-save-key-${provider.id}`}
+            onClick={() => void saveKey(provider)}
+          >
+            保存
+          </Button>
+        </div>
+        <div className="row">
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid={`provider-test-${provider.id}`}
+            disabled={testingId === provider.id}
+            onClick={() => void testProvider(provider)}
+          >
+            {testingId === provider.id ? '测试中…' : '测试连接'}
+          </Button>
+        </div>
+        {result === undefined ? null : (
+          <div
+            className={`provider-test-result ${result.ok ? 'test-ok' : 'test-fail'}`}
+            data-testid={`provider-test-result-${provider.id}`}
+          >
+            {result.text}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      data-testid="page-settings"
+      style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
+    >
+      <PageHeader
+        title="设置"
+        subtitle="模型、密钥与工作区"
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setShowCustom(true);
+            }}
+          >
+            <Icon name="plus" size={13} />
+            添加自定义端点
+          </Button>
+        }
+      />
+
+      <div className="page-canvas">
+        <div className="section-stack">
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">厂商与密钥</span>
+              <span className="text-xs muted">
+                支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点
+              </span>
+            </div>
+            <div className="card-body">
+              <div className="provider-grid">
+                {providers.map((provider) => renderProviderCard(provider))}
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">默认模型分配</span>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="save-default-models"
+                disabled={savingDefaults}
+                onClick={() => void saveDefaults()}
+              >
+                {savingDefaults ? '保存中…' : '保存配置'}
+              </Button>
+            </div>
+            <div
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div className="field">
+                <label className="field-label" htmlFor="model-chat">
+                  主力对话与写稿模型
+                </label>
+                <select
+                  id="model-chat"
+                  className="select"
+                  data-testid="default-chat-model"
+                  value={selectionValue(defaults.chat)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, chat: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">自动使用首个已配置模型</option>
+                  {chatOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="field-hint">决定副驾、写稿、拆解与剪辑重排默认使用的模型。</div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="model-utility">
+                  轻量改写 / 去 AI 味模型（可选）
+                </label>
+                <select
+                  id="model-utility"
+                  className="select"
+                  value={selectionValue(defaults.utility)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, utility: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">跟随主力模型</option>
+                  {chatOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="model-image">
+                  封面与配图模型（可选）
+                </label>
+                <select
+                  id="model-image"
+                  className="select"
+                  value={selectionValue(defaults.image)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, image: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">暂未配置</option>
+                  {imageOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="field-hint">用于生成封面与配图；未配置时不影响文本创作。</div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">本地环境与工作区</span>
+              {info === null ? null : (
+                <span
+                  className={`badge${info.encryption.available ? ' is-success' : ' is-warning'}`}
+                >
+                  {info.encryption.available ? '安全存储可用' : '安全存储不可用'}
+                </span>
+              )}
+            </div>
+            <div className="card-body">
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">工作区根目录</div>
+                  <div className="settings-row-desc">
+                    项目文件夹、SQLite 索引与账号资料均保存在这里，可直接用资源管理器打开。
+                  </div>
+                </div>
+                <div className="row">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="pick-workspace"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await unwrap(window.mediadesk.settings.pickWorkspace());
+                          await refreshAll();
+                          await refreshInfo();
+                          toast.notify('工作区已切换。', 'success');
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    选择目录
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await unwrap(window.mediadesk.settings.openWorkspace());
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    打开目录
+                  </Button>
+                </div>
+              </div>
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">当前路径</div>
+                  <div className="settings-row-desc">
+                    {info === null ? '载入中…' : info.engine.workspaceRoot}
+                  </div>
+                </div>
+              </div>
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">本地索引</div>
+                  <div className="settings-row-desc">
+                    {info === null
+                      ? '载入中…'
+                      : `node:sqlite 可用 · schema v${info.engine.schemaVersion} · ${info.engine.dbPath}`}
+                  </div>
+                </div>
+                <span
+                  className={`badge${info?.engine.sqlite === true ? ' is-success' : ' is-danger'}`}
+                >
+                  {info?.engine.sqlite === true ? 'SQLite 正常' : 'SQLite 异常'}
+                </span>
+              </div>
+              {info?.encryption.warning === null ||
+              info?.encryption.warning === undefined ? null : (
+                <div className="settings-row">
+                  <div>
+                    <div className="settings-row-label">安全存储提示</div>
+                    <div className="settings-row-desc">{info.encryption.warning}</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {showCustom ? (
+        <Modal
+          title="添加自定义 OpenAI 兼容端点"
+          onClose={() => {
+            setShowCustom(false);
+          }}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setShowCustom(false)}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                disabled={savingCustom}
+                onClick={() => void addCustomProvider()}
+              >
+                {savingCustom ? '保存中…' : '添加端点'}
+              </Button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="field-label">名称</label>
+            <input
+              className="input"
+              value={customName}
+              placeholder="如：我的中转站 / Ollama"
+              onChange={(event) => {
+                setCustomName(event.target.value);
+              }}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">Base URL</label>
+            <input
+              className="input"
+              value={customBaseUrl}
+              placeholder="https://api.example.com/v1"
+              onChange={(event) => {
+                setCustomBaseUrl(event.target.value);
+              }}
+            />
+            <div className="field-hint">必须兼容 OpenAI Chat Completions 接口。</div>
+          </div>
+          <div className="field">
+            <label className="field-label">模型 ID（逗号或换行分隔）</label>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={customModels}
+              placeholder="deepseek-chat, qwen-max"
+              onChange={(event) => {
+                setCustomModels(event.target.value);
+              }}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">API Key（可选，稍后也可填写）</label>
+            <input
+              className="input"
+              type="password"
+              value={customKey}
+              placeholder="sk-..."
+              onChange={(event) => {
+                setCustomKey(event.target.value);
+              }}
+            />
+          </div>
+        </Modal>
+      ) : null}
+
+      {deleteTarget === null ? null : (
+        <Modal
+          title="删除配置"
+          onClose={() => {
+            setDeleteTarget(null);
+          }}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+                取消
+              </Button>
+              <Button variant="danger" onClick={() => void confirmDelete()}>
+                确认删除
+              </Button>
+            </>
+          }
+        >
+          <div className="text-sm">
+            {deleteTarget.kind === 'custom'
+              ? `将删除自定义端点「${deleteTarget.name}」及其保存的密钥。`
+              : `将删除「${deleteTarget.name}」已保存的密钥（不会影响其他配置）。`}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

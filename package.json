@@ -1,30 +1,25 @@
 {
   "name": "mediadesk",
-  "version": "0.1.0",
+  "version": "4.0.0",
   "private": true,
   "type": "module",
-  "description": "DSH-MediaDesk monorepo: core / CLI / pi-extension / desktop",
+  "description": "MediaDesk v4.0: pi-powered local desktop creation workstation",
   "engines": {
     "node": ">=22.19.0"
   },
   "packageManager": "pnpm@12.26.0",
   "scripts": {
-    "build": "pnpm render:resources && pnpm -r build",
+    "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "lint": "eslint .",
-    "test": "pnpm -r test",
-    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
-    "e2e:desktop": "pnpm build && pnpm --filter @mediadesk/desktop e2e:desktop",
+    "lint": "eslint packages",
+    "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "render:resources": "node scripts/prepare-render-resources.mjs",
-    "icon:generate": "node scripts/generate-icon.mjs"
+    "e2e:desktop": "pnpm build && pnpm --filter @mediadesk/desktop e2e:desktop"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@mediadesk/cli": "workspace:*",
     "@types/node": "24.19.0",
-    "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
     "prettier": "3.10.2",
     "typescript": "5.9.3",

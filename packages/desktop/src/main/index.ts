@@ -1,154 +1,170 @@
-import { readFileSync } from 'node:fs';
+import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import process from 'node:process';
-import {
-  app,
-  BrowserWindow,
-  Menu,
-  session,
-  type BrowserWindowConstructorOptions,
-} from 'electron';
-import { resolveWorkspaceRoot } from '@mediadesk/core';
-import { registerIpc } from './ipc.js';
-import { installCrashCapture } from './crash.js';
-import { prepareWorkspaceSkeleton } from './workspace-bootstrap.js';
+import { createEngine, logger, type MediaDeskEngine } from '@mediadesk/engine';
+import { registerIpc } from './ipc/index.js';
+import type { IpcContext } from './ipc/context.js';
+import { SecretStore } from './secret-store.js';
+import { resolveWorkspaceRoot } from './workspace-root.js';
 
-const PRODUCTION_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "frame-ancestors 'none'",
-].join('; ');
-
-const DEV_CSP = [
-  "default-src 'self' http://localhost:* ws://localhost:*",
-  "script-src 'self' 'unsafe-inline' http://localhost:*",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
-  "connect-src 'self' http://localhost:* ws://localhost:*",
-  "object-src 'none'",
-].join('; ');
-
-const here = fileURLToPath(new URL('.', import.meta.url));
-
-function appVersion(): string {
-  try {
-    const manifest = JSON.parse(
-      readFileSync(join(here, '../../package.json'), 'utf8'),
-    ) as { version?: string };
-    return manifest.version ?? '0.1.0';
-  } catch {
-    return '0.1.0';
-  }
+const userDataOverride = process.env.MEDIADESK_USER_DATA;
+if (userDataOverride !== undefined && userDataOverride.trim().length > 0) {
+  app.setPath('userData', userDataOverride);
 }
 
-function rootFromArgv(argv: string[]): string | undefined {
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
-    if (argument === '--root') {
-      return argv[index + 1];
-    }
-    if (argument !== undefined && argument.startsWith('--root=')) {
-      return argument.slice('--root='.length);
-    }
-  }
-  return undefined;
-}
+app.setName('MediaDesk');
 
-function configureSession(): void {
-  const isDev = Boolean(process.env['ELECTRON_RENDERER_URL']);
-  const policy = isDev ? DEV_CSP : PRODUCTION_CSP;
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [policy],
-      },
-    });
-  });
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-    callback(false);
-  });
-  session.defaultSession.setPermissionCheckHandler(() => false);
-}
+const rootDir = fileURLToPath(new URL('.', import.meta.url));
 
-function createWindow(): BrowserWindow {
-  const isDev = Boolean(process.env['ELECTRON_RENDERER_URL']);
-  const options: BrowserWindowConstructorOptions = {
+process.on('uncaughtException', (error) => {
+  logger.error('主进程未捕获异常', error);
+});
+process.on('unhandledRejection', (reason) => {
+  logger.error('主进程未处理 Promise 拒绝', reason);
+});
+
+let mainWindow: BrowserWindow | undefined;
+
+function createWindow(): void {
+  const window = new BrowserWindow({
+    title: 'MediaDesk',
     width: 1440,
     height: 900,
-    minWidth: 1280,
-    minHeight: 800,
+    minWidth: 1120,
+    minHeight: 720,
+    backgroundColor: '#f7f7f8',
     show: false,
-    skipTaskbar: process.env['MEDESK_E2E'] === '1' || process.env['MEDESK_HEADLESS'] === '1',
-    title: '媒体编导台',
-    backgroundColor: '#F6F3EC',
+    autoHideMenuBar: true,
     webPreferences: {
-      preload: join(here, '../preload/index.cjs'),
+      preload: join(rootDir, '../preload/index.cjs'),
       contextIsolation: true,
-      nodeIntegration: false,
       sandbox: true,
+      nodeIntegration: false,
       webSecurity: true,
       webviewTag: false,
       spellcheck: false,
     },
-  };
-  const window = new BrowserWindow(options);
+  });
+  mainWindow = window;
+  window.setMenuBarVisibility(false);
+
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+
+  const devUrl = process.env['ELECTRON_RENDERER_URL'];
+  if (devUrl !== undefined && devUrl.length > 0) {
+    window.webContents.on('will-navigate', (event, url) => {
+      if (!url.startsWith(devUrl)) {
+        event.preventDefault();
+      }
+    });
+    void window.loadURL(devUrl);
+  } else {
+    window.webContents.on('will-navigate', (event, url) => {
+      if (!url.startsWith('file://')) {
+        event.preventDefault();
+      }
+    });
+    void window.loadFile(join(rootDir, '../renderer/index.html'));
+  }
+
   window.once('ready-to-show', () => {
-    // E2E/无头模式不调用 show()，避免抢用户前台焦点；截图由 Playwright 走 CDP 完成。
-    if (process.env['MEDESK_E2E'] === '1' || process.env['MEDESK_HEADLESS'] === '1') {
-      return;
-    }
     window.show();
   });
-  if (isDev) {
-    const rendererUrl = process.env['ELECTRON_RENDERER_URL'] as string;
-    void window.loadURL(rendererUrl);
-  } else {
-    // 显式 #/board：避免 Chromium 恢复上次会话哈希导致首屏落到其他页面。
-    void window.loadFile(join(here, '../renderer/index.html'), { hash: '/board' });
-  }
-  return window;
+
+  window.on('closed', () => {
+    if (mainWindow === window) {
+      mainWindow = undefined;
+    }
+  });
 }
 
-const rootArg = rootFromArgv(process.argv);
-const resolvedRoot = resolveWorkspaceRoot({ root: rootArg, env: process.env });
+async function bootstrap(): Promise<void> {
+  const userDataDir = app.getPath('userData');
+  const workspaceRoot = await resolveWorkspaceRoot(userDataDir);
 
-app.setName('MediaDesk');
+  const secretStore = new SecretStore(join(userDataDir, 'secrets.json'));
+  secretStore.init();
+
+  const createAndInit = async (root: string): Promise<MediaDeskEngine> => {
+    const engine = createEngine({
+      workspaceRoot: root,
+      credentialPersistence: {
+        load: () => secretStore.loadMap(),
+        save: (map) => secretStore.saveMap(map),
+      },
+    });
+    await engine.init();
+    return engine;
+  };
+
+  let engine = await createAndInit(workspaceRoot);
+  let currentWorkspaceRoot = workspaceRoot;
+
+  const ctx: IpcContext = {
+    getEngine: () => engine,
+    getWindow: () => mainWindow,
+    secretStore,
+    userDataDir,
+    switchWorkspace: async (root: string) => {
+      const next = await createAndInit(root);
+      const previous = engine;
+      engine = next;
+      currentWorkspaceRoot = root;
+      previous.close();
+    },
+  };
+
+  registerIpc(ctx);
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+
+  createWindow();
+
+  logger.info('MediaDesk 桌面端已启动', {
+    workspaceRoot: currentWorkspaceRoot,
+    electron: process.versions.electron,
+    node: process.versions.node,
+  });
+}
+
+app
+  .whenReady()
+  .then(bootstrap)
+  .catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error('启动失败', error);
+    dialog.showErrorBox('MediaDesk 启动失败', message);
+    app.quit();
+  });
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
+  }
+});
 
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
   contents.on('will-navigate', (event, url) => {
-    if (url !== contents.getURL()) {
-      event.preventDefault();
+    const devUrl = process.env['ELECTRON_RENDERER_URL'];
+    if (devUrl !== undefined && devUrl.length > 0 && url.startsWith(devUrl)) {
+      return;
     }
-  });
-  contents.on('will-attach-webview', (event) => {
+    if (url.startsWith('file://')) {
+      return;
+    }
     event.preventDefault();
+    void shell.openExternal(url);
   });
-});
-
-/**
- * 崩溃捕获（S4-3）：只写本地脱敏日志（logs/crash-<ts>.jsonl），不做云端上报；
- * 记录失败不影响主流程。渲染/子进程崩溃与主进程未捕获异常均覆盖。
- */
-installCrashCapture({ app, proc: process });
-
-void app.whenReady().then(async () => {
-  Menu.setApplicationMenu(null);
-  configureSession();
-  // 首次启动：准备空工作区骨架（幂等），装完即可在桌面创建账号。
-  await prepareWorkspaceSkeleton(resolvedRoot.root).catch(() => undefined);
-  await registerIpc({ root: resolvedRoot.root, version: appVersion() });
-  createWindow();
-});
-
-app.on('window-all-closed', () => {
-  app.quit();
 });

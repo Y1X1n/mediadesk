@@ -1,0 +1,11 @@
+node_modules
+dist
+out
+coverage
+release
+sandbox
+resources
+pnpm-lock.yaml
+docs
+.github
+README.md

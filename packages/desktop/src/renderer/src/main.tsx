@@ -1,15 +1,19 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import './index.css';
-import App from './App';
+import { App } from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import './styles/tokens.css';
+import './styles/app.css';
 
 const container = document.getElementById('root');
 if (container === null) {
-  throw new Error('缺少 #root 容器');
+  throw new Error('渲染入口缺失 #root');
 }
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );

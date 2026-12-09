@@ -1,9 +1,9 @@
 packages:
   - packages/*
 
-# pnpm 12 生命周期脚本审批：protobufjs 与 Electron 构建工具需要构建脚本
+# pnpm 12 生命周期脚本审批：Electron 与构建工具需要构建脚本
 allowBuilds:
   electron: true
   electron-winstaller: true
+  esbuild: true
   protobufjs: true
-  ffmpeg-static: true
