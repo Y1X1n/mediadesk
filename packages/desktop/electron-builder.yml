@@ -20,5 +20,9 @@ linux:
     - dir
   category: AudioVideo
 mac:
+  category: public.app-category.productivity
   target:
-    - dir
+    - target: dmg
+      arch:
+        - x64
+        - arm64
