@@ -209,6 +209,148 @@ export interface CopilotSendDto {
   pageContext: CopilotPageContextDto;
 }
 
+export type ReferenceSourceDto = 'manual' | 'csv' | 'json' | 'deepseek_search' | 'url_fetch';
+
+export interface DeconstructResultDto {
+  hook: string;
+  structure: Array<{ label: string; summary: string; technique: string }>;
+  emotionTurns: Array<{ moment: string; emotion: string }>;
+  goldenLines: string[];
+  conversionDesign: string;
+  limitations: string[];
+  takeaways: string[];
+}
+
+export interface ReferenceDto {
+  id: string;
+  source: ReferenceSourceDto;
+  sourceItemId: string | null;
+  url: string | null;
+  title: string;
+  author: string;
+  publishedAt: string | null;
+  observedAt: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  fans: number | null;
+  contentText: string;
+  isStarred: boolean;
+  deconstruct: DeconstructResultDto | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RadarFilterDto {
+  keyword?: string;
+  source?: ReferenceSourceDto;
+  starredOnly?: boolean;
+  lowFansHighLikes?: boolean;
+}
+
+export interface ImportStatsDto {
+  total: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  failed: Array<{ row: number; message: string }>;
+}
+
+export interface AngleDto {
+  id: string;
+  referenceId: string | null;
+  accountId: string | null;
+  statement: string;
+  audience: string;
+  locatorText: string;
+  limitations: string;
+  notes: string;
+  createdAt: string;
+}
+
+export interface DeepseekSearchItemDto {
+  title: string;
+  url: string;
+  snippet: string;
+  summary: string;
+  siteName: string | null;
+  date: string | null;
+}
+
+export interface DeepseekToolsInfoDto {
+  enabled: boolean;
+  baseUrl: string;
+  keyConfigured: boolean;
+}
+
+export interface DeaiHitDto {
+  kind: 'term' | 'pattern';
+  text: string;
+  index: number;
+  length: number;
+  excerpt: string;
+}
+
+export interface DeaiScanDto {
+  hits: DeaiHitDto[];
+  termCount: number;
+  patternCount: number;
+  risk: 'clean' | 'low' | 'medium' | 'high';
+  totalChars: number;
+}
+
+export interface DeaiRewriteResultDto {
+  version: ScriptVersionDto;
+  text: string;
+  scan: DeaiScanDto;
+}
+
+export interface PrepDocsDto {
+  teleprompter: string;
+  shotList: string;
+  teleprompterPath: string;
+  shotListPath: string;
+  generatedAt: string;
+}
+
+export type CreationEventDto =
+  | {
+      type: 'variant_start';
+      requestId: string;
+      projectId: string;
+      index: number;
+      label: string;
+    }
+  | {
+      type: 'variant_delta';
+      requestId: string;
+      projectId: string;
+      index: number;
+      text: string;
+    }
+  | {
+      type: 'variant_done';
+      requestId: string;
+      projectId: string;
+      index: number;
+      label: string;
+      version: ScriptVersionDto;
+    }
+  | {
+      type: 'variants_done';
+      requestId: string;
+      projectId: string;
+      versions: ScriptVersionDto[];
+      aborted: boolean;
+    }
+  | {
+      type: 'variants_error';
+      requestId: string;
+      projectId: string;
+      message: string;
+    };
+
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
@@ -223,6 +365,11 @@ export interface MediadeskApi {
     }): Promise<IpcResult<ProviderTestResultDto>>;
     pickWorkspace(): Promise<IpcResult<AppInfoDto>>;
     openWorkspace(): Promise<IpcResult<{ opened: boolean }>>;
+    deepseekTools(): Promise<IpcResult<DeepseekToolsInfoDto>>;
+    saveDeepseekTools(input: {
+      enabled: boolean;
+      baseUrl: string;
+    }): Promise<IpcResult<DeepseekToolsInfoDto>>;
   };
   accounts: {
     list(): Promise<IpcResult<AccountDto[]>>;
@@ -254,6 +401,70 @@ export interface MediadeskApi {
     send(input: CopilotSendDto): Promise<IpcResult<{ completed: boolean }>>;
     abort(sessionId: string): Promise<IpcResult<{ aborted: boolean }>>;
     onEvent(callback: (event: CopilotEventDto) => void): () => void;
+  };
+  radar: {
+    list(filter?: RadarFilterDto): Promise<IpcResult<ReferenceDto[]>>;
+    get(id: string): Promise<IpcResult<ReferenceDto>>;
+    importCsv(): Promise<IpcResult<ImportStatsDto>>;
+    importJson(): Promise<IpcResult<ImportStatsDto>>;
+    importUrl(url: string): Promise<IpcResult<{ item: ReferenceDto; created: boolean }>>;
+    importText(input: {
+      title?: string;
+      text: string;
+      url?: string;
+    }): Promise<IpcResult<ReferenceDto>>;
+    search(query: string, count?: number): Promise<IpcResult<DeepseekSearchItemDto[]>>;
+    importSearch(items: DeepseekSearchItemDto[]): Promise<IpcResult<ImportStatsDto>>;
+    toggleStar(id: string): Promise<IpcResult<ReferenceDto>>;
+  };
+  deconstruct: {
+    run(
+      referenceId: string,
+    ): Promise<IpcResult<{ reference: ReferenceDto; result: DeconstructResultDto }>>;
+    extractAngles(referenceId: string): Promise<IpcResult<AngleDto[]>>;
+  };
+  angles: {
+    list(filter?: { referenceId?: string; accountId?: string }): Promise<IpcResult<AngleDto[]>>;
+    create(input: {
+      referenceId?: string | null;
+      accountId?: string | null;
+      statement: string;
+      audience?: string;
+      locatorText?: string;
+      limitations?: string;
+      notes?: string;
+    }): Promise<IpcResult<AngleDto>>;
+    update(
+      id: string,
+      patch: {
+        statement?: string;
+        audience?: string;
+        locatorText?: string;
+        limitations?: string;
+        notes?: string;
+      },
+    ): Promise<IpcResult<AngleDto>>;
+    delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
+    createProject(angleId: string, title?: string): Promise<IpcResult<ProjectDto>>;
+  };
+  writing: {
+    variants(input: {
+      projectId: string;
+      requestId: string;
+    }): Promise<IpcResult<{ versions: ScriptVersionDto[] }>>;
+    abort(requestId: string): Promise<IpcResult<{ aborted: boolean }>>;
+    onVariantEvent(callback: (event: CreationEventDto) => void): () => void;
+    deaiScan(projectId: string, content?: string): Promise<IpcResult<DeaiScanDto>>;
+    deaiRewrite(projectId: string, content?: string): Promise<IpcResult<DeaiRewriteResultDto>>;
+    prepDocs(projectId: string): Promise<IpcResult<PrepDocsDto>>;
+    readPrepDocs(projectId: string): Promise<
+      IpcResult<{
+        teleprompter: string;
+        shotList: string;
+        teleprompterPath: string;
+        shotListPath: string;
+      }>
+    >;
   };
 }
 
@@ -287,6 +498,31 @@ export const IPC = {
   copilotSend: 'copilot:send',
   copilotAbort: 'copilot:abort',
   copilotEvent: 'copilot:event',
+  settingsDeepseekTools: 'settings:deepseek-tools',
+  settingsSaveDeepseekTools: 'settings:save-deepseek-tools',
+  radarList: 'radar:list',
+  radarGet: 'radar:get',
+  radarImportCsv: 'radar:import-csv',
+  radarImportJson: 'radar:import-json',
+  radarImportUrl: 'radar:import-url',
+  radarImportText: 'radar:import-text',
+  radarSearch: 'radar:search',
+  radarImportSearch: 'radar:import-search',
+  radarToggleStar: 'radar:toggle-star',
+  deconstructRun: 'deconstruct:run',
+  anglesExtract: 'angles:extract',
+  anglesList: 'angles:list',
+  anglesCreate: 'angles:create',
+  anglesUpdate: 'angles:update',
+  anglesDelete: 'angles:delete',
+  anglesCreateProject: 'angles:create-project',
+  writingVariants: 'writing:variants',
+  writingAbort: 'writing:abort',
+  writingDeaiScan: 'writing:deai-scan',
+  writingDeaiRewrite: 'writing:deai-rewrite',
+  writingPrepDocs: 'writing:prep-docs',
+  writingPrepRead: 'writing:prep-read',
+  creationEvent: 'creation:event',
 } as const;
 
 export const STAGE_LABELS: Record<ProjectStage, string> = {
@@ -310,6 +546,18 @@ export const ORIGIN_LABELS: Record<ScriptOrigin, string> = {
   deai: '去 AI 味',
   import: '导入',
 };
+
+export function formatClock(iso: string | null): string {
+  if (iso === null || iso.length === 0) {
+    return '未保存';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 export function formatDateTime(iso: string | null): string {
   if (iso === null || iso.length === 0) {

@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icons';
 import { useApp } from '../state/AppContext';
 
 interface NavEntry {
-  key: 'workspace' | 'studio' | 'accounts';
+  key: 'workspace' | 'studio' | 'radar' | 'accounts';
   label: string;
   icon: IconName;
 }
@@ -12,6 +12,7 @@ interface NavEntry {
 const NAV_ENTRIES: ReadonlyArray<NavEntry> = [
   { key: 'workspace', label: '工作台', icon: 'grid' },
   { key: 'studio', label: '创作室', icon: 'pen' },
+  { key: 'radar', label: '选题与拆解', icon: 'radar' },
   { key: 'accounts', label: '账号与人设', icon: 'users' },
 ];
 

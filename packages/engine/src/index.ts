@@ -16,6 +16,10 @@ import {
 import { PersistentCredentialStore, type CredentialPersistence } from './pi/credentials.js';
 import { CopilotService } from './pi/copilot.js';
 import { createCopilotTools } from './pi/tools/index.js';
+import { DeepseekTools } from './integrations/deepseek-tools.js';
+import { RadarService } from './radar/service.js';
+import { DeconstructService } from './deconstruct/service.js';
+import { WritingService } from './writing/service.js';
 import { MediaDeskError } from './infra/errors.js';
 import { logger } from './infra/logger.js';
 
@@ -34,6 +38,12 @@ export * from './pi/credentials.js';
 export * from './pi/copilot.js';
 export * from './pi/tools/index.js';
 export * from './prompts/copilot.js';
+export * from './integrations/deepseek-tools.js';
+export * from './radar/import.js';
+export * from './radar/service.js';
+export * from './deconstruct/service.js';
+export * from './writing/deai.js';
+export * from './writing/service.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -51,6 +61,23 @@ export interface EngineDescription {
 const ENGINE_VERSION = '4.0.0';
 const SETTING_CUSTOM_PROVIDERS = 'models.custom_providers';
 const SETTING_DEFAULT_MODELS = 'models.default';
+const SETTING_DEEPSEEK_TOOLS = 'tools.deepseek';
+
+export interface DeepseekToolsSettings {
+  enabled: boolean;
+  baseUrl: string;
+}
+
+export interface DeepseekToolsInfo {
+  enabled: boolean;
+  baseUrl: string;
+  keyConfigured: boolean;
+}
+
+const DEFAULT_DEEPSEEK_TOOLS: DeepseekToolsSettings = {
+  enabled: false,
+  baseUrl: 'https://api.deepseek.com',
+};
 
 function validateCustomProvider(config: CustomProviderConfig): CustomProviderConfig {
   const name = config.name.trim();
@@ -90,6 +117,10 @@ export class MediaDeskEngine {
   readonly models: ModelRegistry;
   readonly accounts: AccountsService;
   readonly projects: ProjectsService;
+  readonly deepseek: DeepseekTools;
+  readonly radar: RadarService;
+  readonly deconstruct: DeconstructService;
+  readonly writing: WritingService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -109,17 +140,36 @@ export class MediaDeskEngine {
     );
     this.accounts = new AccountsService(this.db, this.workspace);
     this.projects = new ProjectsService(this.db, this.workspace);
+    this.deepseek = new DeepseekTools({
+      getConfig: () =>
+        this.settings.get<DeepseekToolsSettings>(SETTING_DEEPSEEK_TOOLS, DEFAULT_DEEPSEEK_TOOLS),
+      getApiKey: () => this.models.getProviderKey('deepseek'),
+    });
+    this.radar = new RadarService(this.db, this.deepseek);
+    this.deconstruct = new DeconstructService(this.db, this.radar, this.models);
+    this.writing = new WritingService(
+      this.workspace,
+      this.projects,
+      this.accounts,
+      this.radar,
+      this.deconstruct,
+      this.models,
+    );
+    const toolServices = {
+      workspace: this.workspace,
+      projects: this.projects,
+      accounts: this.accounts,
+      radar: this.radar,
+      deconstruct: this.deconstruct,
+      writing: this.writing,
+    };
     this.copilot = new CopilotService({
       db: this.db,
       workspace: this.workspace,
       projects: this.projects,
       accounts: this.accounts,
       models: this.models,
-      tools: createCopilotTools({
-        workspace: this.workspace,
-        projects: this.projects,
-        accounts: this.accounts,
-      }),
+      tools: createCopilotTools(toolServices),
     });
     logger.info('引擎已初始化', {
       workspaceRoot: options.workspaceRoot,
@@ -171,6 +221,42 @@ export class MediaDeskEngine {
 
   async testProvider(input: { provider?: string; modelId?: string }): Promise<ProviderTestResult> {
     return this.models.testConnection(input);
+  }
+
+  async deepseekToolsInfo(): Promise<DeepseekToolsInfo> {
+    const config = this.settings.get<DeepseekToolsSettings>(
+      SETTING_DEEPSEEK_TOOLS,
+      DEFAULT_DEEPSEEK_TOOLS,
+    );
+    const key = await this.models.getProviderKey('deepseek');
+    return {
+      enabled: config.enabled,
+      baseUrl: config.baseUrl,
+      keyConfigured: key !== undefined && key.trim().length > 0,
+    };
+  }
+
+  async saveDeepseekTools(input: DeepseekToolsSettings): Promise<DeepseekToolsInfo> {
+    let url: URL;
+    try {
+      url = new URL(input.baseUrl);
+    } catch {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        `DeepSeek 工具 Base URL 无效：${input.baseUrl}`,
+      );
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        'DeepSeek 工具 Base URL 仅支持 http/https。',
+      );
+    }
+    this.settings.set(SETTING_DEEPSEEK_TOOLS, {
+      enabled: input.enabled,
+      baseUrl: input.baseUrl.replace(/\/+$/, ''),
+    });
+    return this.deepseekToolsInfo();
   }
 
   /** 预留的工具检测：记录 FFmpeg/ffprobe 与剪映草稿目录探测结果，供设置页展示。 */

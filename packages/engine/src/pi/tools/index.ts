@@ -1,14 +1,28 @@
 import type { TextContent } from '@earendil-works/pi-ai';
 import type { AgentTool, AgentToolParams } from '@earendil-works/pi-agent-core';
 import { bool, obj, opt, str } from '@earendil-works/pi-schema';
+import {
+  createDeaiRewriteScriptTool,
+  createDeconstructReferenceTool,
+  createGeneratePrepDocsTool,
+  createGenerateScriptVariantsTool,
+  createImportReferenceTextTool,
+  createSearchReferencesTool,
+} from './creation-tools.js';
 import type { AccountsService } from '../../accounts/service.js';
 import type { ProjectsService } from '../../projects/service.js';
 import type { Workspace } from '../../storage/workspace.js';
+import type { RadarService } from '../../radar/service.js';
+import type { DeconstructService } from '../../deconstruct/service.js';
+import type { WritingService } from '../../writing/service.js';
 
 export interface ToolServices {
   workspace: Workspace;
   projects: ProjectsService;
   accounts: AccountsService;
+  radar: RadarService;
+  deconstruct: DeconstructService;
+  writing: WritingService;
 }
 
 export interface CopilotApplyAction {
@@ -229,6 +243,12 @@ export function createCopilotTools(services: ToolServices) {
     createCreateProjectTool(services),
     createSaveScriptVersionTool(services),
     createListAccountsTool(services),
+    createSearchReferencesTool(services),
+    createImportReferenceTextTool(services),
+    createDeconstructReferenceTool(services),
+    createGenerateScriptVariantsTool(services),
+    createDeaiRewriteScriptTool(services),
+    createGeneratePrepDocsTool(services),
   ] as const;
 }
 

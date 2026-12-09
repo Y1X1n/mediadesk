@@ -253,6 +253,14 @@ export class ModelRegistry {
     await this.credentials.delete(providerId);
   }
 
+  async getProviderKey(providerId: string): Promise<string | undefined> {
+    const credential = await this.credentials.read(providerId);
+    if (credential === undefined || credential.type !== 'api_key') {
+      return undefined;
+    }
+    return credential.key;
+  }
+
   async testConnection(input: {
     provider?: string;
     modelId?: string;

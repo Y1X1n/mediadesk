@@ -131,4 +131,18 @@ export function registerSettingsIpc(ctx: IpcContext): void {
     const error = await shell.openPath(root);
     return { opened: error === '' };
   });
+
+  handle(IPC.settingsDeepseekTools, async () => ctx.getEngine().deepseekToolsInfo());
+
+  handle(IPC.settingsSaveDeepseekTools, async (payload) => {
+    const record = asRecord(payload);
+    const enabled = record['enabled'];
+    if (typeof enabled !== 'boolean') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '参数「enabled」必须是布尔值。');
+    }
+    return ctx.getEngine().saveDeepseekTools({
+      enabled,
+      baseUrl: readString(record, 'baseUrl'),
+    });
+  });
 }

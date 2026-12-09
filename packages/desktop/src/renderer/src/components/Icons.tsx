@@ -23,7 +23,8 @@ export type IconName =
   | 'radar'
   | 'film'
   | 'share'
-  | 'spark';
+  | 'spark'
+  | 'star';
 
 const PATHS: Record<IconName, ReactElement> = {
   grid: (
@@ -128,6 +129,9 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M12 15V4M8 7.5L12 3.5l4 4" />
       <path d="M5 12v6.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V12" />
     </>
+  ),
+  star: (
+    <path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9 2.6-5.3z" />
   ),
   spark: (
     <>
