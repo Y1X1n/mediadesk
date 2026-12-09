@@ -7,7 +7,7 @@ import { MediaDeskError, nowIso } from '../infra/errors.js';
 import { atomicWriteFile } from '../infra/atomic-write.js';
 import { sanitizeFileSegment } from '../storage/workspace.js';
 import type { ProjectsService } from '../projects/service.js';
-import { mediaKindOf, probeMedia, type MediaToolPaths } from './ffprobe.js';
+import { extractVideoFrame, mediaKindOf, probeMedia, type MediaToolPaths } from './ffprobe.js';
 import { formatSrt, validateCues, type SubtitleCue } from './subtitle.js';
 
 export type MediaKind = 'video' | 'audio' | 'image' | 'cover' | 'subtitle';
@@ -43,6 +43,11 @@ interface MediaRow {
 export interface ImportMediaResult {
   assets: MediaAsset[];
   warnings: string[];
+}
+
+export interface PublishCovers {
+  vertical: MediaAsset;
+  horizontal: MediaAsset;
 }
 
 function parseCues(text: string | null): SubtitleCue[] | null {
@@ -213,6 +218,79 @@ export class MediaService {
       assets.push(this.getAsset(id));
     }
     return { assets, warnings };
+  }
+
+  /** 从视频首帧生成 9:16 与 16:9 双封面；缺少 FFmpeg 时明确报错，不伪造图片。 */
+  async createPublishCovers(assetId: string): Promise<PublishCovers> {
+    const asset = this.getAsset(assetId);
+    if (asset.kind !== 'video') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '只有视频素材可以抽取首帧封面。');
+    }
+    const tools = this.getToolPaths();
+    if (tools.ffmpegPath === null) {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        '未检测到 FFmpeg，无法抽取首帧封面。请安装 FFmpeg 后在设置页重新检测。',
+      );
+    }
+    const project = this.projects.get(asset.projectId);
+    const mediaDir = this.workspace.resolveProjectPath(project.folderRelPath, 'media');
+    const stem = sanitizeFileSegment(basename(asset.filename, extname(asset.filename)), 'video');
+    const verticalName = `${stem}_cover_v.jpg`;
+    const horizontalName = `${stem}_cover_h.jpg`;
+    await extractVideoFrame(
+      tools.ffmpegPath,
+      this.assetAbsolutePath(asset),
+      join(mediaDir, verticalName),
+      1080,
+      1920,
+    );
+    await extractVideoFrame(
+      tools.ffmpegPath,
+      this.assetAbsolutePath(asset),
+      join(mediaDir, horizontalName),
+      1280,
+      720,
+    );
+    const vertical = this.insertCoverAsset(asset.projectId, verticalName, 1080, 1920, {
+      role: 'vertical',
+      sourceAssetId: asset.id,
+      from: 'first_frame',
+    });
+    const horizontal = this.insertCoverAsset(asset.projectId, horizontalName, 1280, 720, {
+      role: 'horizontal',
+      sourceAssetId: asset.id,
+      from: 'first_frame',
+    });
+    await this.markCover(asset.projectId, vertical.id);
+    return { vertical: this.getAsset(vertical.id), horizontal: this.getAsset(horizontal.id) };
+  }
+
+  private insertCoverAsset(
+    projectId: string,
+    filename: string,
+    width: number,
+    height: number,
+    meta: Record<string, unknown>,
+  ): MediaAsset {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO media_assets (id, project_id, kind, filename, rel_path, duration_ms,
+          width, height, asr_json, meta_json, created_at)
+         VALUES (?, ?, 'cover', ?, ?, NULL, ?, ?, NULL, ?, ?)`,
+      )
+      .run(
+        id,
+        projectId,
+        filename,
+        `media/${filename}`,
+        width,
+        height,
+        JSON.stringify({ probed: true, ...meta }),
+        nowIso(),
+      );
+    return this.getAsset(id);
   }
 
   private async uniqueFileName(mediaDir: string, originalName: string): Promise<string> {

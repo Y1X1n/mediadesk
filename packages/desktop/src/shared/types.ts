@@ -484,6 +484,20 @@ export interface ResolverInfoDto extends ResolverConfigDto {
   tokenConfigured: boolean;
 }
 
+export interface McpInfoDto {
+  enabled: boolean;
+  port: number;
+  running: boolean;
+  actualPort: number | null;
+  tokenConfigured: boolean;
+}
+
+export interface PublishVideoPrepareDto {
+  asset: MediaAssetDto;
+  covers: { vertical: MediaAssetDto; horizontal: MediaAssetDto };
+  warnings: string[];
+}
+
 export interface YoutubeInfoDto {
   configured: boolean;
   maskedKey: string;
@@ -1023,6 +1037,10 @@ export interface MediadeskApi {
     saveYoutubeKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
     testYoutube(): Promise<IpcResult<ConnectionTestDto>>;
     saveYtdlpPath(path: string | null): Promise<IpcResult<MediaToolsStatusDto>>;
+    mcpInfo(): Promise<IpcResult<McpInfoDto>>;
+    saveMcp(input: { enabled: boolean; port: number }): Promise<IpcResult<McpInfoDto>>;
+    rotateMcpToken(): Promise<IpcResult<{ maskedKey: string }>>;
+    copyMcpConfig(): Promise<IpcResult<{ copied: boolean }>>;
   };
   analytics: {
     overview(
@@ -1340,6 +1358,7 @@ export interface MediadeskApi {
       coverAssetId?: string;
     }): Promise<IpcResult<WechatDraftResultDto>>;
     platforms(): Promise<IpcResult<PlatformDto[]>>;
+    prepareVideo(projectId: string): Promise<IpcResult<PublishVideoPrepareDto | null>>;
     exportPlatform(
       projectId: string,
       platform: string,
@@ -1474,6 +1493,7 @@ export const IPC = {
   publishExportHtml: 'publish:export-html',
   publishPushDraft: 'publish:push-draft',
   publishPlatforms: 'publish:platforms',
+  publishPrepareVideo: 'publish:prepare-video',
   publishExportPlatform: 'publish:export-platform',
   publishRecords: 'publish:records',
   publishCreateRecord: 'publish:create-record',
@@ -1488,6 +1508,10 @@ export const IPC = {
   settingsSaveYoutubeKey: 'settings:save-youtube-key',
   settingsTestYoutube: 'settings:test-youtube',
   settingsSaveYtdlp: 'settings:save-ytdlp',
+  settingsMcpInfo: 'settings:mcp-info',
+  settingsSaveMcp: 'settings:save-mcp',
+  settingsRotateMcpToken: 'settings:rotate-mcp-token',
+  settingsCopyMcpConfig: 'settings:copy-mcp-config',
   analyticsOverview: 'analytics:overview',
   analyticsPlatforms: 'analytics:platforms',
   analyticsListChannels: 'analytics:list-channels',

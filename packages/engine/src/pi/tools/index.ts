@@ -20,6 +20,13 @@ import {
   createFormatWechatArticleTool,
   createPlatformExportPackTool,
 } from './publish-tools.js';
+import {
+  createCreateCardDeckTool,
+  createGetDeepBreakdownTool,
+  createResolveShareLinkTool,
+  createScanComplianceTool,
+  createScoreViralTool,
+} from './v5-tools.js';
 import type { AccountsService } from '../../accounts/service.js';
 import type { ProjectsService } from '../../projects/service.js';
 import type { Workspace } from '../../storage/workspace.js';
@@ -34,6 +41,11 @@ import type { JianyingService } from '../../media/jianying.js';
 import type { WechatService } from '../../publish/wechat.js';
 import type { ExportPackService } from '../../publish/export-pack.js';
 import type { ReviewService } from '../../publish/review.js';
+import type { LinkResolverService } from '../../resolver/service.js';
+import type { DeepReportService } from '../../deconstruct/deep-report-service.js';
+import type { ComplianceService } from '../../writing/compliance.js';
+import type { ViralScoreService } from '../../writing/viral-score.js';
+import type { CardsService } from '../../cards/service.js';
 
 export interface ToolServices {
   workspace: Workspace;
@@ -50,6 +62,11 @@ export interface ToolServices {
   wechat: WechatService;
   exportPack: ExportPackService;
   review: ReviewService;
+  resolver: LinkResolverService;
+  deepReport: DeepReportService;
+  compliance: ComplianceService;
+  viral: ViralScoreService;
+  cards: CardsService;
 }
 
 export interface CopilotApplyAction {
@@ -283,6 +300,11 @@ export function createCopilotTools(services: ToolServices) {
     createFormatWechatArticleTool(services),
     createPlatformExportPackTool(services),
     createAnalyzePublishReviewTool(services),
+    createResolveShareLinkTool(services),
+    createGetDeepBreakdownTool(services),
+    createScanComplianceTool(services),
+    createScoreViralTool(services),
+    createCreateCardDeckTool(services),
   ] as const;
 }
 

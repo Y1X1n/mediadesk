@@ -35,6 +35,10 @@ const api: MediadeskApi = {
     saveYoutubeKey: (key) => invoke(IPC.settingsSaveYoutubeKey, { key }),
     testYoutube: () => invoke(IPC.settingsTestYoutube),
     saveYtdlpPath: (path) => invoke(IPC.settingsSaveYtdlp, { path }),
+    mcpInfo: () => invoke(IPC.settingsMcpInfo),
+    saveMcp: (input) => invoke(IPC.settingsSaveMcp, input),
+    rotateMcpToken: () => invoke(IPC.settingsRotateMcpToken),
+    copyMcpConfig: () => invoke(IPC.settingsCopyMcpConfig),
   },
   accounts: {
     list: () => invoke(IPC.accountsList),
@@ -212,6 +216,7 @@ const api: MediadeskApi = {
     exportHtml: (input) => invoke(IPC.publishExportHtml, input),
     pushDraft: (input) => invoke(IPC.publishPushDraft, input),
     platforms: () => invoke(IPC.publishPlatforms),
+    prepareVideo: (projectId) => invoke(IPC.publishPrepareVideo, { projectId }),
     exportPlatform: (projectId, platform) =>
       invoke(IPC.publishExportPlatform, { projectId, platform }),
     records: (projectId) =>

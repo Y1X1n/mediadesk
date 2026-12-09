@@ -5,6 +5,7 @@ import type {
   PlatformDto,
   PlatformExportResultDto,
   PublishRecordDto,
+  PublishVideoPrepareDto,
   ReviewAnalysisDto,
   WechatExportDto,
   WechatInfoDto,
@@ -83,6 +84,11 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [platforms, setPlatforms] = useState<PlatformDto[]>([]);
   const [platformId, setPlatformId] = useState('douyin');
   const [platformResult, setPlatformResult] = useState<PlatformExportResultDto | null>(null);
+  const [publishVideo, setPublishVideo] = useState<PublishVideoPrepareDto | null>(null);
+  const [videoCovers, setVideoCovers] = useState<{ vertical: string; horizontal: string }>({
+    vertical: '',
+    horizontal: '',
+  });
   const [publishModal, setPublishModal] = useState<{
     recordId: string;
     url: string;
@@ -102,6 +108,36 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const imageAssets = mediaAssets.filter(
     (asset) => asset.kind === 'image' || asset.kind === 'cover',
   );
+
+  const prepareVideo = useCallback(async () => {
+    if (activeProjectId === null) {
+      return;
+    }
+    setBusy('prepare-video');
+    try {
+      const prepared = await unwrap(window.mediadesk.publish.prepareVideo(activeProjectId));
+      if (prepared === null) {
+        return;
+      }
+      setPublishVideo(prepared);
+      const [vertical, horizontal] = await Promise.all([
+        window.mediadesk.media.readImage(prepared.covers.vertical.id),
+        window.mediadesk.media.readImage(prepared.covers.horizontal.id),
+      ]);
+      setVideoCovers({
+        vertical: vertical.ok ? vertical.data.dataUrl : '',
+        horizontal: horizontal.ok ? horizontal.data.dataUrl : '',
+      });
+      for (const warning of prepared.warnings) {
+        toast.notify(warning, 'error');
+      }
+      toast.notify('已完成 ffprobe 预检并抽取首帧双封面。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  }, [activeProjectId, toast]);
 
   const loadRecords = useCallback(async () => {
     try {
@@ -748,6 +784,58 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
         {mode === 'full' && tab === 'platform' ? (
           <div className="publish-layout" data-testid="publish-platform">
             <div className="publish-config">
+              <div className="field">
+                <label className="field-label">视频预检与首帧双封面</label>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="publish-prepare-video"
+                  disabled={busy === 'prepare-video'}
+                  onClick={() => void prepareVideo()}
+                >
+                  {busy === 'prepare-video' ? '预检中…' : '导入视频并自动预检'}
+                </Button>
+                <div className="field-hint">
+                  导入后立即用 ffprobe 读取时长/分辨率/帧率，并抽取首帧生成 1080×1920 与 1280×720
+                  双封面。
+                </div>
+                {publishVideo === null ? null : (
+                  <div className="platform-result" data-testid="publish-video-status">
+                    <div className="card-title">{publishVideo.asset.filename}</div>
+                    <div className="text-xs muted">
+                      {publishVideo.asset.durationMs === null
+                        ? '时长未探测'
+                        : `${(publishVideo.asset.durationMs / 1000).toFixed(1)}s`}{' '}
+                      · {publishVideo.asset.width ?? '?'}×{publishVideo.asset.height ?? '?'} ·{' '}
+                      {String(
+                        publishVideo.asset.meta['probed'] === true ? 'ffprobe 已探测' : '未探测',
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <figure style={{ margin: 0, flex: 1 }}>
+                        {videoCovers.vertical.length > 0 ? (
+                          <img
+                            src={videoCovers.vertical}
+                            alt="竖版首帧封面"
+                            style={{ width: '100%', borderRadius: 8, display: 'block' }}
+                          />
+                        ) : null}
+                        <figcaption className="text-xs muted">竖版 1080×1920</figcaption>
+                      </figure>
+                      <figure style={{ margin: 0, flex: 1 }}>
+                        {videoCovers.horizontal.length > 0 ? (
+                          <img
+                            src={videoCovers.horizontal}
+                            alt="横版首帧封面"
+                            style={{ width: '100%', borderRadius: 8, display: 'block' }}
+                          />
+                        ) : null}
+                        <figcaption className="text-xs muted">横版 1280×720</figcaption>
+                      </figure>
+                    </div>
+                  </div>
+                )}
+              </div>
               <div className="field">
                 <label className="field-label">目标平台</label>
                 <select

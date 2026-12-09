@@ -112,6 +112,46 @@ export function mediaKindOf(fileName: string): 'video' | 'audio' | 'image' | nul
   return MEDIA_EXTENSIONS[extension] ?? null;
 }
 
+/** 抽取视频首帧并裁切成指定尺寸封面（等比放大后居中裁切）。 */
+export async function extractVideoFrame(
+  ffmpegPath: string,
+  inputPath: string,
+  outputPath: string,
+  width: number,
+  height: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      [
+        '-y',
+        '-i',
+        inputPath,
+        '-frames:v',
+        '1',
+        '-vf',
+        `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`,
+        '-q:v',
+        '2',
+        outputPath,
+      ],
+      {
+        timeout: 60_000,
+        maxBuffer: 2 * 1024 * 1024,
+        ...(signal === undefined ? {} : { signal }),
+        windowsHide: true,
+      },
+    );
+  } catch (error) {
+    throw new MediaDeskError(
+      'ERR_IO',
+      'ffmpeg 抽取视频首帧失败。',
+      error instanceof Error ? error.message : undefined,
+    );
+  }
+}
+
 /** 使用 ffmpeg 抽取转写用音频：16-bit PCM 单声道 16k WAV。 */
 export async function extractAudioToWav(
   ffmpegPath: string,

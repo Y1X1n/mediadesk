@@ -27,9 +27,16 @@ import { TopicsService } from './topics/service.js';
 import { ComplianceService } from './writing/compliance.js';
 import { ViralScoreService } from './writing/viral-score.js';
 import { CardsService } from './cards/service.js';
+import { LocalMcpServer } from './mcp/server.js';
+import { createMcpTools } from './mcp/tools.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
-import { MediaService, type ImportMediaResult, type MediaAsset } from './media/service.js';
+import {
+  MediaService,
+  type ImportMediaResult,
+  type MediaAsset,
+  type PublishCovers,
+} from './media/service.js';
 import { AsrService, DEFAULT_ASR_SETTINGS, type AsrSettings } from './media/asr.js';
 import type { MediaToolPaths } from './media/ffprobe.js';
 import { EditDirectorService, EditPlanSchema, type EditPlan } from './media/edit-director.js';
@@ -121,6 +128,8 @@ export * from './cards/types.js';
 export * from './cards/templates.js';
 export * from './cards/service.js';
 export * from './pi/structured.js';
+export * from './mcp/server.js';
+export * from './mcp/tools.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
 
@@ -146,8 +155,23 @@ const SETTING_DETECTED_TOOLS = 'tools.detected';
 const SETTING_JIANYING_ROOT = 'jianying.draftRoot';
 const SETTING_YTDLP = 'tools.ytdlp.custom';
 const SETTING_RESOLVER = 'resolver.config';
+const SETTING_MCP = 'mcp.config';
 const PROVIDER_YOUTUBE = 'youtube-api';
 const PROVIDER_RESOLVER = 'resolver-token';
+const PROVIDER_MCP_TOKEN = 'mcp-token';
+
+export interface McpConfig {
+  enabled: boolean;
+  port: number;
+}
+
+export interface McpInfo extends McpConfig {
+  running: boolean;
+  actualPort: number | null;
+  tokenConfigured: boolean;
+}
+
+const DEFAULT_MCP_CONFIG: McpConfig = { enabled: false, port: 18765 };
 
 const DEFAULT_RESOLVER_CONFIG: ResolverConfig = {
   provider: 'off',
@@ -268,6 +292,7 @@ export class MediaDeskEngine {
   readonly compliance: ComplianceService;
   readonly viral: ViralScoreService;
   readonly cards: CardsService;
+  readonly mcp: LocalMcpServer;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -313,6 +338,20 @@ export class MediaDeskEngine {
     this.compliance = new ComplianceService(this.db, this.projects, this.accounts, this.models);
     this.viral = new ViralScoreService(this.db, this.projects, this.models);
     this.cards = new CardsService(this.db, this.models);
+    this.mcp = new LocalMcpServer({
+      tools: createMcpTools({
+        radar: this.radar,
+        resolver: this.resolver,
+        topics: this.topics,
+        deepReport: this.deepReport,
+        projects: this.projects,
+        cards: this.cards,
+      }),
+      getToken: () => this.models.getProviderKey(PROVIDER_MCP_TOKEN),
+      setToken: async (token) => {
+        await this.models.saveProviderKey(PROVIDER_MCP_TOKEN, token);
+      },
+    });
     this.writing = new WritingService(
       this.workspace,
       this.projects,
@@ -384,6 +423,11 @@ export class MediaDeskEngine {
       wechat: this.wechat,
       exportPack: this.exportPack,
       review: this.review,
+      resolver: this.resolver,
+      deepReport: this.deepReport,
+      compliance: this.compliance,
+      viral: this.viral,
+      cards: this.cards,
     };
     this.copilot = new CopilotService({
       db: this.db,
@@ -402,6 +446,83 @@ export class MediaDeskEngine {
   async init(): Promise<void> {
     await this.workspace.ensureLayout();
     await this.autodetectTools();
+    const mcpConfig = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
+    if (mcpConfig.enabled) {
+      try {
+        await this.mcp.start(mcpConfig.port);
+      } catch (error) {
+        logger.warn('MCP Server 自动启动失败', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  async mcpInfo(): Promise<McpInfo> {
+    const config = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
+    const status = this.mcp.status();
+    const token = await this.models.getProviderKey(PROVIDER_MCP_TOKEN);
+    return {
+      enabled: config.enabled,
+      port: config.port,
+      running: status.running,
+      actualPort: status.port,
+      tokenConfigured: token !== undefined && token.trim().length > 0,
+    };
+  }
+
+  async saveMcpConfig(input: McpConfig): Promise<McpInfo> {
+    if (!Number.isInteger(input.port) || input.port < 1024 || input.port > 65535) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', 'MCP 端口必须是 1024-65535 的整数。');
+    }
+    this.settings.set(SETTING_MCP, { enabled: input.enabled, port: input.port });
+    if (input.enabled) {
+      try {
+        await this.mcp.start(input.port);
+      } catch (error) {
+        this.settings.set(SETTING_MCP, { enabled: false, port: input.port });
+        throw new MediaDeskError(
+          'ERR_IO',
+          `MCP Server 启动失败：${error instanceof Error ? error.message : '端口可能被占用'}`,
+        );
+      }
+    } else {
+      await this.mcp.stop();
+    }
+    return this.mcpInfo();
+  }
+
+  async rotateMcpToken(): Promise<{ maskedKey: string }> {
+    const token = await this.mcp.rotateToken();
+    return { maskedKey: maskKey(token) };
+  }
+
+  async mcpClientConfig(): Promise<string> {
+    const config = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
+    if (!config.enabled) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '请先启用本地 MCP Server。');
+    }
+    if (!this.mcp.status().running) {
+      await this.mcp.start(config.port);
+    }
+    const token = await this.models.getProviderKey(PROVIDER_MCP_TOKEN);
+    if (token === undefined || token.length === 0) {
+      await this.mcp.rotateToken();
+    }
+    const latest = (await this.models.getProviderKey(PROVIDER_MCP_TOKEN)) ?? '';
+    return JSON.stringify(
+      {
+        mcpServers: {
+          mediadesk: {
+            type: 'http',
+            url: `http://127.0.0.1:${config.port}/mcp`,
+            headers: { Authorization: `Bearer ${latest}` },
+          },
+        },
+      },
+      null,
+      2,
+    );
   }
 
   describe(): EngineDescription {
@@ -716,6 +837,22 @@ export class MediaDeskEngine {
 
   async importMedia(projectId: string, paths: string[]): Promise<ImportMediaResult> {
     return this.media.importMedia(projectId, paths);
+  }
+
+  async preparePublishVideo(
+    projectId: string,
+    path: string,
+  ): Promise<{ asset: MediaAsset; covers: PublishCovers; warnings: string[] }> {
+    const imported = await this.media.importMedia(projectId, [path]);
+    const asset = imported.assets.find((item) => item.kind === 'video');
+    if (asset === undefined) {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        imported.warnings[0] ?? '未能导入视频文件，请选择 mp4/mov/mkv/webm 等视频。',
+      );
+    }
+    const covers = await this.media.createPublishCovers(asset.id);
+    return { asset, covers, warnings: imported.warnings };
   }
 
   async transcribe(

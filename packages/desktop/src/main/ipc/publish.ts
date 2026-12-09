@@ -1,3 +1,4 @@
+import { dialog } from 'electron';
 import { MediaDeskError, WECHAT_THEMES, type PublishMetrics } from '@mediadesk/engine';
 import { IPC } from '../../shared/types.js';
 import type { IpcContext } from './context.js';
@@ -102,6 +103,26 @@ export function registerPublishIpc(ctx: IpcContext): void {
   });
 
   handle(IPC.publishPlatforms, async () => ctx.getEngine().listPlatforms());
+
+  handle(IPC.publishPrepareVideo, async (payload) => {
+    const record = asRecord(payload);
+    const projectId = readString(record, 'projectId');
+    const win = ctx.getWindow();
+    const options = {
+      title: '导入待发布视频',
+      properties: ['openFile' as const],
+      filters: [{ name: '视频', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] }],
+    };
+    const result =
+      win === undefined
+        ? await dialog.showOpenDialog(options)
+        : await dialog.showOpenDialog(win, options);
+    const path = result.filePaths[0];
+    if (result.canceled || path === undefined) {
+      return null;
+    }
+    return ctx.getEngine().preparePublishVideo(projectId, path);
+  });
 
   handle(IPC.publishExportPlatform, async (payload) => {
     const record = asRecord(payload);

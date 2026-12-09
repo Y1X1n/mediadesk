@@ -1,4 +1,4 @@
-import { dialog, shell } from 'electron';
+import { clipboard, dialog, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import {
   MediaDeskError,
@@ -12,6 +12,7 @@ import {
   asRecord,
   handle,
   readOptionalNullableString,
+  readOptionalNumber,
   readOptionalString,
   readString,
   readStringArray,
@@ -213,5 +214,23 @@ export function registerSettingsIpc(ctx: IpcContext): void {
       enabled,
       baseUrl: readString(record, 'baseUrl'),
     });
+  });
+
+  handle(IPC.settingsMcpInfo, async () => ctx.getEngine().mcpInfo());
+
+  handle(IPC.settingsSaveMcp, async (payload) => {
+    const record = asRecord(payload);
+    return ctx.getEngine().saveMcpConfig({
+      enabled: record['enabled'] === true,
+      port: readOptionalNumber(record, 'port') ?? 18765,
+    });
+  });
+
+  handle(IPC.settingsRotateMcpToken, async () => ctx.getEngine().rotateMcpToken());
+
+  handle(IPC.settingsCopyMcpConfig, async () => {
+    const config = await ctx.getEngine().mcpClientConfig();
+    clipboard.writeText(config);
+    return { copied: true };
   });
 }
