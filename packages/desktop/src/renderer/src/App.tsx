@@ -6,6 +6,7 @@ import { CopilotDrawer } from './components/CopilotDrawer';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
+import { MediaEditPage } from './pages/MediaEditPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -16,6 +17,7 @@ function Shell(): ReactNode {
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}
+      {page === 'media' ? <MediaEditPage /> : null}
       {page === 'accounts' ? <AccountsPage /> : null}
       {page === 'settings' ? <SettingsPage /> : null}
     </main>

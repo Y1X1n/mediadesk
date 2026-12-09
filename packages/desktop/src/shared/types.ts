@@ -351,6 +351,97 @@ export type CreationEventDto =
       message: string;
     };
 
+export type MediaKindDto = 'video' | 'audio' | 'image' | 'cover' | 'subtitle';
+
+export interface SubtitleCueDto {
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+export interface MediaAssetDto {
+  id: string;
+  projectId: string;
+  kind: MediaKindDto;
+  filename: string;
+  relPath: string;
+  durationMs: number | null;
+  width: number | null;
+  height: number | null;
+  asr: SubtitleCueDto[] | null;
+  meta: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ImportMediaDto {
+  assets: MediaAssetDto[];
+  warnings: string[];
+}
+
+export interface AsrInfoDto {
+  mode: 'deepseek' | 'whisper';
+  baseUrl: string;
+  model: string;
+  keyConfigured: boolean;
+}
+
+export interface MediaToolsInfoDto {
+  ffmpegPath: string | null;
+  ffprobePath: string | null;
+  detectedJianyingRoot: string | null;
+  configuredJianyingRoot: string | null;
+}
+
+export interface MediaToolsStatusDto {
+  tools: MediaToolsInfoDto;
+  asr: AsrInfoDto;
+}
+
+export interface MediaTranscribeResultDto {
+  asset: MediaAssetDto;
+  cues: SubtitleCueDto[];
+  provider: string;
+  timingMode: string;
+}
+
+export interface GenerateCoverRequestDto {
+  projectId: string;
+  prompt: string;
+  aspectRatio: string;
+  kind: 'cover' | 'image';
+}
+
+export interface GenerateCoverResultDto {
+  asset: MediaAssetDto;
+  prompt: string;
+}
+
+export interface EditPlanClipDto {
+  order: number;
+  assetId: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  reason: string;
+}
+
+export interface EditPlanDto {
+  synopsis: string;
+  totalEstimatedMs: number;
+  clips: EditPlanClipDto[];
+}
+
+export interface JianyingExportDto {
+  exportRelPath: string;
+  absoluteDir: string;
+  draftName: string;
+  copiedToDraftRoot: boolean;
+  draftRootPath: string | null;
+  trackCounts: { video: number; audio: number; text: number };
+  segmentCount: number;
+  warnings: string[];
+}
+
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
@@ -370,6 +461,13 @@ export interface MediadeskApi {
       enabled: boolean;
       baseUrl: string;
     }): Promise<IpcResult<DeepseekToolsInfoDto>>;
+    asrTools(): Promise<IpcResult<AsrInfoDto>>;
+    saveAsrTools(input: {
+      mode: 'deepseek' | 'whisper';
+      baseUrl: string;
+      model: string;
+    }): Promise<IpcResult<AsrInfoDto>>;
+    saveAsrKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
   };
   accounts: {
     list(): Promise<IpcResult<AccountDto[]>>;
@@ -447,6 +545,37 @@ export interface MediadeskApi {
     delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
     createProject(angleId: string, title?: string): Promise<IpcResult<ProjectDto>>;
   };
+  media: {
+    list(projectId: string): Promise<IpcResult<MediaAssetDto[]>>;
+    import(projectId: string): Promise<IpcResult<ImportMediaDto | null>>;
+    transcribe(input: {
+      assetId: string;
+      requestId: string;
+    }): Promise<IpcResult<MediaTranscribeResultDto>>;
+    abortTranscribe(requestId: string): Promise<IpcResult<{ aborted: boolean }>>;
+    saveSubtitles(
+      assetId: string,
+      cues: SubtitleCueDto[],
+    ): Promise<IpcResult<{ asset: MediaAssetDto; relPath: string }>>;
+    readSrt(assetId: string): Promise<IpcResult<{ content: string }>>;
+    exportSrt(assetId: string): Promise<IpcResult<{ savedPath: string | null }>>;
+    readImage(assetId: string): Promise<IpcResult<{ dataUrl: string; mimeType: string }>>;
+    setCover(projectId: string, assetId: string): Promise<IpcResult<{ done: boolean }>>;
+    suggestCoverPrompt(projectId: string): Promise<IpcResult<{ prompt: string }>>;
+    generateCover(input: GenerateCoverRequestDto): Promise<IpcResult<GenerateCoverResultDto>>;
+    plan(projectId: string, preferences: string): Promise<IpcResult<EditPlanDto>>;
+    readPlan(projectId: string): Promise<IpcResult<EditPlanDto | null>>;
+    savePlan(projectId: string, plan: EditPlanDto): Promise<IpcResult<EditPlanDto>>;
+    exportJianying(
+      projectId: string,
+      copyToDraftRoot: boolean,
+    ): Promise<IpcResult<JianyingExportDto>>;
+    toolsStatus(): Promise<IpcResult<MediaToolsStatusDto>>;
+    refreshTools(): Promise<IpcResult<MediaToolsStatusDto>>;
+    pickJianyingRoot(): Promise<IpcResult<MediaToolsStatusDto>>;
+    clearJianyingRoot(): Promise<IpcResult<MediaToolsStatusDto>>;
+    openPath(projectId: string, relPath: string): Promise<IpcResult<{ opened: boolean }>>;
+  };
   writing: {
     variants(input: {
       projectId: string;
@@ -523,6 +652,29 @@ export const IPC = {
   writingPrepDocs: 'writing:prep-docs',
   writingPrepRead: 'writing:prep-read',
   creationEvent: 'creation:event',
+  settingsAsrTools: 'settings:asr-tools',
+  settingsSaveAsrTools: 'settings:save-asr-tools',
+  settingsSaveAsrKey: 'settings:save-asr-key',
+  mediaList: 'media:list',
+  mediaImport: 'media:import',
+  mediaTranscribe: 'media:transcribe',
+  mediaAbortTranscribe: 'media:abort-transcribe',
+  mediaSaveSubtitles: 'media:save-subtitles',
+  mediaReadSrt: 'media:read-srt',
+  mediaExportSrt: 'media:export-srt',
+  mediaReadImage: 'media:read-image',
+  mediaSetCover: 'media:set-cover',
+  mediaSuggestCover: 'media:suggest-cover',
+  mediaGenerateCover: 'media:generate-cover',
+  mediaPlan: 'media:plan',
+  mediaReadPlan: 'media:read-plan',
+  mediaSavePlan: 'media:save-plan',
+  mediaExportJianying: 'media:export-jianying',
+  mediaToolsStatus: 'media:tools-status',
+  mediaRefreshTools: 'media:refresh-tools',
+  mediaPickJianyingRoot: 'media:pick-jianying-root',
+  mediaClearJianyingRoot: 'media:clear-jianying-root',
+  mediaOpenPath: 'media:open-path',
 } as const;
 
 export const STAGE_LABELS: Record<ProjectStage, string> = {

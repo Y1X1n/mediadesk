@@ -31,6 +31,7 @@ const PAGE_LABELS: Record<string, string> = {
   workspace: '工作台',
   studio: '创作室',
   radar: '选题与拆解',
+  media: '剪辑与素材',
   accounts: '账号与人设',
   settings: '设置',
 };
@@ -39,6 +40,7 @@ const QUICK_CHIPS: Record<string, string[]> = {
   workspace: ['看看我的项目', '帮我创建一个新项目'],
   studio: ['读取当前项目稿件', '换 3 个切入角', '去 AI 味并重写'],
   radar: ['搜索餐饮门店引流对标', '看看参考库里有什么'],
+  media: ['读取当前项目字幕', '帮我做 AI 剪辑重排', '生成一张封面'],
   accounts: ['查看账号人设', '帮我梳理账号定位'],
   settings: ['如何配置 DeepSeek？'],
 };

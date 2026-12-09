@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 export type ToastKind = 'info' | 'success' | 'error';
 
@@ -29,8 +29,10 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactNode 
     }, 4200);
   }, []);
 
+  const api = useMemo(() => ({ notify }), [notify]);
+
   return (
-    <ToastContext.Provider value={{ notify }}>
+    <ToastContext.Provider value={api}>
       {children}
       <div className="toast-stack">
         {items.map((item) => (

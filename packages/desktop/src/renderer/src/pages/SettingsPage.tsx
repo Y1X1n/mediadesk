@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type {
+  AsrInfoDto,
   CustomProviderDto,
   DeepseekToolsInfoDto,
+  MediaToolsStatusDto,
   ModelSelectionDto,
   ModelsConfigDto,
   ProviderCardDto,
@@ -58,6 +60,13 @@ export function SettingsPage(): ReactNode {
   const [deepseekBaseUrl, setDeepseekBaseUrl] = useState('https://api.deepseek.com');
   const [deepseekEnabled, setDeepseekEnabled] = useState(false);
   const [savingDeepseek, setSavingDeepseek] = useState(false);
+  const [asrInfo, setAsrInfo] = useState<AsrInfoDto | null>(null);
+  const [asrMode, setAsrMode] = useState<'deepseek' | 'whisper'>('whisper');
+  const [asrBaseUrl, setAsrBaseUrl] = useState('https://api.openai.com');
+  const [asrModel, setAsrModel] = useState('whisper-1');
+  const [asrKey, setAsrKey] = useState('');
+  const [savingAsr, setSavingAsr] = useState(false);
+  const [mediaStatus, setMediaStatus] = useState<MediaToolsStatusDto | null>(null);
 
   useEffect(() => {
     if (catalog !== null) {
@@ -74,6 +83,26 @@ export function SettingsPage(): ReactNode {
         setDeepseekBaseUrl(info.baseUrl);
       } catch {
         setDeepseekTools(null);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const info = await unwrap(window.mediadesk.settings.asrTools());
+        setAsrInfo(info);
+        setAsrMode(info.mode);
+        setAsrBaseUrl(info.baseUrl);
+        setAsrModel(info.model);
+      } catch {
+        setAsrInfo(null);
+      }
+      try {
+        const status = await unwrap(window.mediadesk.media.toolsStatus());
+        setMediaStatus(status);
+      } catch {
+        setMediaStatus(null);
       }
     })();
   }, []);
@@ -465,6 +494,213 @@ export function SettingsPage(): ReactNode {
                 />
                 <div className="field-hint">
                   默认 https://api.deepseek.com；仅在需要自定义网关时修改。
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">语音转写（ASR，可选）</span>
+              <span className={`badge${asrInfo?.keyConfigured === true ? ' is-success' : ''}`}>
+                {asrInfo?.keyConfigured === true ? '密钥已配置' : '密钥未配置'}
+              </span>
+            </div>
+            <div
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div className="form-grid">
+                <div className="field">
+                  <label className="field-label" htmlFor="asr-mode">
+                    转写方式
+                  </label>
+                  <select
+                    id="asr-mode"
+                    className="select"
+                    value={asrMode}
+                    onChange={(event) => {
+                      const value = event.target.value === 'deepseek' ? 'deepseek' : 'whisper';
+                      setAsrMode(value);
+                      setAsrBaseUrl(
+                        value === 'deepseek'
+                          ? 'https://api.deepseek.com'
+                          : 'https://api.openai.com',
+                      );
+                      setAsrModel(value === 'deepseek' ? 'deepseek-asr' : 'whisper-1');
+                    }}
+                  >
+                    <option value="whisper">OpenAI Whisper 兼容接口</option>
+                    <option value="deepseek">DeepSeek 云端 ASR</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="asr-model">
+                    模型 / 接口名
+                  </label>
+                  <input
+                    id="asr-model"
+                    className="input"
+                    value={asrModel}
+                    onChange={(event) => setAsrModel(event.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="asr-base-url">
+                  Base URL
+                </label>
+                <input
+                  id="asr-base-url"
+                  className="input"
+                  value={asrBaseUrl}
+                  onChange={(event) => setAsrBaseUrl(event.target.value)}
+                />
+                <div className="field-hint">
+                  DeepSeek 模式复用 DeepSeek 卡片的 API Key；Whisper 模式使用下方单独保存的密钥
+                  （若未填写则回退到 OpenAI 卡片密钥）。
+                </div>
+              </div>
+              <div className="provider-key-row">
+                <input
+                  className="input"
+                  type="password"
+                  value={asrKey}
+                  placeholder="Whisper 兼容接口 API Key（可选）"
+                  onChange={(event) => setAsrKey(event.target.value)}
+                />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={asrKey.trim().length === 0}
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await unwrap(window.mediadesk.settings.saveAsrKey(asrKey.trim()));
+                        setAsrKey('');
+                        const info = await unwrap(window.mediadesk.settings.asrTools());
+                        setAsrInfo(info);
+                        toast.notify('语音转写密钥已加密保存。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      }
+                    })();
+                  }}
+                >
+                  保存密钥
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={savingAsr}
+                  onClick={() => {
+                    void (async () => {
+                      setSavingAsr(true);
+                      try {
+                        const info = await unwrap(
+                          window.mediadesk.settings.saveAsrTools({
+                            mode: asrMode,
+                            baseUrl: asrBaseUrl,
+                            model: asrModel,
+                          }),
+                        );
+                        setAsrInfo(info);
+                        toast.notify('语音转写配置已保存。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      } finally {
+                        setSavingAsr(false);
+                      }
+                    })();
+                  }}
+                >
+                  {savingAsr ? '保存中…' : '保存转写配置'}
+                </Button>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title">本地媒体工具（可选）</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      const next = await unwrap(window.mediadesk.media.refreshTools());
+                      setMediaStatus(next);
+                      toast.notify('已重新检测本地工具。', 'success');
+                    } catch (error) {
+                      toast.notify(errorMessage(error), 'error');
+                    }
+                  })();
+                }}
+              >
+                重新检测
+              </Button>
+            </div>
+            <div className="card-body">
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">FFmpeg / ffprobe</div>
+                  <div className="settings-row-desc">
+                    {mediaStatus === null
+                      ? '检测中…'
+                      : mediaStatus.tools.ffprobePath !== null
+                        ? `已检测到：${mediaStatus.tools.ffprobePath}`
+                        : '未检测到（可选，不影响文本创作与纯 JSON 剪映草稿导出）'}
+                  </div>
+                </div>
+                <span
+                  className={`badge${mediaStatus?.tools.ffprobePath !== null ? ' is-success' : ''}`}
+                >
+                  {mediaStatus?.tools.ffprobePath !== null ? '可用' : '未检测到'}
+                </span>
+              </div>
+              <div className="settings-row">
+                <div>
+                  <div className="settings-row-label">剪映专业版草稿目录</div>
+                  <div className="settings-row-desc">
+                    {mediaStatus?.tools.configuredJianyingRoot ??
+                      mediaStatus?.tools.detectedJianyingRoot ??
+                      '未检测到，可手动选择'}
+                  </div>
+                </div>
+                <div className="row">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const next = await unwrap(window.mediadesk.media.pickJianyingRoot());
+                          setMediaStatus(next);
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    选择目录
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          const next = await unwrap(window.mediadesk.media.clearJianyingRoot());
+                          setMediaStatus(next);
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    清除
+                  </Button>
                 </div>
               </div>
             </div>

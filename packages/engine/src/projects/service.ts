@@ -244,6 +244,16 @@ export class ProjectsService {
     return this.workspace.readMainScript(project.folderRelPath);
   }
 
+  readScriptFile(id: string, name: string): Promise<string> {
+    const project = this.get(id);
+    return this.workspace.readProjectFile(project.folderRelPath, name);
+  }
+
+  async writeProjectFile(id: string, name: string, content: string): Promise<void> {
+    const project = this.get(id);
+    await this.workspace.writeProjectFile(project.folderRelPath, name, content);
+  }
+
   async saveScript(id: string, request: SaveScriptRequest): Promise<SaveScriptResponse> {
     const project = this.get(id);
     const result = await this.workspace.saveMainScript({

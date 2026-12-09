@@ -134,6 +134,26 @@ export function registerSettingsIpc(ctx: IpcContext): void {
 
   handle(IPC.settingsDeepseekTools, async () => ctx.getEngine().deepseekToolsInfo());
 
+  handle(IPC.settingsAsrTools, async () => ctx.getEngine().asrInfo());
+
+  handle(IPC.settingsSaveAsrTools, async (payload) => {
+    const record = asRecord(payload);
+    const mode = readString(record, 'mode');
+    if (mode !== 'deepseek' && mode !== 'whisper') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知语音转写模式：${mode}`);
+    }
+    return ctx.getEngine().saveAsrSettings({
+      mode,
+      baseUrl: readString(record, 'baseUrl'),
+      model: readString(record, 'model'),
+    });
+  });
+
+  handle(IPC.settingsSaveAsrKey, async (payload) => {
+    const record = asRecord(payload);
+    return ctx.getEngine().saveAsrKey(readString(record, 'key'));
+  });
+
   handle(IPC.settingsSaveDeepseekTools, async (payload) => {
     const record = asRecord(payload);
     const enabled = record['enabled'];

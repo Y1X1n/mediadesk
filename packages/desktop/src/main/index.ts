@@ -6,6 +6,7 @@ import { registerIpc } from './ipc/index.js';
 import type { IpcContext } from './ipc/context.js';
 import { SecretStore } from './secret-store.js';
 import { resolveWorkspaceRoot } from './workspace-root.js';
+import { detectLocalTools } from './tool-detect.js';
 
 const userDataOverride = process.env.MEDIADESK_USER_DATA;
 if (userDataOverride !== undefined && userDataOverride.trim().length > 0) {
@@ -97,6 +98,7 @@ async function bootstrap(): Promise<void> {
       },
     });
     await engine.init();
+    engine.setDetectedTools(await detectLocalTools());
     return engine;
   };
 

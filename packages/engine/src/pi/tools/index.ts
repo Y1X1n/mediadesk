@@ -9,12 +9,23 @@ import {
   createImportReferenceTextTool,
   createSearchReferencesTool,
 } from './creation-tools.js';
+import {
+  createExportJianyingDraftTool,
+  createGenerateCoverImageTool,
+  createPlanVideoEditTool,
+  createTranscribeMediaTool,
+} from './media-tools.js';
 import type { AccountsService } from '../../accounts/service.js';
 import type { ProjectsService } from '../../projects/service.js';
 import type { Workspace } from '../../storage/workspace.js';
 import type { RadarService } from '../../radar/service.js';
 import type { DeconstructService } from '../../deconstruct/service.js';
 import type { WritingService } from '../../writing/service.js';
+import type { MediaService } from '../../media/service.js';
+import type { AsrService } from '../../media/asr.js';
+import type { EditDirectorService } from '../../media/edit-director.js';
+import type { ImageGenerationService } from '../../integrations/image-gen.js';
+import type { JianyingService } from '../../media/jianying.js';
 
 export interface ToolServices {
   workspace: Workspace;
@@ -23,6 +34,11 @@ export interface ToolServices {
   radar: RadarService;
   deconstruct: DeconstructService;
   writing: WritingService;
+  media: MediaService;
+  asr: AsrService;
+  imageGen: ImageGenerationService;
+  editDirector: EditDirectorService;
+  jianying: JianyingService;
 }
 
 export interface CopilotApplyAction {
@@ -249,6 +265,10 @@ export function createCopilotTools(services: ToolServices) {
     createGenerateScriptVariantsTool(services),
     createDeaiRewriteScriptTool(services),
     createGeneratePrepDocsTool(services),
+    createTranscribeMediaTool(services),
+    createGenerateCoverImageTool(services),
+    createPlanVideoEditTool(services),
+    createExportJianyingDraftTool(services),
   ] as const;
 }
 

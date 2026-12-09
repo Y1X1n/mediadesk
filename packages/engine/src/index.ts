@@ -20,6 +20,13 @@ import { DeepseekTools } from './integrations/deepseek-tools.js';
 import { RadarService } from './radar/service.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
+import { MediaService, type ImportMediaResult, type MediaAsset } from './media/service.js';
+import { AsrService, DEFAULT_ASR_SETTINGS, type AsrSettings } from './media/asr.js';
+import type { MediaToolPaths } from './media/ffprobe.js';
+import { EditDirectorService, EditPlanSchema, type EditPlan } from './media/edit-director.js';
+import { ImageGenerationService } from './integrations/image-gen.js';
+import { JianyingService, type JianyingExportResult } from './media/jianying.js';
+import type { SubtitleCue } from './media/subtitle.js';
 import { MediaDeskError } from './infra/errors.js';
 import { logger } from './infra/logger.js';
 
@@ -44,6 +51,13 @@ export * from './radar/service.js';
 export * from './deconstruct/service.js';
 export * from './writing/deai.js';
 export * from './writing/service.js';
+export * from './media/ffprobe.js';
+export * from './media/subtitle.js';
+export * from './media/service.js';
+export * from './media/asr.js';
+export * from './media/edit-director.js';
+export * from './media/jianying.js';
+export * from './integrations/image-gen.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -62,6 +76,9 @@ const ENGINE_VERSION = '4.0.0';
 const SETTING_CUSTOM_PROVIDERS = 'models.custom_providers';
 const SETTING_DEFAULT_MODELS = 'models.default';
 const SETTING_DEEPSEEK_TOOLS = 'tools.deepseek';
+const SETTING_ASR = 'tools.asr';
+const SETTING_DETECTED_TOOLS = 'tools.detected';
+const SETTING_JIANYING_ROOT = 'jianying.draftRoot';
 
 export interface DeepseekToolsSettings {
   enabled: boolean;
@@ -72,6 +89,26 @@ export interface DeepseekToolsInfo {
   enabled: boolean;
   baseUrl: string;
   keyConfigured: boolean;
+}
+
+export interface AsrInfo {
+  mode: 'deepseek' | 'whisper';
+  baseUrl: string;
+  model: string;
+  keyConfigured: boolean;
+}
+
+export interface MediaToolsInfo {
+  ffmpegPath: string | null;
+  ffprobePath: string | null;
+  detectedJianyingRoot: string | null;
+  configuredJianyingRoot: string | null;
+}
+
+export interface DetectedTools {
+  ffmpegPath: string | null;
+  ffprobePath: string | null;
+  jianyingDraftRoot: string | null;
 }
 
 const DEFAULT_DEEPSEEK_TOOLS: DeepseekToolsSettings = {
@@ -121,6 +158,11 @@ export class MediaDeskEngine {
   readonly radar: RadarService;
   readonly deconstruct: DeconstructService;
   readonly writing: WritingService;
+  readonly media: MediaService;
+  readonly asr: AsrService;
+  readonly imageGen: ImageGenerationService;
+  readonly editDirector: EditDirectorService;
+  readonly jianying: JianyingService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -155,6 +197,22 @@ export class MediaDeskEngine {
       this.deconstruct,
       this.models,
     );
+    this.media = new MediaService(this.db, this.workspace, this.projects, () =>
+      this.mediaToolPaths(),
+    );
+    this.asr = new AsrService({
+      media: this.media,
+      getSettings: () => this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS),
+      getToolPaths: () => this.mediaToolPaths(),
+      getApiKey: (providerId) => this.models.getProviderKey(providerId),
+    });
+    this.imageGen = new ImageGenerationService({
+      models: this.models,
+      media: this.media,
+      projects: this.projects,
+    });
+    this.editDirector = new EditDirectorService(this.media, this.projects, this.models);
+    this.jianying = new JianyingService(this.media, this.projects, this.workspace);
     const toolServices = {
       workspace: this.workspace,
       projects: this.projects,
@@ -162,6 +220,11 @@ export class MediaDeskEngine {
       radar: this.radar,
       deconstruct: this.deconstruct,
       writing: this.writing,
+      media: this.media,
+      asr: this.asr,
+      imageGen: this.imageGen,
+      editDirector: this.editDirector,
+      jianying: this.jianying,
     };
     this.copilot = new CopilotService({
       db: this.db,
@@ -259,16 +322,142 @@ export class MediaDeskEngine {
     return this.deepseekToolsInfo();
   }
 
-  /** 预留的工具检测：记录 FFmpeg/ffprobe 与剪映草稿目录探测结果，供设置页展示。 */
   private async autodetectTools(): Promise<void> {
-    const detected = this.settings.get<Record<string, unknown>>('tools.detected', {});
-    const next = {
+    const detected = this.settings.get<Record<string, unknown>>(SETTING_DETECTED_TOOLS, {});
+    const next: DetectedTools = {
       ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
       ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
       jianyingDraftRoot:
         typeof detected['jianyingDraftRoot'] === 'string' ? detected['jianyingDraftRoot'] : null,
     };
-    this.settings.set('tools.detected', next);
+    this.settings.set(SETTING_DETECTED_TOOLS, next);
+  }
+
+  setDetectedTools(detected: DetectedTools): void {
+    this.settings.set(SETTING_DETECTED_TOOLS, detected);
+  }
+
+  private mediaToolPaths(): MediaToolPaths {
+    const detected = this.settings.get<Record<string, unknown>>(SETTING_DETECTED_TOOLS, {});
+    return {
+      ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
+      ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
+    };
+  }
+
+  async mediaToolsInfo(): Promise<MediaToolsInfo> {
+    const detected = this.settings.get<Record<string, unknown>>(SETTING_DETECTED_TOOLS, {});
+    const configured = this.settings.get<string>(SETTING_JIANYING_ROOT, '');
+    return {
+      ffmpegPath: typeof detected['ffmpegPath'] === 'string' ? detected['ffmpegPath'] : null,
+      ffprobePath: typeof detected['ffprobePath'] === 'string' ? detected['ffprobePath'] : null,
+      detectedJianyingRoot:
+        typeof detected['jianyingDraftRoot'] === 'string' ? detected['jianyingDraftRoot'] : null,
+      configuredJianyingRoot: configured.length > 0 ? configured : null,
+    };
+  }
+
+  saveJianyingRoot(root: string | null): void {
+    this.settings.set(SETTING_JIANYING_ROOT, root === null ? '' : root.trim());
+  }
+
+  async asrInfo(): Promise<AsrInfo> {
+    const config = this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS);
+    const key =
+      config.mode === 'deepseek'
+        ? await this.models.getProviderKey('deepseek')
+        : ((await this.models.getProviderKey('asr-whisper')) ??
+          (await this.models.getProviderKey('openai')));
+    return {
+      mode: config.mode,
+      baseUrl: config.baseUrl,
+      model: config.model,
+      keyConfigured: key !== undefined && key.trim().length > 0,
+    };
+  }
+
+  async saveAsrSettings(input: AsrSettings): Promise<AsrInfo> {
+    if (input.mode !== 'deepseek' && input.mode !== 'whisper') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知语音转写模式：${input.mode}`);
+    }
+    let url: URL;
+    try {
+      url = new URL(input.baseUrl);
+    } catch {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `语音转写 Base URL 无效：${input.baseUrl}`);
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '语音转写 Base URL 仅支持 http/https。');
+    }
+    this.settings.set(SETTING_ASR, {
+      mode: input.mode,
+      baseUrl: input.baseUrl.replace(/\/+$/, ''),
+      model: input.model.trim(),
+    });
+    return this.asrInfo();
+  }
+
+  async saveAsrKey(key: string): Promise<{ maskedKey: string }> {
+    const maskedKey = await this.models.saveProviderKey('asr-whisper', key);
+    return { maskedKey };
+  }
+
+  async importMedia(projectId: string, paths: string[]): Promise<ImportMediaResult> {
+    return this.media.importMedia(projectId, paths);
+  }
+
+  async transcribe(
+    assetId: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    asset: MediaAsset;
+    cues: SubtitleCue[];
+    provider: string;
+    timingMode: string;
+  }> {
+    const result = await this.asr.transcribeAsset(assetId, signal);
+    return {
+      asset: result.asset,
+      cues: result.cues,
+      provider: result.result.provider,
+      timingMode: result.result.timingMode,
+    };
+  }
+
+  async generateCoverImage(input: {
+    projectId: string;
+    prompt: string;
+    aspectRatio: string;
+    kind: 'cover' | 'image';
+  }): Promise<{ asset: MediaAsset; prompt: string }> {
+    return this.imageGen.generate(input);
+  }
+
+  async planEdit(projectId: string, preferences: string): Promise<EditPlan> {
+    return this.editDirector.plan(projectId, preferences);
+  }
+
+  async readEditPlan(projectId: string): Promise<{ plan: EditPlan; raw: string } | null> {
+    return this.editDirector.readPlan(projectId);
+  }
+
+  async saveEditPlan(projectId: string, raw: unknown): Promise<EditPlan> {
+    const parsed = EditPlanSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new MediaDeskError(
+        'ERR_INVALID_ARGUMENT',
+        `剪辑计划结构无效：${parsed.error.issues[0]?.message ?? '未知错误'}`,
+      );
+    }
+    return this.editDirector.savePlan(projectId, parsed.data);
+  }
+
+  async exportJianying(projectId: string, copyToDraftRoot: boolean): Promise<JianyingExportResult> {
+    const configured = this.settings.get<string>(SETTING_JIANYING_ROOT, '');
+    return this.jianying.exportDraft(projectId, {
+      copyToDraftRoot,
+      draftRoot: configured.length > 0 ? configured : null,
+    });
   }
 
   getSetting<T>(key: string, fallback: T): T {
