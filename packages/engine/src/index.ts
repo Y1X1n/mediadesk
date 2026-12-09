@@ -146,7 +146,7 @@ export interface EngineDescription {
   sqlite: boolean;
 }
 
-const ENGINE_VERSION = '4.0.0';
+const ENGINE_VERSION = '5.0.0';
 const SETTING_CUSTOM_PROVIDERS = 'models.custom_providers';
 const SETTING_DEFAULT_MODELS = 'models.default';
 const SETTING_DEEPSEEK_TOOLS = 'tools.deepseek';

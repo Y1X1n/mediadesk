@@ -1,0 +1,16 @@
+(node:8232) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 3 tests using 1 worker
+
+(node:37108) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[MediaDesk][info] 2026-12-09T13:23:27.829Z 引擎已初始化 {
+  workspaceRoot: 'E:\\mediadesk\\sandbox\\e2e-wave5\\ws-29a0488c',
+  schemaVersion: 2
+}
+  ok 1 e2e\wave5.spec.ts:103:1 › 本地 MCP：启用、复制含真实 Token 的客户端 JSON、重置 Token (3.8s)
+  ok 2 e2e\wave5.spec.ts:132:1 › 视频发布台：对话框导入视频，ffprobe 预检并显示首帧双封面 (3.7s)
+  ok 3 e2e\wave5.spec.ts:158:1 › 收尾：全程无渲染层控制台错误 (1ms)
+
+  3 passed (9.9s)

@@ -1,9 +1,9 @@
 {
   "name": "@mediadesk/desktop",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
-  "description": "MediaDesk v4.0 desktop: Electron + React workstation",
+  "description": "MediaDesk v5.0 desktop: Electron + React workstation",
   "main": "./dist/main/index.js",
   "scripts": {
     "build": "electron-vite build",

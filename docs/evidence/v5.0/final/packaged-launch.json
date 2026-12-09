@@ -1,0 +1,17 @@
+{
+  "executablePath": "E:\\mediadesk\\packages\\desktop\\release\\win-unpacked\\MediaDesk.exe",
+  "title": "MediaDesk",
+  "shellVisible": true,
+  "workspaceRoot": "C:\\Users\\yixin\\AppData\\Local\\Temp\\mediadesk-packaged-ws-92Ki8O",
+  "sqlite": true,
+  "schemaVersion": 2,
+  "encryptionAvailable": true,
+  "keySaved": true,
+  "maskedKey": "sk-****only",
+  "png": {
+    "bytes": 62291,
+    "width": 1080,
+    "height": 1440,
+    "signature": "89504e470d0a1a0a"
+  }
+}

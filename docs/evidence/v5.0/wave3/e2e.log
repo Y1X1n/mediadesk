@@ -1,0 +1,52 @@
+$ playwright test --config playwright.config.ts
+(node:35720) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 38 tests using 1 worker
+
+  ok  1 e2e\phase1.spec.ts:71:1 › 启动：node:sqlite 可用、三栏外壳与无控制台报错 (430ms)
+  ok  2 e2e\phase1.spec.ts:93:1 › 账号：新建账号并同步 profile.md (237ms)
+  ok  3 e2e\phase1.spec.ts:115:1 › 工作台：真实新建项目与阶段自由切换 (259ms)
+  ok  4 e2e\phase1.spec.ts:145:1 › 创作室：自动保存、版本快照与透明文件 (2.0s)
+  ok  5 e2e\phase1.spec.ts:181:1 › 设置页：密钥加密保存、遮罩显示且不明文落盘 (230ms)
+  ok  6 e2e\phase1.spec.ts:203:1 › 副驾：Ctrl+L 收起展开，未配置模型时返回明确错误并可直达设置 (135ms)
+  ok  7 e2e\phase1.spec.ts:221:1 › 收尾：全程无渲染层控制台错误 (1ms)
+  ok  8 e2e\phase2.spec.ts:71:1 › 准备：新建项目并写入含 AI 套话的主稿 (2.4s)
+  ok  9 e2e\phase2.spec.ts:103:1 › 选题与拆解：粘贴参考入库、抽屉与真实错误路径 (296ms)
+  ok 10 e2e\phase2.spec.ts:126:1 › 创作室：去 AI 味本地扫描、重写与三版生成在无模型时给出明确错误 (309ms)
+  ok 11 e2e\phase2.spec.ts:158:1 › 设置页：DeepSeek 工具能力可真实保存 (183ms)
+  ok 12 e2e\phase2.spec.ts:167:1 › 收尾：全程无渲染层控制台错误 (0ms)
+  ok 13 e2e\phase3.spec.ts:74:1 › 准备：新建项目并导入视频与图片素材 (790ms)
+  ok 14 e2e\phase3.spec.ts:106:1 › 字幕：手动添加片段、保存并写入 .srt (237ms)
+  ok 15 e2e\phase3.spec.ts:134:1 › 封面：无生图模型时生成给出明确错误 (110ms)
+  ok 16 e2e\phase3.spec.ts:147:1 › 剪辑导演：无模型时明确报错；纯 JSON 剪映草稿可离线导出 (2.6s)
+  ok 17 e2e\phase3.spec.ts:222:1 › 设置页：ASR 与本地媒体工具状态真实展示 (135ms)
+  ok 18 e2e\phase3.spec.ts:229:1 › 收尾：全程无渲染层控制台错误 (1ms)
+  ok 19 e2e\phase4.spec.ts:84:1 › 准备：创建项目与主稿并渲染公众号排版 (2.8s)
+  ok 20 e2e\phase4.spec.ts:158:1 › 多平台导出：无模型时明确报错，页面与平台列表真实可用 (109ms)
+  ok 21 e2e\phase4.spec.ts:169:1 › 数据复盘：手动发布记录、录入真实指标、AI 复盘错误路径 (191ms)
+  ok 22 e2e\phase4.spec.ts:201:1 › 补齐素材与参考库，用于最终 7 页截图 (472ms)
+  ok 23 e2e\phase4.spec.ts:230:1 › 最终 7 页 1440×900 截图 (5.5s)
+  ok 24 e2e\phase4.spec.ts:249:1 › 收尾：全程无渲染层控制台错误 (0ms)
+  ok 25 e2e\wave1.spec.ts:77:1 › v5 外壳：4 分组侧栏、面包屑、日历页头、默认收起副驾、零横向溢出 (520ms)
+  ok 26 e2e\wave1.spec.ts:102:1 › 账号数据：添加渠道、快录、CSV 导入与真实 KPI/趋势 (4.8s)
+  ok 27 e2e\wave1.spec.ts:154:1 › 数据总览：真实聚合趋势图与近期动态 (97ms)
+  ok 28 e2e\wave1.spec.ts:168:1 › 设置页：解析服务、YouTube API、yt-dlp 探测全部可见 (4.7s)
+  ok 29 e2e\wave1.spec.ts:179:1 › 官方后台白名单：非法平台被拒绝，主窗口零注入 (3ms)
+  ok 30 e2e\wave1.spec.ts:187:1 › 收尾：全程无渲染层控制台错误 (1ms)
+  ok 31 e2e\wave2.spec.ts:61:1 › 超爆选题：8 栏目、口令 partial 确认弹窗与基础信息入库 (562ms)
+  ok 32 e2e\wave2.spec.ts:87:1 › 热门资讯：5 路默认 RSS 订阅源真实可见 (181ms)
+  ok 33 e2e\wave2.spec.ts:105:1 › 跟踪对标博主：CSV 导入、中位数与 2× 爆款柱图 (256ms)
+  ok 34 e2e\wave2.spec.ts:142:1 › 收尾：全程无渲染层控制台错误 (0ms)
+(node:15212) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[MediaDesk][info] 2026-12-09T12:50:08.039Z 引擎已初始化 {
+  workspaceRoot: 'E:\\mediadesk\\sandbox\\e2e-wave3\\ws-5cf1fc55',
+  schemaVersion: 2
+}
+  ok 35 e2e\wave3.spec.ts:75:1 › 8 章节报告：比例尺点击定位、钩子筛选、结构链联动新逐字稿 (876ms)
+  ok 36 e2e\wave3.spec.ts:97:1 › 评论区 AI 分析：无模型时明确错误并可回报告 (294ms)
+  ok 37 e2e\wave3.spec.ts:107:1 › 我的选题：分组增删、双维筛选与加入分组 (1.1s)
+  ok 38 e2e\wave3.spec.ts:130:1 › 收尾：全程无渲染层控制台错误 (0ms)
+
+  38 passed (41.1s)

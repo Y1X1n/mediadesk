@@ -1,9 +1,9 @@
 {
   "name": "mediadesk",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
-  "description": "MediaDesk v4.0: pi-powered local desktop creation workstation",
+  "description": "MediaDesk v5.0: pi-powered local desktop creation workstation",
   "engines": {
     "node": ">=22.19.0"
   },

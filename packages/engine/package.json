@@ -1,9 +1,9 @@
 {
   "name": "@mediadesk/engine",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
-  "description": "MediaDesk v4.0 engine: pi-powered creation core (Node/TS, no Electron)",
+  "description": "MediaDesk v5.0 engine: pi-powered creation core (Node/TS, no Electron)",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
