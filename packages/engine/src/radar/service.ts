@@ -19,6 +19,7 @@ import {
 
 export interface ReferenceItem {
   id: string;
+  accountId: string | null;
   source: ReferenceSource;
   sourceItemId: string | null;
   url: string | null;
@@ -41,12 +42,15 @@ export interface ReferenceItem {
   collects: number | null;
   status: string;
   transcript: string | null;
+  deepBreakdown: unknown | null;
+  commentAnalysis: unknown | null;
   createdAt: string;
   updatedAt: string;
 }
 
 interface ReferenceRow {
   id: string;
+  account_id?: string | null;
   source: string;
   source_item_id: string | null;
   url: string | null;
@@ -68,6 +72,8 @@ interface ReferenceRow {
   duration_sec?: number | null;
   collects?: number | null;
   status?: string;
+  deep_breakdown_json?: string | null;
+  comment_analysis_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -110,6 +116,7 @@ function rowToReference(row: ReferenceRow): ReferenceItem {
       : 'manual';
   return {
     id: row.id,
+    accountId: row.account_id ?? null,
     source,
     sourceItemId: row.source_item_id,
     url: row.url,
@@ -132,6 +139,8 @@ function rowToReference(row: ReferenceRow): ReferenceItem {
     collects: row.collects ?? null,
     status: row.status ?? 'active',
     transcript: row.content_text ?? null,
+    deepBreakdown: parseJsonOrNull(row.deep_breakdown_json ?? null),
+    commentAnalysis: parseJsonOrNull(row.comment_analysis_json ?? null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

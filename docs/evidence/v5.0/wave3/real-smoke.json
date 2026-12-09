@@ -1,0 +1,50 @@
+{
+  "keyMasked": "sk-****621e",
+  "startedAt": "2026-12-09T12:48:43.647Z",
+  "connection": {
+    "ok": true,
+    "latencyMs": 803,
+    "model": "deepseek/deepseek-flash",
+    "sample": "可用"
+  },
+  "breakdown": {
+    "referenceId": "6caf5f56-274b-4313-b083-37ca2b6a2da1",
+    "latencyMs": 20498,
+    "totalChars": 298,
+    "durationLabel": "01:11",
+    "isDurationEstimated": true,
+    "stageCount": 5,
+    "pctSum": 100,
+    "structureNodes": 5,
+    "segments": 5,
+    "recommendedTitle": "冬季门店引流：我跑了三家店，发现生意好的都在做这一件事",
+    "mechanism": "用「反常识提问→三家店实踩对比→单一变量归因→七天可执行动作」的强落地链路，把冬季门店冷清归因从「天气」转为「门口没有停留理由」，让实体店主获得可立即执行的确定性，从而触发收藏与转发。"
+  },
+  "rewrite": {
+    "latencyMs": 3012,
+    "customProductPrompt": "同城私房烘焙店，主打现烤可颂与生日蛋糕，希望引流到店",
+    "segments": 5,
+    "title": "同城烘焙店冬天没人进？我蹲了3家店，发现活得好的都在做这一件事",
+    "firstSpokenText": "冬天一到，开私房烘焙的朋友就开始焦虑：街上人少了，可颂烤一炉剩一炉。但你有没有想过，问题真的只是天气吗？"
+  },
+  "comments": {
+    "latencyMs": 2491,
+    "sampleCount": 6,
+    "painPoints": [
+      "价格贵",
+      "城管限制",
+      "冬季客流少",
+      "广告投放依赖",
+      "试吃台安全"
+    ],
+    "questions": [
+      "能不能出一期外卖怎么设置满减"
+    ],
+    "topics": [
+      "低成本冬季引流：不投广告也能让门店冒烟",
+      "合规引流：城管允许的店铺吸引客流方法",
+      "外卖满减设置全攻略：让订单量翻倍"
+    ]
+  },
+  "ok": true
+}

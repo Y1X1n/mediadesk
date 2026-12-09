@@ -9,6 +9,8 @@ import { registerAnalyticsIpc } from './analytics.js';
 import { registerPortalIpc } from './portal.js';
 import { registerResolverDiscoverIpc } from './resolver-discover.js';
 import { registerNewsCreatorsIpc } from './news-creators.js';
+import { registerBreakdownIpc } from './breakdown.js';
+import { registerTopicsIpc } from './topics.js';
 
 export function registerIpc(ctx: IpcContext): void {
   registerSettingsIpc(ctx);
@@ -21,4 +23,6 @@ export function registerIpc(ctx: IpcContext): void {
   registerPortalIpc(ctx);
   registerResolverDiscoverIpc(ctx);
   registerNewsCreatorsIpc(ctx);
+  registerBreakdownIpc(ctx);
+  registerTopicsIpc(ctx);
 }

@@ -58,6 +58,9 @@ interface AppContextValue {
   refreshInfo: () => Promise<void>;
   openStudio: (projectId: string) => void;
   setProjectStage: (projectId: string, stage: ProjectStage) => Promise<void>;
+  pendingBreakdownRefId: string | null;
+  setPendingBreakdownRefId: (referenceId: string | null) => void;
+  navigateToBreakdown: (referenceId: string | null) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -75,6 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotPreset, setCopilotPreset] = useState<string | null>(null);
   const [scriptRevision, setScriptRevision] = useState(0);
+  const [pendingBreakdownRefId, setPendingBreakdownRefId] = useState<string | null>(null);
 
   const accountsSeq = useRef(0);
   const projectsSeq = useRef(0);
@@ -174,6 +178,11 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     );
   }, []);
 
+  const navigateToBreakdown = useCallback((referenceId: string | null) => {
+    setPendingBreakdownRefId(referenceId);
+    setPage('breakdown');
+  }, []);
+
   const markScriptChanged = useCallback(() => {
     setScriptRevision((value) => value + 1);
   }, []);
@@ -212,6 +221,9 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         refreshInfo,
         openStudio,
         setProjectStage,
+        pendingBreakdownRefId,
+        setPendingBreakdownRefId,
+        navigateToBreakdown,
       }}
     >
       {children}

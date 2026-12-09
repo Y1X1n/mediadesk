@@ -245,6 +245,8 @@ export interface ReferenceDto {
   collects: number | null;
   status: string;
   transcript: string | null;
+  deepBreakdown: unknown | null;
+  commentAnalysis: unknown | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -778,6 +780,137 @@ export interface CreatorOverviewDto {
   series: Array<{ date: string; value: number | null }>;
 }
 
+export interface BreakdownStageDto {
+  id: string;
+  rangeLabel: string;
+  pct: number;
+  name: string;
+  kind: string;
+  roleTag: 'hook' | 'body' | 'cta';
+  color: string;
+  purpose: string;
+  transcriptSegment: string;
+  timeMarks: Array<{ time: string; note: string }>;
+  reusableStructureTip: string;
+}
+export interface DeepBreakdownReportDto {
+  coreConclusion: {
+    viralMechanism: string;
+    bestActionsToCopy: string;
+    forbiddenBoundaries: string;
+    transcriptSourceLabel: string;
+  };
+  quantitative: {
+    totalChars: number;
+    durationSec: number;
+    durationLabel: string;
+    speechRateCharsPerSec: number;
+    sentenceCount: number;
+    avgCharsPerSentence: number;
+    isDurationEstimated: boolean;
+    basisNote: string;
+  };
+  copyArchitecture: {
+    archetypeTag: string;
+    flowChainText: string;
+    overview: string;
+    openingHook: { hookType: string; quote: string; analysis: string; catalogExpectation: string };
+    transitions: {
+      techniqueTag: string;
+      items: Array<{ fromTo: string; sentence: string; whyItWorks: string }>;
+    };
+    metaphorsAndCases: {
+      styleTag: string;
+      mainMetaphor: string;
+      runningExample: string;
+      teasingBoundary: string;
+      goldenQuotes: string[];
+    };
+    toneAndCompliance: {
+      toneFingerprint: string;
+      concreteNumbers: string[];
+      complianceRisks: string[];
+    };
+  };
+  stages: BreakdownStageDto[];
+  visualAndShots: {
+    formatSummary: string;
+    pacingAdvice: string;
+    subtitleAndAudioRule: string;
+    shots: Array<{ title: string; timeRange: string; visualSpec: string }>;
+  };
+  fillBlankTemplate: {
+    templateName: string;
+    steps: Array<{
+      stepName: string;
+      secRange: string;
+      patternWithSlots: string;
+      functionNote: string;
+    }>;
+    hardConstraints: string[];
+  };
+  differentiation: {
+    boundAccountName: string | null;
+    upgradeActions: string[];
+    structureNodes: string[];
+    shootingPlaybooks: Array<{
+      label: string;
+      suitableScene: string;
+      howToShoot: string;
+      hookAndConversion: string;
+    }>;
+  };
+  readyToShoot: {
+    recommendedTitle: string;
+    customProductPrompt: string | null;
+    totalChars: number;
+    estimatedDurationLabel: string;
+    segments: Array<{
+      no: string;
+      name: string;
+      timeRange: string;
+      charCount: number;
+      directorCue: string;
+      spokenText: string;
+    }>;
+  };
+}
+export interface CommentAnalysisDto {
+  sampleCount: number;
+  painPoints: Array<{
+    keyword: string;
+    frequencyHint: string;
+    representativeQuote: string;
+    angleOpportunity: string;
+  }>;
+  unansweredQuestions: Array<{
+    question: string;
+    audienceIntent: string;
+    suggestedVideoTitle: string;
+  }>;
+  controversies: string[];
+  recommendedTopics: Array<{ title: string; hook: string; whyItWorks: string }>;
+}
+export interface BreakdownSummaryDto {
+  referenceId: string;
+  title: string;
+  platform: string;
+  sourceUrl: string | null;
+  updatedAt: string;
+}
+export interface TopicCollectionDto {
+  id: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  itemCount: number;
+  createdAt: string;
+}
+export type TopicAnalysisFilterDto = 'all' | 'both' | 'comments' | 'breakdown' | 'pending';
+export interface TopicItemDto extends ReferenceDto {
+  collectionIds: string[];
+}
+
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
@@ -910,6 +1043,45 @@ export interface MediadeskApi {
     importWorksCsv(
       id: string,
     ): Promise<IpcResult<{ rows: number; inserted: number; failed: number } | null>>;
+  };
+  breakdown: {
+    list(): Promise<IpcResult<BreakdownSummaryDto[]>>;
+    get(
+      referenceId: string,
+    ): Promise<IpcResult<{ reference: ReferenceDto; report: DeepBreakdownReportDto }>>;
+    runFromText(input: {
+      text: string;
+      title?: string;
+    }): Promise<IpcResult<{ referenceId: string; report: DeepBreakdownReportDto }>>;
+    runFromInput(
+      rawInput: string,
+    ): Promise<IpcResult<{ referenceId: string; report: DeepBreakdownReportDto }>>;
+    rewriteForProduct(input: {
+      referenceId: string;
+      productContext: string;
+      accountId?: string | null;
+    }): Promise<IpcResult<DeepBreakdownReportDto>>;
+    exportMarkdown(referenceId: string): Promise<IpcResult<{ markdown: string; title: string }>>;
+    sendToCopy(referenceId: string): Promise<IpcResult<{ projectId: string }>>;
+    analyzeComments(input: {
+      referenceId: string;
+      text?: string;
+    }): Promise<IpcResult<{ analysis: CommentAnalysisDto; stored: boolean }>>;
+  };
+  topics: {
+    collections(): Promise<IpcResult<TopicCollectionDto[]>>;
+    createCollection(input: {
+      name: string;
+      description?: string;
+    }): Promise<IpcResult<TopicCollectionDto>>;
+    deleteCollection(id: string): Promise<IpcResult<{ deleted: boolean }>>;
+    list(filter: {
+      collectionId?: string;
+      analysis?: TopicAnalysisFilterDto;
+      keyword?: string;
+    }): Promise<IpcResult<TopicItemDto[]>>;
+    assign(referenceId: string, collectionId: string): Promise<IpcResult<{ assigned: boolean }>>;
+    remove(referenceId: string, collectionId: string): Promise<IpcResult<{ removed: boolean }>>;
   };
   accounts: {
     list(): Promise<IpcResult<AccountDto[]>>;
@@ -1231,6 +1403,20 @@ export const IPC = {
   creatorsDelete: 'creators:delete',
   creatorsSyncWorks: 'creators:sync-works',
   creatorsImportWorks: 'creators:import-works',
+  breakdownList: 'breakdown:list',
+  breakdownGet: 'breakdown:get',
+  breakdownRunText: 'breakdown:run-text',
+  breakdownRunInput: 'breakdown:run-input',
+  breakdownRewrite: 'breakdown:rewrite',
+  breakdownExportMd: 'breakdown:export-md',
+  breakdownSendCopy: 'breakdown:send-copy',
+  breakdownComments: 'breakdown:comments',
+  topicsCollections: 'topics:collections',
+  topicsCreateCollection: 'topics:create-collection',
+  topicsDeleteCollection: 'topics:delete-collection',
+  topicsList: 'topics:list',
+  topicsAssign: 'topics:assign',
+  topicsRemove: 'topics:remove',
 } as const;
 
 export const CHANNEL_PLATFORM_LABELS: Record<string, string> = {

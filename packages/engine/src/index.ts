@@ -22,6 +22,8 @@ import { DISCOVER_COLUMNS } from './radar/discover.js';
 import { LinkResolverService } from './resolver/service.js';
 import { NewsService } from './news/service.js';
 import { CreatorsService } from './creators/service.js';
+import { DeepReportService } from './deconstruct/deep-report-service.js';
+import { TopicsService } from './topics/service.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
 import { MediaService, type ImportMediaResult, type MediaAsset } from './media/service.js';
@@ -107,6 +109,9 @@ export * from './radar/discover-service.js';
 export * from './news/rss.js';
 export * from './news/service.js';
 export * from './creators/service.js';
+export * from './deconstruct/deep-report.js';
+export * from './deconstruct/deep-report-service.js';
+export * from './topics/service.js';
 export * from './pi/structured.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
@@ -250,6 +255,8 @@ export class MediaDeskEngine {
   readonly resolver: LinkResolverService;
   readonly news: NewsService;
   readonly creators: CreatorsService;
+  readonly deepReport: DeepReportService;
+  readonly topics: TopicsService;
   readonly copilot: CopilotService;
   private readonly schemaVersion: number;
 
@@ -284,6 +291,14 @@ export class MediaDeskEngine {
       getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
     });
     this.deconstruct = new DeconstructService(this.db, this.radar, this.models);
+    this.deepReport = new DeepReportService(
+      this.db,
+      this.radar,
+      this.projects,
+      this.accounts,
+      this.models,
+    );
+    this.topics = new TopicsService(this.db, this.radar);
     this.writing = new WritingService(
       this.workspace,
       this.projects,

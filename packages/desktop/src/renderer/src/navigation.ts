@@ -29,6 +29,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     label: '拆解中心',
     entries: [
       { key: 'radar', label: '选题与拆解', icon: 'radar' },
+      { key: 'breakdown', label: '视频深度拆解', icon: 'film' },
       { key: 'creators', label: '跟踪对标博主', icon: 'users' },
     ],
   },
@@ -38,6 +39,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     entries: [
       { key: 'workspace', label: '项目工作台', icon: 'folder' },
       { key: 'studio', label: '创作室', icon: 'pen' },
+      { key: 'topics', label: '我的选题', icon: 'star' },
     ],
   },
   {

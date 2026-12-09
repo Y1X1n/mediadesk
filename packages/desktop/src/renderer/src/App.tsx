@@ -8,6 +8,8 @@ import { SelfMediaDataPage } from './pages/SelfMediaDataPage';
 import { DiscoverMaterialsPage } from './pages/DiscoverMaterialsPage';
 import { HotNewsPage } from './pages/HotNewsPage';
 import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
+import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
+import { MyTopicsPage } from './pages/MyTopicsPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
 import { RadarPage } from './pages/RadarPage';
@@ -25,6 +27,8 @@ function Shell(): ReactNode {
       {page === 'discover' ? <DiscoverMaterialsPage /> : null}
       {page === 'news' ? <HotNewsPage /> : null}
       {page === 'creators' ? <TrackedCreatorsPage /> : null}
+      {page === 'breakdown' ? <VideoBreakdownPage /> : null}
+      {page === 'topics' ? <MyTopicsPage /> : null}
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}
       {page === 'radar' ? <RadarPage /> : null}

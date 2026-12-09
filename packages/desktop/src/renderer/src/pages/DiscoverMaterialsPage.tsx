@@ -13,6 +13,7 @@ import { Modal } from '../components/ui/Modal';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
+import { useApp } from '../state/AppContext';
 import { errorMessage, unwrap } from '../lib/api';
 
 function metricText(value: number | null): string {
@@ -21,6 +22,7 @@ function metricText(value: number | null): string {
 
 export function DiscoverMaterialsPage(): ReactNode {
   const toast = useToast();
+  const { navigateToBreakdown } = useApp();
   const [columns, setColumns] = useState<DiscoverColumnDto[]>([]);
   const [column, setColumn] = useState('douyin');
   const [items, setItems] = useState<ReferenceDto[]>([]);
@@ -331,6 +333,9 @@ export function DiscoverMaterialsPage(): ReactNode {
                   >
                     <Icon name="star" size={13} />
                   </button>
+                  <Button variant="ghost" size="sm" onClick={() => navigateToBreakdown(item.id)}>
+                    视频拆解
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={() => void setStatus(item, 'hidden')}>
                     隐藏
                   </Button>
