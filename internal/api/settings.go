@@ -1,0 +1,390 @@
+package api
+
+// 设置域：模型目录、密钥、DeepSeek/ASR/解析器配置、MCP 与飞书配置。
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+
+	"mediadesk-go/internal/ai"
+	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/store"
+)
+
+// ---------- settings ----------
+
+func (s *Server) handleSettingsInfo(w http.ResponseWriter) {
+	writeOK(w, map[string]any{
+		"engine": map[string]any{
+			"version":       s.Version,
+			"workspaceRoot": s.Store.WorkspaceRoot,
+			"dbPath":        s.Store.DBPath,
+			"schemaVersion": s.Store.SchemaVersion,
+			"sqlite":        true,
+		},
+		"encryption": map[string]any{
+			"available": true,
+			"warning":   "API Key 保存在本机 secrets.json（权限 0600），请勿分享该文件。",
+		},
+	})
+}
+
+func (s *Server) modelsConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("models.default", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"chat": nil, "utility": nil, "image": nil}
+	}
+	return cfg
+}
+
+func (s *Server) customProviders() []any {
+	var list []any
+	if ok, _ := s.Store.GetSetting("models.custom_providers", &list); !ok || list == nil {
+		return []any{}
+	}
+	return list
+}
+
+func (s *Server) catalog() map[string]any {
+	providers := []any{}
+	for _, p := range ai.BuiltinProviders() {
+		key := s.Secrets.KeyOf(p.ID)
+		providers = append(providers, map[string]any{
+			"id": p.ID, "name": p.Name, "kind": "builtin",
+			"configured":    strings.TrimSpace(key) != "",
+			"authType":      "api_key",
+			"supportsOAuth": false,
+			"maskedKey":     store.MaskKey(key),
+			"models":        p.Models,
+			"imageModels":   []string{},
+		})
+	}
+	for _, raw := range s.customProviders() {
+		entry, _ := raw.(map[string]any)
+		id, _ := entry["id"].(string)
+		key := s.Secrets.KeyOf(id)
+		models, _ := entry["modelIds"].([]any)
+		providers = append(providers, map[string]any{
+			"id": id, "name": entry["name"], "kind": "custom",
+			"configured":    strings.TrimSpace(key) != "",
+			"authType":      "api_key",
+			"supportsOAuth": false,
+			"maskedKey":     store.MaskKey(key),
+			"baseUrl":       entry["baseUrl"],
+			"models":        models,
+			"imageModels":   []string{},
+		})
+	}
+	return map[string]any{
+		"providers":       providers,
+		"defaults":        s.modelsConfig(),
+		"customProviders": s.customProviders(),
+	}
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter) { writeOK(w, s.catalog()) }
+
+func (s *Server) handleSaveDefaults(w http.ResponseWriter, args []json.RawMessage) {
+	cfg := argObject(args, 0)
+	if err := s.Store.SetSetting("models.default", cfg); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) handleSaveCustomProviders(w http.ResponseWriter, args []json.RawMessage) {
+	var list []any
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &list)
+	}
+	for _, raw := range list {
+		entry, _ := raw.(map[string]any)
+		if entry == nil {
+			continue
+		}
+		if baseURL, ok := entry["baseUrl"].(string); ok && strings.TrimSpace(baseURL) != "" {
+			parsed, err := url.Parse(strings.TrimSpace(baseURL))
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "自定义供应商 Base URL 不合法。")
+				return
+			}
+		}
+	}
+	if list == nil {
+		list = []any{}
+	}
+	if err := s.Store.SetSetting("models.custom_providers", list); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	providerID := strField(obj, "providerId")
+	key := strField(obj, "key")
+	if providerID == "" {
+		// saveResolverToken passes the token directly as a bare string argument.
+		if len(args) > 0 {
+			var bare string
+			if json.Unmarshal(args[0], &bare) == nil && bare != "" {
+				providerID = "resolver-token"
+				key = bare
+			}
+		}
+	}
+	if providerID == "" || strings.TrimSpace(key) == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 providerId 或 key")
+		return
+	}
+	if err := s.Secrets.Set(providerID, map[string]any{"type": "api_key", "key": key}); err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
+}
+
+func (s *Server) handleSaveYoutubeKey(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	key := strField(obj, "key")
+	if strings.TrimSpace(key) == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 key")
+		return
+	}
+	if err := s.Secrets.Set("youtube-api", map[string]any{"type": "api_key", "key": key}); err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
+}
+
+func (s *Server) handleDeleteKey(w http.ResponseWriter, args []json.RawMessage) {
+	providerID := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &providerID)
+	}
+	if providerID != "" {
+		_ = s.Secrets.Delete(providerID)
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) deepseekConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("tools.deepseek", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"enabled": false, "baseUrl": ""}
+	}
+	return cfg
+}
+
+func (s *Server) deepseekInfo() map[string]any {
+	cfg := s.deepseekConfig()
+	return map[string]any{
+		"enabled":       cfg["enabled"],
+		"baseUrl":       cfg["baseUrl"],
+		"keyConfigured": s.Secrets.HasKey("deepseek"),
+	}
+}
+
+func (s *Server) handleSaveDeepseek(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{"enabled": obj["enabled"] == true, "baseUrl": strField(obj, "baseUrl")}
+	if cfg["baseUrl"] != "" {
+		if _, err := time.Parse(time.RFC3339, "2006-01-02T15:04:05Z07:00"); err == nil {
+			_ = err
+		}
+	}
+	if err := s.Store.SetSetting("tools.deepseek", cfg); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.deepseekInfo())
+}
+
+func (s *Server) asrConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("tools.asr", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"mode": "whisper", "baseUrl": "https://api.openai.com", "model": "whisper-1"}
+	}
+	return cfg
+}
+
+func (s *Server) asrInfo() map[string]any {
+	cfg := s.asrConfig()
+	mode, _ := cfg["mode"].(string)
+	keyID := "openai"
+	if mode == "deepseek" {
+		keyID = "deepseek"
+	}
+	return map[string]any{
+		"mode":          mode,
+		"baseUrl":       cfg["baseUrl"],
+		"model":         cfg["model"],
+		"keyConfigured": s.Secrets.HasKey(keyID),
+	}
+}
+
+func (s *Server) handleSaveAsr(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{
+		"mode":    strField(obj, "mode"),
+		"baseUrl": strField(obj, "baseUrl"),
+		"model":   strField(obj, "model"),
+	}
+	if cfg["mode"] != "deepseek" && cfg["mode"] != "whisper" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "ASR 模式必须是 deepseek 或 whisper")
+		return
+	}
+	if err := s.Store.SetSetting("tools.asr", cfg); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.asrInfo())
+}
+
+func (s *Server) resolverConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("resolver.config", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{
+			"provider": "off", "baseUrl": "https://api.tikhub.io",
+			"itemEndpointUrl": "", "creatorEndpointUrl": "",
+		}
+	}
+	return cfg
+}
+
+func (s *Server) resolverInfo() map[string]any {
+	cfg := s.resolverConfig()
+	return map[string]any{
+		"provider":           cfg["provider"],
+		"baseUrl":            cfg["baseUrl"],
+		"itemEndpointUrl":    cfg["itemEndpointUrl"],
+		"creatorEndpointUrl": cfg["creatorEndpointUrl"],
+		"tokenConfigured":    s.Secrets.HasKey("resolver-token"),
+	}
+}
+
+func (s *Server) handleSaveResolver(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{
+		"provider":           strField(obj, "provider"),
+		"baseUrl":            strField(obj, "baseUrl"),
+		"itemEndpointUrl":    strField(obj, "itemEndpointUrl"),
+		"creatorEndpointUrl": strField(obj, "creatorEndpointUrl"),
+	}
+	if err := s.Store.SetSetting("resolver.config", cfg); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	wrapped := map[string]any{}
+	for k, v := range cfg {
+		wrapped[k] = v
+	}
+	writeOK(w, s.resolverInfo())
+}
+
+func (s *Server) mcpConfig() (bool, int) {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("mcp.config", &cfg); ok && cfg != nil {
+		enabled, _ := cfg["enabled"].(bool)
+		port := 18765
+		if p, ok := cfg["port"].(float64); ok {
+			port = int(p)
+		}
+		return enabled, port
+	}
+	return false, 18765
+}
+
+func (s *Server) mcpInfo() map[string]any {
+	enabled, port := s.mcpConfig()
+	running := false
+	var actualPort any
+	if s.MCPStatus != nil {
+		var p int
+		running, p = s.MCPStatus()
+		if running && p > 0 {
+			actualPort = p
+		}
+	}
+	return map[string]any{
+		"enabled":         enabled,
+		"port":            port,
+		"running":         running,
+		"actualPort":      actualPort,
+		"tokenConfigured": s.Secrets.HasKey("mcp-token"),
+	}
+}
+
+func (s *Server) handleSaveMcp(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	port := 18765
+	if p, ok := obj["port"].(float64); ok {
+		port = int(p)
+	}
+	if port < 1024 || port > 65535 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "MCP 端口必须是 1024-65535 的整数。")
+		return
+	}
+	enabled := obj["enabled"] == true
+	if err := s.Store.SetSetting("mcp.config", map[string]any{"enabled": enabled, "port": port}); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if enabled && !s.Secrets.HasKey("mcp-token") {
+		b := make([]byte, 24)
+		_, _ = rand.Read(b)
+		token := hex.EncodeToString(b)
+		_ = s.Secrets.Set("mcp-token", map[string]any{"type": "api_key", "key": token})
+	}
+	if s.MCPChange != nil {
+		s.MCPChange(enabled, port)
+	}
+	writeOK(w, s.mcpInfo())
+}
+
+func (s *Server) handleRotateMcpToken(w http.ResponseWriter) {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	token := hex.EncodeToString(b)
+	if err := s.Secrets.Set("mcp-token", map[string]any{"type": "api_key", "key": token}); err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(token)})
+}
+
+func (s *Server) handleOpenWorkspace(w http.ResponseWriter) {
+	var cmdName string
+	var cmdArgs []string
+	switch runtime.GOOS {
+	case "darwin":
+		cmdName, cmdArgs = "open", []string{s.Store.WorkspaceRoot}
+	case "windows":
+		cmdName, cmdArgs = "explorer.exe", []string{s.Store.WorkspaceRoot}
+	default:
+		cmdName, cmdArgs = "xdg-open", []string{s.Store.WorkspaceRoot}
+	}
+	if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"opened": true})
+}
+
+func (s *Server) handleBridgeInfo(w http.ResponseWriter) {
+	cfg, err := collectors.EnsureBridgeConfig(s.UserDataDir)
+	if err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"port": cfg.Port, "token": cfg.Token})
+}
