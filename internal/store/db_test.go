@@ -5,20 +5,20 @@ import (
 	"testing"
 )
 
-func TestOpenFreshDatabaseMigratesToV5(t *testing.T) {
+func TestOpenFreshDatabaseMigratesToV6(t *testing.T) {
 	dir := t.TempDir()
 	st, err := Open(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer st.Close()
-	if st.SchemaVersion != 5 {
-		t.Fatalf("schema version = %d, want 5", st.SchemaVersion)
+	if st.SchemaVersion != 6 {
+		t.Fatalf("schema version = %d, want 6", st.SchemaVersion)
 	}
 	for _, table := range []string{
 		"accounts", "projects", "settings", "channel_accounts",
 		"channel_daily_snapshots", "channel_works", "channel_collection_state",
-		"followers_daily", "work_metric_snapshots", "creator_works",
+		"followers_daily", "work_metric_snapshots", "creator_works", "copy_frameworks",
 	} {
 		var count int
 		err := st.DB.QueryRow(
@@ -46,13 +46,13 @@ func TestSettingsRoundTripAndReopen(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Reopen the same file: data must persist and version stays 5.
+	// Reopen the same file: data must persist and version stays 6.
 	st2, err := Open(filepath.Clean(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st2.Close()
-	if st2.SchemaVersion != 5 {
+	if st2.SchemaVersion != 6 {
 		t.Fatalf("reopen schema = %d", st2.SchemaVersion)
 	}
 	var out2 map[string]any

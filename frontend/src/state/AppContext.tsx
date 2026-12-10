@@ -28,6 +28,7 @@ export type PageKey =
   | 'topics'
   | 'shortcopy'
   | 'wechat'
+  | 'frameworks'
   | 'cards';
 
 interface AppContextValue {

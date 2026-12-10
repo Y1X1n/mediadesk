@@ -50,8 +50,57 @@ export interface ProjectDto {
   tags: string[];
   scriptUpdatedAt: string | null;
   charCount: number;
+  frameworkId: string | null;
+  factInputs: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+}
+export interface FrameworkSlotDto {
+  stepNo: number;
+  name: string;
+  pct: number;
+  roleTag: string;
+  formula: string;
+  writingTips: string;
+  exampleSnippet: string;
+}
+export interface RequiredFactDto {
+  key: string;
+  label: string;
+  placeholder: string;
+  required: boolean;
+}
+export interface CopyFrameworkDto {
+  id: string;
+  name: string;
+  category: string;
+  summary: string;
+  platformFit: string[];
+  targetDurationSec: number;
+  slots: FrameworkSlotDto[];
+  requiredFacts: RequiredFactDto[];
+  constraints: string[];
+  isBuiltin: boolean;
+  sourceRefId: string | null;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface FrameworkDraftDto {
+  name: string;
+  category: string;
+  summary: string;
+  platformFit: string[];
+  targetDurationSec: number;
+  slots: FrameworkSlotDto[];
+  requiredFacts: RequiredFactDto[];
+  constraints: string[];
+}
+export interface FrameworkGenerateResultDto {
+  framework: CopyFrameworkDto;
+  project: ProjectDto;
+  versions: Array<{ relPath: string; label: string; charCount: number }>;
+  script: string;
 }
 
 export interface CreateProjectDto {
@@ -1224,6 +1273,25 @@ export interface MediadeskApi {
     setEnabled(input: { id: string; enabled: boolean }): Promise<
       IpcResult<{ id: string; enabled: boolean }>
     >;
+  };
+  frameworks: {
+    list(filter?: {
+      category?: string;
+      platform?: string;
+      keyword?: string;
+    }): Promise<IpcResult<CopyFrameworkDto[]>>;
+    get(id: string): Promise<IpcResult<CopyFrameworkDto>>;
+    create(input: FrameworkDraftDto): Promise<IpcResult<CopyFrameworkDto>>;
+    update(id: string, input: Partial<FrameworkDraftDto>): Promise<IpcResult<CopyFrameworkDto>>;
+    duplicate(id: string): Promise<IpcResult<CopyFrameworkDto>>;
+    delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
+    fromBreakdown(referenceId: string): Promise<IpcResult<CopyFrameworkDto>>;
+    generate(input: {
+      projectId: string;
+      frameworkId: string;
+      facts: Record<string, string>;
+      accountId?: string | null;
+    }): Promise<IpcResult<FrameworkGenerateResultDto>>;
   };
   portal: {
     collect(

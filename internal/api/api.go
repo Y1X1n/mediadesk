@@ -263,19 +263,21 @@ type Snapshot struct {
 }
 
 type Project struct {
-	ID              string   `json:"id"`
-	AccountID       *string  `json:"accountId"`
-	Title           string   `json:"title"`
-	Stage           string   `json:"stage"`
-	Goal            string   `json:"goal"`
-	FolderRelPath   string   `json:"folderRelPath"`
-	SourceRefID     *string  `json:"sourceRefId"`
-	SourceAngleID   *string  `json:"sourceAngleId"`
-	Tags            []string `json:"tags"`
-	ScriptUpdatedAt *string  `json:"scriptUpdatedAt"`
-	CharCount       int      `json:"charCount"`
-	CreatedAt       string   `json:"createdAt"`
-	UpdatedAt       string   `json:"updatedAt"`
+	ID              string         `json:"id"`
+	AccountID       *string        `json:"accountId"`
+	Title           string         `json:"title"`
+	Stage           string         `json:"stage"`
+	Goal            string         `json:"goal"`
+	FolderRelPath   string         `json:"folderRelPath"`
+	SourceRefID     *string        `json:"sourceRefId"`
+	SourceAngleID   *string        `json:"sourceAngleId"`
+	Tags            []string       `json:"tags"`
+	ScriptUpdatedAt *string        `json:"scriptUpdatedAt"`
+	CharCount       int            `json:"charCount"`
+	FrameworkID     *string        `json:"frameworkId"`
+	FactInputs      map[string]any `json:"factInputs"`
+	CreatedAt       string         `json:"createdAt"`
+	UpdatedAt       string         `json:"updatedAt"`
 }
 
 var channelPlatforms = []map[string]string{
@@ -499,6 +501,22 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleHotspotRefresh(w, args)
 	case "hotspot.setEnabled":
 		s.handleHotspotSetEnabled(w, args)
+	case "frameworks.list":
+		s.handleFrameworksList(w, args)
+	case "frameworks.get":
+		s.handleFrameworkGet(w, args)
+	case "frameworks.create":
+		s.handleFrameworkCreate(w, args)
+	case "frameworks.update":
+		s.handleFrameworkUpdate(w, args)
+	case "frameworks.duplicate":
+		s.handleFrameworkDuplicate(w, args)
+	case "frameworks.delete":
+		s.handleFrameworkDelete(w, args)
+	case "frameworks.fromBreakdown":
+		s.handleFrameworkFromBreakdown(w, args)
+	case "frameworks.generate":
+		s.handleFrameworkGenerate(w, args)
 	case "radar.list":
 		s.handleRadarList(w, args)
 	case "radar.get":

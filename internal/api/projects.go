@@ -29,11 +29,11 @@ type projectRow struct {
 
 func (s *Server) scanProjectRow(row interface{ Scan(dest ...any) error }) (projectRow, error) {
 	var p projectRow
-	var accountID, sourceRef, sourceAngle, scriptUpdated sql.NullString
-	var tagsRaw string
+	var accountID, sourceRef, sourceAngle, scriptUpdated, frameworkID sql.NullString
+	var tagsRaw, factInputsRaw string
 	err := row.Scan(&p.ID, &accountID, &p.Title, &p.Stage, &p.Goal, &p.FolderRelPath,
 		&sourceRef, &sourceAngle, &tagsRaw, &scriptUpdated, &p.CreatedAt, &p.UpdatedAt,
-		&p.platform, &p.originMode, &p.copyStep)
+		&p.platform, &p.originMode, &p.copyStep, &frameworkID, &factInputsRaw)
 	if err != nil {
 		return p, err
 	}
@@ -41,11 +41,14 @@ func (s *Server) scanProjectRow(row interface{ Scan(dest ...any) error }) (proje
 	p.SourceRefID = scanNullableString(sourceRef)
 	p.SourceAngleID = scanNullableString(sourceAngle)
 	p.ScriptUpdatedAt = scanNullableString(scriptUpdated)
+	p.FrameworkID = scanNullableString(frameworkID)
+	p.FactInputs = map[string]any{}
+	_ = json.Unmarshal([]byte(factInputsRaw), &p.FactInputs)
 	p.Tags = parseJSONStringArray(tagsRaw)
 	return p, nil
 }
 
-const projectColumns = `id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, created_at, updated_at, platform, origin_mode, copy_step`
+const projectColumns = `id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, created_at, updated_at, platform, origin_mode, copy_step, framework_id, fact_inputs_json`
 
 func (s *Server) getProject(id string) (projectRow, error) {
 	return s.scanProjectRow(s.Store.DB.QueryRow(
