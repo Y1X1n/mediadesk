@@ -1,18 +1,14 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type {
-  AsrInfoDto,
   ConnectionTestDto,
   CustomProviderDto,
-  DeepseekToolsInfoDto,
-  McpInfoDto,
   MediaToolsStatusDto,
   ModelSelectionDto,
   ModelsConfigDto,
   ProviderCardDto,
   ProviderOAuthEventDto,
   ResolverInfoDto,
-  UpdateStatusDto,
   YoutubeInfoDto,
 } from '../shared/types';
 import { useApp } from '../state/AppContext';
@@ -22,6 +18,11 @@ import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
+import { UpdateBanner } from '../components/settings/UpdateBanner';
+import { DeepseekToolsCard } from '../components/settings/DeepseekToolsCard';
+import { AsrCard } from '../components/settings/AsrCard';
+import { McpCard } from '../components/settings/McpCard';
+import { FeishuCard } from '../components/settings/FeishuCard';
 
 interface TestResult {
   ok: boolean;
@@ -62,16 +63,6 @@ export function SettingsPage(): ReactNode {
   const [customModels, setCustomModels] = useState('');
   const [customKey, setCustomKey] = useState('');
   const [savingCustom, setSavingCustom] = useState(false);
-  const [deepseekTools, setDeepseekTools] = useState<DeepseekToolsInfoDto | null>(null);
-  const [deepseekBaseUrl, setDeepseekBaseUrl] = useState('https://api.deepseek.com');
-  const [deepseekEnabled, setDeepseekEnabled] = useState(false);
-  const [savingDeepseek, setSavingDeepseek] = useState(false);
-  const [asrInfo, setAsrInfo] = useState<AsrInfoDto | null>(null);
-  const [asrMode, setAsrMode] = useState<'deepseek' | 'whisper'>('whisper');
-  const [asrBaseUrl, setAsrBaseUrl] = useState('https://api.openai.com');
-  const [asrModel, setAsrModel] = useState('whisper-1');
-  const [asrKey, setAsrKey] = useState('');
-  const [savingAsr, setSavingAsr] = useState(false);
   const [mediaStatus, setMediaStatus] = useState<MediaToolsStatusDto | null>(null);
   const [resolverInfo, setResolverInfo] = useState<ResolverInfoDto | null>(null);
   const [resolverProvider, setResolverProvider] = useState<'off' | 'tikhub' | 'custom'>('off');
@@ -84,46 +75,12 @@ export function SettingsPage(): ReactNode {
   const [youtubeKey, setYoutubeKey] = useState('');
   const [youtubeTest, setYoutubeTest] = useState<ConnectionTestDto | null>(null);
   const [ytdlpInput, setYtdlpInput] = useState('');
-  const [mcpInfo, setMcpInfo] = useState<McpInfoDto | null>(null);
-  const [mcpEnabled, setMcpEnabled] = useState(false);
-  const [mcpPort, setMcpPort] = useState('18765');
-  const [savingMcp, setSavingMcp] = useState(false);
-  const [feishuWebhook, setFeishuWebhook] = useState('');
-  const [savingFeishu, setSavingFeishu] = useState(false);
   const [oauthProvider, setOauthProvider] = useState<ProviderCardDto | null>(null);
   const [oauthEvent, setOauthEvent] = useState<ProviderOAuthEventDto | null>(null);
   const [oauthPromptValue, setOauthPromptValue] = useState('');
   const [oauthBusy, setOauthBusy] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<UpdateStatusDto | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        setUpdateStatus(await unwrap(window.mediadesk.settings.updateStatus()));
-      } catch {
-        setUpdateStatus(null);
-      }
-    })();
-  }, []);
 
-  const checkForUpdate = async (): Promise<void> => {
-    setCheckingUpdate(true);
-    try {
-      const status = await unwrap(window.mediadesk.settings.checkUpdate());
-      setUpdateStatus(status);
-      toast.notify(
-        status.available
-          ? `发现新版本 ${status.latestVersion ?? ''}（当前 ${status.currentVersion}）。`
-          : `当前已是最新版本（${status.currentVersion}）。`,
-        status.available ? 'info' : 'success',
-      );
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
 
   useEffect(() => {
     return window.mediadesk.settings.onProviderOAuthEvent((payload) => {
@@ -138,30 +95,9 @@ export function SettingsPage(): ReactNode {
     }
   }, [catalog]);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const info = await unwrap(window.mediadesk.settings.deepseekTools());
-        setDeepseekTools(info);
-        setDeepseekEnabled(info.enabled);
-        setDeepseekBaseUrl(info.baseUrl);
-      } catch {
-        setDeepseekTools(null);
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     void (async () => {
-      try {
-        const info = await unwrap(window.mediadesk.settings.asrTools());
-        setAsrInfo(info);
-        setAsrMode(info.mode);
-        setAsrBaseUrl(info.baseUrl);
-        setAsrModel(info.model);
-      } catch {
-        setAsrInfo(null);
-      }
       try {
         const status = await unwrap(window.mediadesk.media.toolsStatus());
         setMediaStatus(status);
@@ -183,20 +119,6 @@ export function SettingsPage(): ReactNode {
         setYoutubeInfo(yt);
       } catch {
         setYoutubeInfo(null);
-      }
-      try {
-        const mcp = await unwrap(window.mediadesk.settings.mcpInfo());
-        setMcpInfo(mcp);
-        setMcpEnabled(mcp.enabled);
-        setMcpPort(String(mcp.port));
-      } catch {
-        setMcpInfo(null);
-      }
-      try {
-        const feishu = await unwrap(window.mediadesk.settings.feishuInfo());
-        setFeishuWebhook(feishu.webhook);
-      } catch {
-        setFeishuWebhook('');
       }
     })();
   }, []);
@@ -477,41 +399,7 @@ export function SettingsPage(): ReactNode {
 
       <div className="page-canvas">
         <div className="section-stack">
-          {updateStatus?.available ? (
-            <section className="card" data-testid="update-available-banner">
-              <div className="card-body row" style={{ justifyContent: 'space-between' }}>
-                <span className="text-sm">
-                  发现新版本 <strong>{updateStatus.latestVersion}</strong>（当前{' '}
-                  {updateStatus.currentVersion}）。重新运行安装包内的 install.sh 即可更新（二进制覆盖，
-                  数据不动）。
-                </span>
-                <span className="row">
-                  {updateStatus.releaseUrl ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => window.open(updateStatus.releaseUrl ?? '', '_blank')}
-                    >
-                      打开发布页
-                    </Button>
-                  ) : null}
-                  <Button variant="primary" size="sm" onClick={() => void checkForUpdate()}>
-                    再次检查
-                  </Button>
-                </span>
-              </div>
-            </section>
-          ) : (
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <span className="text-xs muted">
-                当前版本 {updateStatus?.currentVersion ?? '—'}
-                {updateStatus?.checkedAt ? ` · 上次检查 ${updateStatus.checkedAt.slice(0, 10)}` : ''}
-              </span>
-              <Button variant="ghost" size="sm" disabled={checkingUpdate} onClick={() => void checkForUpdate()}>
-                {checkingUpdate ? '检查中…' : '检查更新'}
-              </Button>
-            </div>
-          )}
+          <UpdateBanner />
           <section className="card">
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>
@@ -832,395 +720,10 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">本地 MCP Server（可选）</span>
-              <span className={`badge${mcpInfo?.running === true ? ' is-success' : ''}`}>
-                {mcpInfo?.running === true
-                  ? `运行中 · 127.0.0.1:${mcpInfo.actualPort ?? mcpInfo.port}`
-                  : '未运行'}
-              </span>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="settings-row" style={{ paddingTop: 0 }}>
-                <div>
-                  <div className="settings-row-label">启用 127.0.0.1 本地 MCP 接入</div>
-                  <div className="settings-row-desc">
-                    向外部 AI 客户端暴露 8
-                    个真实工具：素材、选题、拆解、项目、稿件、草稿版本与贴图。
-                    仅监听本机回环地址，所有请求必须携带 Bearer Token。
-                  </div>
-                </div>
-                <label className="row" style={{ flexShrink: 0 }}>
-                  <input
-                    type="checkbox"
-                    data-testid="mcp-enabled"
-                    checked={mcpEnabled}
-                    onChange={(event) => setMcpEnabled(event.target.checked)}
-                  />
-                  <span className="text-xs">
-                    {mcpInfo?.tokenConfigured === true ? 'Token 已生成' : '首次启用自动生成'}
-                  </span>
-                </label>
-              </div>
-              <div className="form-grid">
-                <div className="field">
-                  <label className="field-label" htmlFor="mcp-port">
-                    端口（1024-65535）
-                  </label>
-                  <input
-                    id="mcp-port"
-                    className="input"
-                    data-testid="mcp-port"
-                    value={mcpPort}
-                    onChange={(event) => setMcpPort(event.target.value)}
-                  />
-                </div>
-                <div className="field" style={{ justifyContent: 'flex-end' }}>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="mcp-save"
-                    disabled={savingMcp}
-                    onClick={() => {
-                      void (async () => {
-                        setSavingMcp(true);
-                        try {
-                          const info = await unwrap(
-                            window.mediadesk.settings.saveMcp({
-                              enabled: mcpEnabled,
-                              port: Number(mcpPort),
-                            }),
-                          );
-                          setMcpInfo(info);
-                          setMcpEnabled(info.enabled);
-                          setMcpPort(String(info.port));
-                          toast.notify(
-                            info.running ? 'MCP Server 已启动。' : 'MCP Server 已关闭。',
-                            'success',
-                          );
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        } finally {
-                          setSavingMcp(false);
-                        }
-                      })();
-                    }}
-                  >
-                    {savingMcp ? '保存中…' : '保存并应用'}
-                  </Button>
-                </div>
-              </div>
-              <div className="provider-key-row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="mcp-rotate"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const result = await unwrap(window.mediadesk.settings.rotateMcpToken());
-                        setMcpInfo(await unwrap(window.mediadesk.settings.mcpInfo()));
-                        toast.notify(`MCP Token 已重置：${result.maskedKey}`, 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  重置 Token
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="mcp-copy"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await unwrap(window.mediadesk.settings.copyMcpConfig());
-                        toast.notify('MCP 客户端 JSON 已复制到剪贴板。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  复制客户端 JSON
-                </Button>
-                <span className="text-xs muted">
-                  复制内容含明文 Token，仅写入本机剪贴板，请勿外发。
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">飞书通知（可选）</span>
-              <span className={`badge${feishuWebhook ? ' is-success' : ''}`}>
-                {feishuWebhook ? '已配置' : '未配置'}
-              </span>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="settings-row-desc">
-                调度采集完成、发布后第 1/3/7 天复盘与周一早上的周报会以飞书卡片推送到群机器人。
-                留空则不发送。Webhook 仅接受 open.feishu.cn 的 https 地址。
-              </div>
-              <label className="field-label" htmlFor="feishu-webhook">
-                飞书群机器人 Webhook
-                <input
-                  id="feishu-webhook"
-                  data-testid="feishu-webhook"
-                  className="text-input"
-                  type="password"
-                  placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…"
-                  value={feishuWebhook}
-                  onChange={(event) => setFeishuWebhook(event.target.value)}
-                />
-              </label>
-              <div className="row">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid="feishu-save"
-                  disabled={savingFeishu}
-                  onClick={() => {
-                    void (async () => {
-                      setSavingFeishu(true);
-                      try {
-                        const saved = await unwrap(
-                          window.mediadesk.settings.saveFeishu({ webhook: feishuWebhook }),
-                        );
-                        setFeishuWebhook(saved.webhook);
-                        toast.notify('飞书通知配置已保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      } finally {
-                        setSavingFeishu(false);
-                      }
-                    })();
-                  }}
-                >
-                  保存
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={savingFeishu}
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const result = await unwrap(window.mediadesk.settings.testFeishu());
-                        if (result.ok) toast.notify('测试消息已发送到飞书群。', 'success');
-                        else toast.notify(result.error ?? '测试发送失败。', 'error');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  发送测试
-                </Button>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">DeepSeek 工具能力（可选）</span>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={savingDeepseek}
-                onClick={() => {
-                  void (async () => {
-                    setSavingDeepseek(true);
-                    try {
-                      const info = await unwrap(
-                        window.mediadesk.settings.saveDeepseekTools({
-                          enabled: deepseekEnabled,
-                          baseUrl: deepseekBaseUrl,
-                        }),
-                      );
-                      setDeepseekTools(info);
-                      toast.notify('DeepSeek 工具配置已保存。', 'success');
-                    } catch (error) {
-                      toast.notify(errorMessage(error), 'error');
-                    } finally {
-                      setSavingDeepseek(false);
-                    }
-                  })();
-                }}
-              >
-                {savingDeepseek ? '保存中…' : '保存工具配置'}
-              </Button>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="settings-row" style={{ paddingTop: 0 }}>
-                <div>
-                  <div className="settings-row-label">启用 DeepSeek 联网搜索 / 抓取 / 转写工具</div>
-                  <div className="settings-row-desc">
-                    复用 DeepSeek 卡片的 API Key，用于选题搜索、网页抓取正文与后续语音转写。
-                  </div>
-                </div>
-                <label className="row" style={{ flexShrink: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={deepseekEnabled}
-                    onChange={(event) => setDeepseekEnabled(event.target.checked)}
-                  />
-                  <span className="text-xs">
-                    {deepseekTools?.keyConfigured === true ? '密钥已配置' : '密钥未配置'}
-                  </span>
-                </label>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="deepseek-base-url">
-                  DeepSeek 工具 Base URL
-                </label>
-                <input
-                  id="deepseek-base-url"
-                  className="input"
-                  value={deepseekBaseUrl}
-                  onChange={(event) => setDeepseekBaseUrl(event.target.value)}
-                />
-                <div className="field-hint">
-                  默认 https://api.deepseek.com；仅在需要自定义网关时修改。
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">语音转写（ASR，可选）</span>
-              <span className={`badge${asrInfo?.keyConfigured === true ? ' is-success' : ''}`}>
-                {asrInfo?.keyConfigured === true ? '密钥已配置' : '密钥未配置'}
-              </span>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="form-grid">
-                <div className="field">
-                  <label className="field-label" htmlFor="asr-mode">
-                    转写方式
-                  </label>
-                  <select
-                    id="asr-mode"
-                    className="select"
-                    value={asrMode}
-                    onChange={(event) => {
-                      const value = event.target.value === 'deepseek' ? 'deepseek' : 'whisper';
-                      setAsrMode(value);
-                      setAsrBaseUrl(
-                        value === 'deepseek'
-                          ? 'https://api.deepseek.com'
-                          : 'https://api.openai.com',
-                      );
-                      setAsrModel(value === 'deepseek' ? 'deepseek-asr' : 'whisper-1');
-                    }}
-                  >
-                    <option value="whisper">OpenAI Whisper 兼容接口</option>
-                    <option value="deepseek">DeepSeek 云端 ASR</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="asr-model">
-                    模型 / 接口名
-                  </label>
-                  <input
-                    id="asr-model"
-                    className="input"
-                    value={asrModel}
-                    onChange={(event) => setAsrModel(event.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="asr-base-url">
-                  Base URL
-                </label>
-                <input
-                  id="asr-base-url"
-                  className="input"
-                  value={asrBaseUrl}
-                  onChange={(event) => setAsrBaseUrl(event.target.value)}
-                />
-                <div className="field-hint">
-                  DeepSeek 模式复用 DeepSeek 卡片的 API Key；Whisper 模式使用下方单独保存的密钥
-                  （若未填写则回退到 OpenAI 卡片密钥）。
-                </div>
-              </div>
-              <div className="provider-key-row">
-                <input
-                  className="input"
-                  type="password"
-                  value={asrKey}
-                  placeholder="Whisper 兼容接口 API Key（可选）"
-                  onChange={(event) => setAsrKey(event.target.value)}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={asrKey.trim().length === 0}
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await unwrap(window.mediadesk.settings.saveAsrKey(asrKey.trim()));
-                        setAsrKey('');
-                        const info = await unwrap(window.mediadesk.settings.asrTools());
-                        setAsrInfo(info);
-                        toast.notify('语音转写密钥已加密保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  保存密钥
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={savingAsr}
-                  onClick={() => {
-                    void (async () => {
-                      setSavingAsr(true);
-                      try {
-                        const info = await unwrap(
-                          window.mediadesk.settings.saveAsrTools({
-                            mode: asrMode,
-                            baseUrl: asrBaseUrl,
-                            model: asrModel,
-                          }),
-                        );
-                        setAsrInfo(info);
-                        toast.notify('语音转写配置已保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      } finally {
-                        setSavingAsr(false);
-                      }
-                    })();
-                  }}
-                >
-                  {savingAsr ? '保存中…' : '保存转写配置'}
-                </Button>
-              </div>
-            </div>
-          </section>
-
+          <McpCard />
+          <FeishuCard />
+          <DeepseekToolsCard />
+          <AsrCard />
           <section className="card">
             <div className="card-header">
               <span className="card-title">本地媒体工具（可选）</span>

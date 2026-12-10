@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 18 完成：api.go 按域拆文件，行为零变更）
+- **当前活动里程碑**：无（里程碑 19 完成：radar/publish 后端拆分 + 设置页/发布页组件抽离，行为零变更）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -34,6 +34,7 @@
 - [x] 里程碑 16：明日之星封面本地化（交接包第二步）：`materials.localizeCovers` 拷 `covers/<dataset>/` 2395 张（108MB）到工作区 `collection/covers/`、按抓取端 sanitizeID 规则匹配改写 1852 条 `cover_url` 为同源 `/media-covers/...`（无存档的 2014 条保留远程链接）；新增同源静态服务（防穿越、图片类型、长缓存）与发现页缩略图；导入默认含 covers 段；真实工作区双跑验幂等并抽样 HTTP 200（2026-12-10 验收通过）
 - [x] 里程碑 17：采集链实测修复 + 更新检查：真实页面验证 B站（公开接口 7 条，M11 已验）、YouTube（修复新版 lockupViewModel 解析，实测新增 30 条带封面、订阅数/频道 ID 正确）、小红书（链路通、登录墙下仅取回 1 条）、抖音（未登录资料目录停在登录墙壳，窗口留置人工登录后可重试）；执行器页面跳转重注入兜底、等待超时真报错、读取前验证门复检、昵称兜底去「的抖音」；Chrome 交接秒退识别（已有窗口时服务保持运行）；启动版本检查（GitHub releases 比对，设置页横幅提示，仓库无发布时如实显示无更新）（2026-12-11 验收通过）
 - [x] 里程碑 18：api 包按域拆文件（纯搬迁、行为零变更）：1606 行 `api.go` 拆为核心 234 行 + `types.go`（78）/`dispatch.go`（398）/`settings.go`（390）/`accounts.go`（154）/`channels.go`（406），包头注释补文件分工说明；go vet + api 全量测试 + `make check` 全绿（2026-12-11 验收通过）
+- [x] 里程碑 19：剩余大文件拆分（纯搬迁、行为零变更）：后端 `radar.go` 1006→五文件（references/radar/discover/topics/angles）、`publish.go` 918→`wechat.go`+`publish.go`；前端设置页 1628→1131（抽 UpdateBanner/DeepseekTools/Asr/Mcp/Feishu 五组件至 `components/settings/`）、发布页 1326→1161（抽 MaitianExportPanel/EpisodeReviewsPanel 至 `components/publish/`）；tsc + `make check` 全绿（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）
