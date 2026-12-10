@@ -97,8 +97,15 @@ export interface ScreenshotOptions {
 export interface CdpTab {
   readonly id: string;
   readonly sessionId: string;
+  readonly skipHumanGate?: boolean;
   evaluate<T>(expression: string): Promise<T>;
+  evaluateSafe<T>(expression: string, timeoutMs?: number): Promise<T | null>;
   waitFor(expression: string, timeoutMs?: number): Promise<boolean>;
+  waitForValue<T>(
+    expression: string,
+    opts: { timeoutMs: number; intervalMs?: number; accept?: (value: T) => boolean },
+  ): Promise<T | null>;
+  navigate(url: string, timeoutMs?: number): Promise<void>;
   scrollContainer(selector?: string): Promise<void>;
   captureScreenshot(options: ScreenshotOptions): Promise<Buffer>;
   currentUrl(): Promise<string>;
@@ -107,10 +114,21 @@ export interface CdpTab {
 
 export interface WithTabOptions {
   waitMs?: number;
+  /** 导航完成后的首屏额外等待（替代裸 waitMs，如 B站 2000 / 抖音 4000）。 */
+  initialWaitMs?: number;
   timeoutMs?: number;
   rateLimitKey?: string;
   allowDataUrl?: boolean;
   background?: boolean;
+  /** 登录体检/麦田采集自行做精确登录态判断时跳过通用 human-gate。 */
+  skipHumanGate?: boolean;
+}
+
+export interface OpenTarget {
+  targetId: string;
+  type: string;
+  url: string;
+  title: string;
 }
 
 export interface CdpDriverOptions {
@@ -283,60 +301,118 @@ class CdpConnection {
   }
 }
 
-const HUMAN_GATE_BODY_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
-  { pattern: /扫码登录/, reason: '页面要求扫码登录' },
-  { pattern: /手机号登录/, reason: '页面要求手机号登录' },
-  { pattern: /请先登录/, reason: '页面要求先登录' },
-  { pattern: /请登录后/, reason: '页面要求登录后继续' },
-  { pattern: /登录后查看/, reason: '页面要求登录后查看' },
-  { pattern: /请完成验证/, reason: '页面要求完成人机验证' },
-  { pattern: /安全验证/, reason: '页面要求安全验证' },
-  { pattern: /滑块验证/, reason: '页面要求滑块验证' },
-  { pattern: /拖动滑块/, reason: '页面要求滑块验证' },
-  { pattern: /访问异常/, reason: '平台风控提示访问异常' },
-  { pattern: /操作频繁/, reason: '平台提示操作频繁' },
-  { pattern: /verify you are human/i, reason: '页面要求人机验证' },
-  { pattern: /captcha/i, reason: '页面出现验证码' },
-];
+/**
+ * 三段式人工接管判定快照：
+ * 只采集真实可见的阻断型弹窗与验证码 iframe，绝不对整页 body.innerText 盲跑关键词。
+ */
+export interface HumanGateSnapshot {
+  url: string;
+  title: string;
+  bodyTextLength: number;
+  /** 仅采集高 z-index / role="dialog" / 居中遮罩且可见（width>120, height>80）的弹窗文本。 */
+  visibleModalText: string;
+  /** 存在可见 iframe[src*="captcha"|"verify"|"challenge"|"geetest"|"turnstile"|"hcaptcha"|"recaptcha"]。 */
+  hasCaptchaIframe: boolean;
+  /** 若调用方传入 positiveSelector，检测其是否存在且有内容。 */
+  hasPositiveContent: boolean;
+}
 
-const HUMAN_GATE_PATH_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
-  { pattern: /\/login(?:\/|$|\?)/i, reason: '页面跳转到登录页' },
-  { pattern: /passport/i, reason: '页面跳转到统一登录页' },
-  { pattern: /\/sso(?:\/|$|\?)/i, reason: '页面跳转到 SSO 登录页' },
-  { pattern: /\/captcha/i, reason: '页面跳转到验证码页' },
-];
+const HUMAN_GATE_URL_PATTERN =
+  /(\/login|\/signin|\/passport|\/sso|\/verify|\/captcha|\/challenge|\/security|passport\.|login\.|accounts\.google\.com)/i;
+
+const HUMAN_GATE_TITLE_PATTERN =
+  /Just a moment|Attention Required|安全验证|人机验证|Verify you are human|访问受限|风控校验/i;
+
+const HUMAN_GATE_MODAL_PATTERN =
+  /滑块|拖动下方拼图|请完成安全验证|点选文字|人机校验|验证码验证/i;
+
+const HUMAN_GATE_LOGIN_MODAL_PATTERN = /扫码登录|请先登录|登录后查看/;
 
 export interface HumanGateSignal {
   blocked: boolean;
   reason: string;
 }
 
-/** 纯函数：根据 URL / 标题 / 可见正文判断是否需要人工登录或验证（绝不尝试绕过）。 */
-export function detectHumanGateSignals(input: {
-  url: string;
-  title?: string;
-  bodyText?: string;
-}): HumanGateSignal {
-  const path = (() => {
+/** 纯函数：根据精准快照判断是否需要人工登录或验证（绝不尝试绕过）。 */
+export function detectHumanGateSignals(input: HumanGateSnapshot): HumanGateSignal {
+  const pathAndHost = (() => {
     try {
-      return new URL(input.url).pathname;
+      const url = new URL(input.url);
+      return `${url.hostname}${url.pathname}`;
     } catch {
       return input.url;
     }
   })();
-  for (const rule of HUMAN_GATE_PATH_PATTERNS) {
-    if (rule.pattern.test(path)) {
-      return { blocked: true, reason: rule.reason };
-    }
+  if (HUMAN_GATE_URL_PATTERN.test(pathAndHost)) {
+    return { blocked: true, reason: '页面跳转到登录/验证页' };
   }
-  const body = `${input.title ?? ''}\n${input.bodyText ?? ''}`;
-  for (const rule of HUMAN_GATE_BODY_PATTERNS) {
-    if (rule.pattern.test(body)) {
-      return { blocked: true, reason: rule.reason };
-    }
+  if (input.hasCaptchaIframe) {
+    return { blocked: true, reason: '页面存在可见验证码组件' };
+  }
+  if (HUMAN_GATE_TITLE_PATTERN.test(input.title)) {
+    return { blocked: true, reason: '页面标题命中安全验证' };
+  }
+  const modal = input.visibleModalText.trim();
+  if (modal.length > 0 && HUMAN_GATE_MODAL_PATTERN.test(modal)) {
+    return { blocked: true, reason: '页面弹出安全验证弹窗' };
+  }
+  if (
+    modal.length > 0 &&
+    !input.hasPositiveContent &&
+    input.bodyTextLength < 180 &&
+    HUMAN_GATE_LOGIN_MODAL_PATTERN.test(modal)
+  ) {
+    return { blocked: true, reason: '页面仅有登录弹窗且无正文' };
   }
   return { blocked: false, reason: '' };
 }
+
+/** 页面内采集 HumanGateSnapshot 的脚本（不含 positiveSelector 部分）。 */
+const HUMAN_GATE_SNAPSHOT_SCRIPT = `(() => {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') === 0) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const visibleModalText = (() => {
+    const texts = [];
+    const nodes = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
+    for (const node of document.querySelectorAll('body *')) {
+      const style = window.getComputedStyle(node);
+      if (style.position !== 'fixed' && style.position !== 'absolute') continue;
+      const z = Number.parseInt(style.zIndex || '0', 10);
+      if (!Number.isFinite(z) || z < 1000) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width <= 120 || rect.height <= 80) continue;
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      if (Math.abs(centerX - window.innerWidth / 2) > window.innerWidth * 0.25) continue;
+      if (Math.abs(centerY - window.innerHeight / 2) > window.innerHeight * 0.25) continue;
+      nodes.push(node);
+    }
+    for (const node of nodes) {
+      if (!isVisible(node)) continue;
+      const text = (node.innerText || node.textContent || '').trim();
+      if (text) texts.push(text);
+      if (texts.length >= 5) break;
+    }
+    return texts.join(' | ').slice(0, 2000);
+  })();
+  const hasCaptchaIframe = Array.from(document.querySelectorAll('iframe')).some((frame) => {
+    const src = (frame.getAttribute('src') || '').toLowerCase();
+    if (!/captcha|verify|challenge|geetest|turnstile|hcaptcha|recaptcha/.test(src)) return false;
+    return isVisible(frame);
+  });
+  return {
+    url: location.href,
+    title: document.title || '',
+    bodyTextLength: document.body ? (document.body.innerText || '').trim().length : 0,
+    visibleModalText,
+    hasCaptchaIframe,
+  };
+})()`;
 
 export class NeedsHumanActionError extends MediaDeskError {
   readonly platform: string;
@@ -579,10 +655,15 @@ export class ChromiumCdpDriver {
           );
         }
         await this.waitReady(attached.sessionId, timeoutMs);
+        if (options.initialWaitMs !== undefined && options.initialWaitMs > 0) {
+          await delay(options.initialWaitMs);
+        }
         if (options.waitMs !== undefined && options.waitMs > 0) {
           await delay(options.waitMs);
         }
-        const tab = this.createTabHandle(attached.targetId, attached.sessionId);
+        const tab = this.createTabHandle(attached.targetId, attached.sessionId, {
+          skipHumanGate: options.skipHumanGate === true,
+        });
         return await fn(tab);
       } finally {
         await this.closeTarget(attached.targetId);
@@ -590,13 +671,83 @@ export class ChromiumCdpDriver {
     });
   }
 
-  async detectHumanGate(tab: CdpTab, platform: string): Promise<void> {
-    const url = await tab.currentUrl();
-    const title = await tab.evaluate<string>('document.title').catch(() => '');
-    const bodyText = await tab.bodyText(6000);
-    const signal = detectHumanGateSignals({ url, title, bodyText });
+  async detectHumanGate(
+    tab: CdpTab,
+    platform: string,
+    options: { positiveSelector?: string } = {},
+  ): Promise<void> {
+    if (tab.skipHumanGate === true) {
+      return;
+    }
+    const raw = await tab.evaluateSafe<Omit<HumanGateSnapshot, 'hasPositiveContent'>>(
+      HUMAN_GATE_SNAPSHOT_SCRIPT,
+      10_000,
+    );
+    if (raw === null) {
+      return;
+    }
+    let hasPositiveContent = false;
+    if (options.positiveSelector !== undefined && options.positiveSelector.length > 0) {
+      hasPositiveContent =
+        (await tab.evaluateSafe<boolean>(
+          `(() => { const el = document.querySelector(${JSON.stringify(options.positiveSelector)}); return Boolean(el && (el.innerText || el.textContent || '').trim().length > 0); })()`,
+          5000,
+        )) === true;
+    }
+    const snapshot: HumanGateSnapshot = { ...raw, hasPositiveContent };
+    const signal = detectHumanGateSignals(snapshot);
     if (signal.blocked) {
-      throw new NeedsHumanActionError({ platform, url, reason: signal.reason });
+      throw new NeedsHumanActionError({ platform, url: snapshot.url, reason: signal.reason });
+    }
+  }
+
+  /** 查看专用 Chromium 当前所有标签页（支撑登录后自动检测闭环）。 */
+  async listOpenTargets(): Promise<OpenTarget[]> {
+    const connection = await this.ensureConnected();
+    const result = await connection.send<{
+      targetInfos?: Array<{ targetId?: string; type?: string; url?: string; title?: string }>;
+    }>('Target.getTargets', {}, undefined, 10_000);
+    return (result.targetInfos ?? [])
+      .filter((target) => typeof target.targetId === 'string' && target.type === 'page')
+      .map((target) => ({
+        targetId: target.targetId as string,
+        type: target.type ?? 'page',
+        url: typeof target.url === 'string' ? target.url : '',
+        title: typeof target.title === 'string' ? target.title : '',
+      }));
+  }
+
+  /** 对已打开的某个标签页执行表达式（不新建、不关闭用户标签页）。 */
+  async evaluateTarget<T>(
+    targetId: string,
+    expression: string,
+    timeoutMs = 30_000,
+  ): Promise<T | null> {
+    const connection = await this.ensureConnected();
+    let sessionId: string;
+    try {
+      const attached = await connection.send<{ sessionId?: string }>(
+        'Target.attachToTarget',
+        { targetId, flatten: true },
+        undefined,
+        10_000,
+      );
+      if (typeof attached.sessionId !== 'string') {
+        return null;
+      }
+      sessionId = attached.sessionId;
+    } catch {
+      return null;
+    }
+    try {
+      await connection.send('Runtime.enable', {}, sessionId, 5000).catch(() => undefined);
+      return await this.evaluate<T>(sessionId, expression, timeoutMs);
+    } catch {
+      return null;
+    } finally {
+      await connection
+        .send('Target.detachFromTarget', { sessionId }, undefined, 5000)
+        .catch(() => undefined);
     }
   }
 
@@ -610,13 +761,26 @@ export class ChromiumCdpDriver {
     this.socket = null;
   }
 
-  private createTabHandle(id: string, sessionId: string): CdpTab {
+  private createTabHandle(
+    id: string,
+    sessionId: string,
+    options: { skipHumanGate?: boolean } = {},
+  ): CdpTab {
     return {
       id,
       sessionId,
+      ...(options.skipHumanGate === true ? { skipHumanGate: true } : {}),
       evaluate: <T>(expression: string): Promise<T> => this.evaluate<T>(sessionId, expression),
+      evaluateSafe: <T>(expression: string, timeoutMs?: number): Promise<T | null> =>
+        this.evaluateSafe<T>(sessionId, expression, timeoutMs ?? 30_000),
       waitFor: (expression: string, timeoutMs?: number): Promise<boolean> =>
         this.waitFor(sessionId, expression, timeoutMs ?? 15_000),
+      waitForValue: <T>(
+        expression: string,
+        opts: { timeoutMs: number; intervalMs?: number; accept?: (value: T) => boolean },
+      ): Promise<T | null> => this.waitForValue<T>(sessionId, expression, opts),
+      navigate: (url: string, timeoutMs?: number): Promise<void> =>
+        this.navigateTab(sessionId, url, timeoutMs ?? 30_000),
       scrollContainer: (selector?: string): Promise<void> =>
         this.scrollContainer(sessionId, selector),
       captureScreenshot: (options: ScreenshotOptions): Promise<Buffer> =>
@@ -791,6 +955,56 @@ export class ChromiumCdpDriver {
       );
     }
     return result.result?.value as T;
+  }
+
+  private async evaluateSafe<T>(
+    sessionId: string,
+    expression: string,
+    timeoutMs = 30_000,
+  ): Promise<T | null> {
+    try {
+      return await this.evaluate<T>(sessionId, expression, timeoutMs);
+    } catch {
+      // 导航期 Runtime 上下文重建 / 页面脚本异常：返回 null，由调用方决定是否继续轮询。
+      return null;
+    }
+  }
+
+  private async waitForValue<T>(
+    sessionId: string,
+    expression: string,
+    opts: { timeoutMs: number; intervalMs?: number; accept?: (value: T) => boolean },
+  ): Promise<T | null> {
+    const deadline = Date.now() + opts.timeoutMs;
+    const interval = Math.max(100, opts.intervalMs ?? 1000);
+    while (Date.now() < deadline) {
+      const value = await this.evaluateSafe<T>(sessionId, expression, 5000);
+      if (value !== null) {
+        const accepted = opts.accept === undefined ? Boolean(value) : opts.accept(value);
+        if (accepted) {
+          return value;
+        }
+      }
+      await delay(interval);
+    }
+    return null;
+  }
+
+  private async navigateTab(
+    sessionId: string,
+    rawUrl: string,
+    timeoutMs: number,
+  ): Promise<void> {
+    const url = await assertSafeUrl(rawUrl);
+    await this.ensureConnected().then((connection) =>
+      connection.send(
+        'Page.navigate',
+        { url: url.toString(), transitionType: 'typed' },
+        sessionId,
+        timeoutMs,
+      ),
+    );
+    await this.waitReady(sessionId, timeoutMs);
   }
 
   private async waitFor(
