@@ -27,7 +27,8 @@
 - [x] 里程碑 9：research Go 化：自研 readability 正文提取移植、HTTP 直连优先+专用 Chromium 渲染兜底全文抓取、搜索后端链（SearXNG→Chromium 多引擎顺延→DeepSeek，attempts 如实记录）、抓取存入选题素材库、资料搜索页（2026-12-10 验收通过）
 - [x] 里程碑 10：resolver 深解析 + 麦田导出/复盘 Go 化：页面脚本深解析（抖音 RENDER_DATA/图标指标、小红书 `__INITIAL_STATE__`、YouTube ytInitial*+字幕轨）经 CDP 门面接入 `resolver.resolve`（B站/YouTube 官方优先、失败回退、验证拦截直报）；麦田 `publish.json` v1+发布素材.md 导出、MP4 faststart 检查/一键修复；同龄复盘（1/3/7 天与周报，确定性汇总+可选 AI 洞察+飞书通知，数据源映射 Go v5 快照表）；发布页导出与复盘 UI（2026-12-10 验收通过）
 - [x] 里程碑 11：benchmark 页面接口采集层 Go 化（上游 `benchmark/collectors.ts`+`parse.ts` 移植）：短链还原；B站公开接口（card+arc/search，信封错误码判失败）优先、空作品走空间页 CDP 兜底且失败上抛；抖音/小红书主页脚本采集（RENDER_DATA/`__INITIAL_STATE__` 精确粉丝优先、图标裸数字点赞）；YouTube 频道页 ytInitialData 深解析（零 API Key，订阅数/简介/频道 ID/近 30 条）；统一纯解析器（紧凑数字/相对日期/时长）；`creators.syncWorks` 全平台接线（YouTube 有 Key 走官方 API、无 Key 走 CDP）、`addFromUrl` 尽力采集落库；creator_works 补落 cover_url/duration_sec（COALESCE 不覆盖存量）（2026-12-10 验收通过）
-- [x] 里程碑 12：Chrome 模式发布壳（用户决策：走 Chrome --app 路线，不借用 Google 证书）：默认启动改为回环服务 + 专用 profile 的 Chrome `--app` 独立窗口（健康探活复用已运行实例、端口 17654 起顺延、`MEDIADESK_CHROME_EXEC` 可覆盖浏览器路径），找不到浏览器回退 Wails 原生窗（`--wails`），`--serve` 无头模式不变；`scripts/package-macos.sh`/`make package` 组装 .app（ad-hoc 签名+运行时加固）并生成 DMG（2026-12-10 验收通过；正式 Developer ID 公证待用户证书，自动更新后置）
+- [x] 里程碑 12：Chrome 模式发布壳（用户决策：走 Chrome --app 路线，不借用 Google 证书）：默认启动改为回环服务 + 专用 profile 的 Chrome `--app` 独立窗口（健康探活复用已运行实例、端口 17654 起顺延、`MEDIADESK_CHROME_EXEC` 可覆盖浏览器路径），找不到浏览器回退 Wails 原生窗（`--wails`），`--serve` 无头模式不变；`scripts/package-macos.sh`/`make package` 组装 .app（ad-hoc 签名+运行时加固）并生成 DMG（2026-12-10 验收通过）
+- [x] 里程碑 13：不用 Apple 证书分发（用户决策）：打包去除隔离属性、DMG 附 `fix-quarantine.command`（一键解除 quarantine 并重封 ad-hoc 签名，实测清除隔离且验签仍通过）与 `README-INSTALL.txt`；正式 Developer ID 公证明确不做，自动更新后置（2026-12-10 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）

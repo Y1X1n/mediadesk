@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # MediaDesk Go macOS packaging: build -> assemble .app (Chrome --app shell,
 # binary itself ad-hoc signed) -> verify signature -> DMG.
-# Ad-hoc signing only: Gatekeeper will warn for other users (right-click
-# Open bypasses). Official Developer ID signing/notarization requires the
-# project owner's Apple Developer certificate and is out of scope here.
+# No Apple certificate / Developer ID involved (owner decision): the binary
+# is ad-hoc self-signed locally ("-" identity, no certificate at all). The
+# DMG additionally ships a one-click quarantine remover for recipients,
+# since macOS still warns on first launch of downloaded apps.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -48,8 +49,13 @@ codesign --force --deep --options runtime --timestamp=none \
   --identifier "${BUNDLE_ID}" --sign - "${APP_DIR}"
 codesign --verify --deep --strict --verbose=2 "${APP_DIR}"
 
+echo "==> stripping local quarantine attributes (no Apple certificate involved)"
+xattr -cr "${APP_DIR}" || true
+
 echo "==> building DMG"
 cp -R "${APP_DIR}" "${BUILD_DIR}/dmg-stage/"
+cp scripts/fix-quarantine.command "${BUILD_DIR}/dmg-stage/"
+cp scripts/README-INSTALL.txt "${BUILD_DIR}/dmg-stage/"
 hdiutil create -volname "${APP_NAME}" -srcfolder "${BUILD_DIR}/dmg-stage" \
   -ov -format UDZO "${DMG_PATH}" >/dev/null
 
@@ -57,4 +63,4 @@ echo "==> done"
 ls -lh "${DMG_PATH}"
 echo "Signature (ad-hoc):"
 codesign -dvv "${APP_DIR}" 2>&1 | grep -E "Identifier|Signature|TeamIdentifier" || true
-echo "Note: ad-hoc signed only. Other users may need right-click > Open on first launch."
+echo "Note: ad-hoc signed, no Apple certificate. Recipients: run fix-quarantine.command once if macOS blocks launch."
