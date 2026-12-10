@@ -644,4 +644,150 @@ function readXWorks() {
   return { rows, signature: rows.map((r) => r.id || r.title).join(',') };
 }
 
-globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, youtubeWorkRead, xWorkRead, detectHumanGate, readYoutubeWorks, readXWorks};
+
+function benchmarkDouyinRaw() {
+  const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector) => Array.from(document.querySelectorAll(selector));
+  const nickname = txt(q('[data-e2e="user-title"]')) || txt(q('h1')) || document.title.replace(/\s*-\s*抖音.*$/, '');
+  const bio = txt(q('[data-e2e="user-desc"]')) || txt(q('.user-desc')) || '';
+  const stats = txt(q('[data-e2e="user-info"]')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
+  const avatarEl = q('[data-e2e="user-avatar"] img') || q('.avatar img') || q('img');
+  const numberFromNode = (node) => {
+    const spans = Array.from(node.querySelectorAll('span'));
+    for (const span of spans) {
+      const value = txt(span);
+      if (/^[\d.,]+\s*[万亿wW]?$/.test(value)) return value;
+    }
+    const raw = txt(node);
+    const bare = raw.match(/(?:^|\s)([\d.,]+\s*[万亿wW]?)(?:\s|$)/);
+    return bare ? bare[1] : '';
+  };
+  const seen = new Set();
+  const works = [];
+  for (const anchor of all('a[href*="/video/"]')) {
+    const href = anchor.href;
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    const card = anchor.closest('[data-e2e="user-post-item"]') || anchor.closest('li') || anchor.parentElement;
+    const cardText = txt(card);
+    const title = (txt(anchor).split('\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\n').map((line) => line.trim()).filter(Boolean)[0] || '');
+    if (!title) continue;
+    const likeNode = card ? card.querySelector('[data-e2e*="like"], [class*="like"], [class*="digg"]') : null;
+    const likesText = likeNode ? numberFromNode(likeNode) : numberFromNode(card || anchor);
+    const dateMatch = cardText.match(/(\d+\s*(?:分钟|小时|天|周)前|昨天|前天|\d{1,2}月\d{1,2}日)/);
+    const img = anchor.querySelector('img') || (card && card.querySelector('img'));
+    works.push({ url: href, title, likesText, coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
+    if (works.length >= 60) break;
+  }
+  let renderFollowers = null;
+  let renderLikes = null;
+  try {
+    const script = document.querySelector('script#RENDER_DATA');
+    if (script) {
+      const data = JSON.parse(decodeURIComponent(script.textContent || '{}'));
+      const user = data && data.app && data.app.user ? data.app.user : null;
+      if (user) {
+        renderFollowers = user.followerCount ?? null;
+        renderLikes = user.totalFavorited ?? null;
+      }
+    }
+  } catch (e) { }
+  return {
+    pageUrl: location.href,
+    nickname,
+    bio,
+    avatarUrl: avatarEl ? avatarEl.src : null,
+    statsText: stats,
+    renderFollowers,
+    renderLikes,
+    works
+  };
+}
+
+function benchmarkXhsRaw() {
+  const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector) => Array.from(document.querySelectorAll(selector));
+  const nickname = txt(q('.user-name')) || txt(q('.user-nickname')) || txt(q('h1')) || document.title.replace(/\s*-\s*小红书.*$/, '');
+  const bio = txt(q('.user-desc')) || txt(q('.user-bio')) || '';
+  const stats = txt(q('.user-interactions')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
+  const avatarEl = q('.avatar img') || q('.user-avatar img') || q('img');
+  let stateUser = null;
+  try {
+    const state = window.__INITIAL_STATE__;
+    if (state && state.user) {
+      stateUser = {
+        nickname: state.user.nickname || state.user.nickName || '',
+        avatarUrl: state.user.image || state.user.avatar || null,
+        bio: state.user.desc || '',
+        fans: state.user.fans ?? null,
+        liked: state.user.liked ?? state.user.likedCount ?? null,
+        notes: state.user.notes ?? null
+      };
+    }
+  } catch (e) { stateUser = null; }
+  const seen = new Set();
+  const works = [];
+  for (const anchor of all('a[href*="/explore/"], a[href*="/discovery/item/"]')) {
+    const href = anchor.href;
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    const card = anchor.closest('section') || anchor.closest('li') || anchor.parentElement;
+    const cardText = txt(card);
+    const title = (txt(anchor).split('\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\n').map((line) => line.trim()).filter(Boolean)[0] || (anchor.querySelector('img') ? anchor.querySelector('img').alt : ''));
+    if (!title) continue;
+    const likeNode = card ? (card.querySelector('.like-wrapper .count') || card.querySelector('.count') || card.querySelector('[class*="like"]')) : null;
+    const likeText = likeNode ? txt(likeNode) : '';
+    const likesText = /^[\d.,]+\s*[万亿wW]?$/.test(likeText)
+      ? likeText
+      : (cardText.match(/([\d.,]+\s*[万亿wW]?)/) || [])[1] || '';
+    const dateMatch = cardText.match(/(\d+\s*(?:分钟|小时|天|周)前|昨天|前天|\d{1,2}-\d{1,2})/);
+    const img = anchor.querySelector('img') || (card && card.querySelector('img'));
+    works.push({ url: href, title, likesText, coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
+    if (works.length >= 60) break;
+  }
+  return {
+    pageUrl: location.href,
+    nickname: (stateUser && stateUser.nickname) || nickname,
+    bio: (stateUser && stateUser.bio) || bio,
+    avatarUrl: (stateUser && stateUser.avatarUrl) || (avatarEl ? avatarEl.src : null),
+    statsText: stats,
+    stateFans: stateUser ? stateUser.fans : null,
+    stateLiked: stateUser ? stateUser.liked : null,
+    works
+  };
+}
+
+function benchmarkBilibiliSpaceRaw() {
+  const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector) => Array.from(document.querySelectorAll(selector));
+  const nickname = txt(q('.nickname')) || txt(q('h1')) || document.title.replace(/\s*-\s*哔哩哔哩.*$/, '');
+  const bio = txt(q('.sign')) || txt(q('.user-sign')) || '';
+  const stats = txt(q('.n-statistics')) || txt(q('.user-statistics')) || txt(document.body).slice(0, 800);
+  const avatarEl = q('.bili-avatar img') || q('.avatar img') || q('img');
+  const seen = new Set();
+  const works = [];
+  for (const anchor of all('a[href*="/video/BV"]')) {
+    const href = anchor.href;
+    if (!href || seen.has(href)) continue;
+    seen.add(href);
+    const bvid = (href.match(/\/video\/(BV[0-9A-Za-z]+)/) || [])[1] || '';
+    const card = anchor.closest('.bili-video-card') || anchor.closest('li') || anchor.parentElement;
+    const cardText = txt(card);
+    const title = (txt(anchor).split('\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\n').map((line) => line.trim()).filter(Boolean)[0] || '');
+    if (!title || !bvid) continue;
+    const viewMatch = cardText.match(/([\d.,]+\s*[万亿wW]?)\s*(?:播放|观看)/);
+    const commentMatch = cardText.match(/([\d.,]+\s*[万亿wW]?)\s*(?:评论|弹幕)/);
+    const durationMatch = cardText.match(/(\d{1,2}:\d{2}(?::\d{2})?)/);
+    const dateMatch = cardText.match(/(\d+\s*(?:分钟|小时|天|周)前|昨天|前天|\d{4}-\d{1,2}-\d{1,2})/);
+    const img = anchor.querySelector('img') || (card && card.querySelector('img'));
+    works.push({ bvid, title, coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '', viewsText: viewMatch ? viewMatch[1] : '', commentsText: commentMatch ? commentMatch[1] : '', durationText: durationMatch ? durationMatch[1] : '' });
+    if (works.length >= 60) break;
+  }
+  return { pageUrl: location.href, nickname, bio, avatarUrl: avatarEl ? avatarEl.src : null, statsText: stats, works };
+}
+
+
+globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, youtubeWorkRead, xWorkRead, detectHumanGate, readYoutubeWorks, readXWorks, benchmarkDouyinRaw, benchmarkXhsRaw, benchmarkBilibiliSpaceRaw};

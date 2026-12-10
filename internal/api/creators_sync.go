@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
 )
 
@@ -76,7 +78,29 @@ func (s *Server) handleCreatorsAddFromUrl(w http.ResponseWriter, args []json.Raw
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	writeOK(w, map[string]any{"creator": creator, "syncError": nil})
+	// Best-effort works collection via page-API/CDP collectors (upstream
+	// addFromUrl semantics): failure is reported as syncError, never fatal.
+	var syncError any
+	if s.Collector != nil {
+		collectSupported := platform == "bilibili" || platform == "douyin" || platform == "xiaohongshu" || platform == "youtube"
+		if collectSupported {
+			collectCtx, collectCancel := context.WithTimeout(context.Background(), 240*time.Second)
+			if _, _, _, cerr := s.Collector.CollectBenchmarkCreator(collectCtx, existingID); cerr != nil {
+				var gateErr *collectors.HumanGateError
+				if errors.As(cerr, &gateErr) {
+					s.writeErr(w, "ERR_NEEDS_HUMAN_ACTION", gateErr.Reason+"。请在专用 Chrome 窗口完成登录或验证后重试。")
+					collectCancel()
+					return
+				}
+				syncError = fmt.Sprintf("已添加博主，但作品采集失败：%s；可在博主详情点同步作品或用 CSV 导入。", cerr.Error())
+			}
+			collectCancel()
+			if refreshed, rerr := s.getCreator(existingID); rerr == nil {
+				creator = refreshed
+			}
+		}
+	}
+	writeOK(w, map[string]any{"creator": creator, "syncError": syncError})
 }
 
 func optAnyString(v any) *string {
@@ -87,8 +111,9 @@ func optAnyString(v any) *string {
 }
 
 // handleCreatorsSyncWorks synchronizes works for a tracked creator.
-// YouTube uses the Data API with the configured key; other platforms need a
-// configured resolver provider and are reported explicitly until then.
+// YouTube with a configured Data API key uses the official API; otherwise
+// (and for bilibili/douyin/xiaohongshu) the page-API/CDP benchmark
+// collectors run in the dedicated Chrome (upstream syncViaCdp semantics).
 func (s *Server) handleCreatorsSyncWorks(w http.ResponseWriter, args []json.RawMessage) {
 	id := strField(argObject(args, 0), "id")
 	if id == "" {
@@ -99,27 +124,43 @@ func (s *Server) handleCreatorsSyncWorks(w http.ResponseWriter, args []json.RawM
 		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
 		return
 	}
-	if creator.Platform != "youtube" {
-		s.writeErr(w, "ERR_UNSUPPORTED", "该平台作品同步依赖解析服务配置，配置解析服务后将在后续版本接入；当前可用采集或 CSV 导入。")
+	if creator.Platform != "bilibili" && creator.Platform != "douyin" &&
+		creator.Platform != "xiaohongshu" && creator.Platform != "youtube" {
+		s.writeErr(w, "ERR_UNSUPPORTED", "该平台暂不支持作品同步；可用采集窗口或 CSV 导入。")
 		return
 	}
-	apiKey := s.Secrets.KeyOf("youtube-api")
-	if strings.TrimSpace(apiKey) == "" {
-		s.writeErr(w, "ERR_PROVIDER_AUTH", "YouTube 同步需要 YouTube Data API Key，请先在设置页配置。")
-		return
-	}
-	if creator.UID == nil || strings.TrimSpace(*creator.UID) == "" {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "该博主缺少 Channel ID，无法同步。")
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
-	inserted, updated, err := s.syncYouTubeWorks(ctx, creator, apiKey)
+	if creator.Platform == "youtube" {
+		apiKey := s.Secrets.KeyOf("youtube-api")
+		if strings.TrimSpace(apiKey) != "" {
+			if creator.UID == nil || strings.TrimSpace(*creator.UID) == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "该博主缺少 Channel ID，无法同步。")
+				return
+			}
+			inserted, updated, err := s.syncYouTubeWorks(ctx, creator, apiKey)
+			if err != nil {
+				s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
+				return
+			}
+			writeOK(w, map[string]any{"synced": inserted + updated, "inserted": inserted, "source": "youtube-api"})
+			return
+		}
+	}
+	if s.Collector == nil {
+		s.writeErr(w, "ERR_UNSUPPORTED", "采集服务未初始化。")
+		return
+	}
+	synced, inserted, source, err := s.Collector.CollectBenchmarkCreator(ctx, creator.ID)
 	if err != nil {
+		if collectors.IsHumanGate(err) {
+			s.writeErr(w, "ERR_NEEDS_HUMAN_ACTION", err.Error()+"。请在专用 Chrome 窗口完成登录或验证后重试。")
+			return
+		}
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
-	writeOK(w, map[string]any{"synced": inserted + updated, "inserted": inserted})
+	writeOK(w, map[string]any{"synced": synced, "inserted": inserted, "source": source})
 }
 
 func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey string) (inserted, updated int, err error) {

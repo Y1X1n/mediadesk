@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 10 完成：上游 v6.1 增量全部复刻；下一步为发布准备：签名/公证/自动更新）
+- **当前活动里程碑**：无（里程碑 11 完成：benchmark 页面接口采集层补齐，上游 v6.1 增量全部复刻；下一步为发布准备：签名/公证/自动更新）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -26,7 +26,8 @@
 - [x] 里程碑 8：benchmark 对比 Go 化：迁移 v7 新增 `benchmark_comparisons`/`episode_reviews` 表；确定性对比矩阵（中位点赞/爆款率/评赞比/近30天/最优账号）+ AI 对比报告（校验框架 ID、落库可查历史）、对标页勾选对比 UI（2026-12-10 验收通过）
 - [x] 里程碑 9：research Go 化：自研 readability 正文提取移植、HTTP 直连优先+专用 Chromium 渲染兜底全文抓取、搜索后端链（SearXNG→Chromium 多引擎顺延→DeepSeek，attempts 如实记录）、抓取存入选题素材库、资料搜索页（2026-12-10 验收通过）
 - [x] 里程碑 10：resolver 深解析 + 麦田导出/复盘 Go 化：页面脚本深解析（抖音 RENDER_DATA/图标指标、小红书 `__INITIAL_STATE__`、YouTube ytInitial*+字幕轨）经 CDP 门面接入 `resolver.resolve`（B站/YouTube 官方优先、失败回退、验证拦截直报）；麦田 `publish.json` v1+发布素材.md 导出、MP4 faststart 检查/一键修复；同龄复盘（1/3/7 天与周报，确定性汇总+可选 AI 洞察+飞书通知，数据源映射 Go v5 快照表）；发布页导出与复盘 UI（2026-12-10 验收通过）
+- [x] 里程碑 11：benchmark 页面接口采集层 Go 化（上游 `benchmark/collectors.ts`+`parse.ts` 移植）：短链还原；B站公开接口（card+arc/search，信封错误码判失败）优先、空作品走空间页 CDP 兜底且失败上抛；抖音/小红书主页脚本采集（RENDER_DATA/`__INITIAL_STATE__` 精确粉丝优先、图标裸数字点赞）；YouTube 频道页 ytInitialData 深解析（零 API Key，订阅数/简介/频道 ID/近 30 条）；统一纯解析器（紧凑数字/相对日期/时长）；`creators.syncWorks` 全平台接线（YouTube 有 Key 走官方 API、无 Key 走 CDP）、`addFromUrl` 尽力采集落库；creator_works 补落 cover_url/duration_sec（COALESCE 不覆盖存量）（2026-12-10 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）
-- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过（新增：benchmark 矩阵确定性单测、readability 提取单测、publish.json 字段口径/快启盒解析/深解析归一化/同龄复盘与无视频导出集成单测）；二进制 25M；临时工作区 serve 冒烟：publish.exportMaitian 真实落盘 publish.json+发布素材.md（无视频时 warnings 如实列明）、reviews 无快照时 ERR_NOT_FOUND；chromium 搜索在本沙箱被搜索引擎安全验证拦截时如实报 ERR_NEEDS_HUMAN_ACTION 并顺延后端；残留：订阅 OAuth 与 AI 剪辑计划按用户要求暂缓，上游 v6.1 增量（wave1–5+门禁）已全部复刻进 Go，剩余差异为存储映射（maitian_*/hotspot_* 专表映射到 Go v5 既有表）与 benchmark 的页面接口采集层（现有 DOM 采集路径覆盖）
+- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过（新增：benchmark 解析器单测（紧凑数字/相对日期/抖音小红书 B站 YouTube 夹具）、creator 作品封面时长落库单测）；二进制 25M；临时工作区 serve 实测：B站博主（mid 101010）经公开接口真实同步 7 条作品落库（source=bilibili-api，封面/时长齐全，博主名/粉丝/作品数同步更新），接口限频（-799）时如实触发兜底并上抛原因；残留：订阅 OAuth 与 AI 剪辑计划按用户要求暂缓，上游 v6.1 增量（wave1–5+门禁）已全部复刻进 Go，剩余差异仅存储映射（maitian_*/hotspot_* 专表映射到 Go v5 既有表）
