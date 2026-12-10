@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  EpisodeReviewDto,
+  MaitianExportResultDto,
   MediaAssetDto,
   PlatformDto,
   PlatformExportResultDto,
@@ -101,6 +103,10 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [recordNotes, setRecordNotes] = useState('');
   const [analysis, setAnalysis] = useState<ReviewAnalysisDto | null>(null);
   const [showCreateRecord, setShowCreateRecord] = useState(false);
+  const [maitianExport, setMaitianExport] = useState<MaitianExportResultDto | null>(null);
+  const [reviewMilestone, setReviewMilestone] = useState('1');
+  const [notifyReview, setNotifyReview] = useState(false);
+  const [episodeReviews, setEpisodeReviews] = useState<EpisodeReviewDto[]>([]);
   const [newRecordPlatform, setNewRecordPlatform] = useState('douyin');
   const [newRecordUrl, setNewRecordUrl] = useState('');
 
@@ -378,6 +384,85 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       );
       toast.notify(`已推送公众号草稿：${result.mediaId}`, 'success');
       await loadRecords();
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loadEpisodeReviews = useCallback(async (): Promise<void> => {
+    try {
+      setEpisodeReviews(await unwrap(window.mediadesk.reviews.list()));
+    } catch {
+      setEpisodeReviews([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEpisodeReviews();
+  }, [loadEpisodeReviews]);
+
+  const exportMaitian = async (): Promise<void> => {
+    if (activeProjectId === null) {
+      return;
+    }
+    setBusy('maitian');
+    try {
+      const result = await unwrap(
+        window.mediadesk.publish.exportMaitian({ projectId: activeProjectId }),
+      );
+      setMaitianExport(result);
+      toast.notify(
+        `麦田包已导出到 ${result.dirRelPath}（${result.files.length} 个文件${
+          result.warnings.length > 0 ? `，${result.warnings.length} 条提醒` : ''
+        }）。`,
+        result.warnings.length === 0 ? 'success' : 'info',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const fixFaststart = async (): Promise<void> => {
+    if (activeProjectId === null || maitianExport?.videoPath == null) {
+      return;
+    }
+    setBusy('faststart');
+    try {
+      const result = await unwrap(
+        window.mediadesk.publish.fixFaststart({
+          projectId: activeProjectId,
+          relPath: maitianExport.videoPath,
+        }),
+      );
+      toast.notify(`已生成快启修复版：${result.outputRelPath}`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generateEpisodeReview = async (): Promise<void> => {
+    setBusy('episode-review');
+    try {
+      const review = await unwrap(
+        window.mediadesk.reviews.generate({
+          milestoneDay: Number(reviewMilestone),
+          ...(activeProjectId ? { projectId: activeProjectId } : {}),
+          notify: notifyReview,
+        }),
+      );
+      await loadEpisodeReviews();
+      toast.notify(
+        `第 ${review.milestoneDay === 0 ? '7(周报)' : review.milestoneDay} 天复盘已生成：${review.summary.workCount} 个作品，总播放 ${review.summary.totalViews}${
+          review.aiInsight === null ? '（AI 洞察未生成，仅确定性数据）' : ''
+        }`,
+        'success',
+      );
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -910,6 +995,39 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   </div>
                 </div>
               )}
+              <div style={{ marginTop: 16 }}>
+                <label className="field-label">麦田兼容包（publish.json v1）</label>
+                <div className="field-hint" style={{ marginBottom: 8 }}>
+                  导出成片、封面、字幕、六平台文案与 publish.json 到 exports/ 下的时间戳目录；视频会做
+                  faststart（moov 前置）检查。
+                </div>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="publish-maitian-export"
+                    disabled={busy === 'maitian'}
+                    onClick={() => void exportMaitian()}
+                  >
+                    {busy === 'maitian' ? '导出中…' : '导出麦田包'}
+                  </Button>
+                  {maitianExport?.videoPath != null && maitianExport.faststart !== null && !maitianExport.faststart.isFaststart ? (
+                    <Button variant="secondary" size="sm" disabled={busy === 'faststart'} onClick={() => void fixFaststart()}>
+                      {busy === 'faststart' ? '修复中…' : '一键修复快启'}
+                    </Button>
+                  ) : null}
+                </div>
+                {maitianExport === null ? (
+                  <div className="text-xs muted">还没有导出麦田包。</div>
+                ) : (
+                  <div className="text-xs muted">
+                    {maitianExport.dirRelPath} · 文件：{maitianExport.files.join('、')}
+                    {maitianExport.warnings.map((warning) => (
+                      <div key={warning}>提醒：{warning}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="wechat-preview-wrap">
               <EmptyState
@@ -929,6 +1047,57 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <Button variant="ghost" size="sm" onClick={() => setShowCreateRecord(true)}>
                   添加记录
                 </Button>
+              </div>
+              <div style={{ padding: '0 12px 10px', borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+                <div className="text-xs secondary" style={{ marginBottom: 6 }}>
+                  同龄复盘（按作品快照天数汇总，与上一期同天对比）
+                </div>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  <select
+                    className="select"
+                    value={reviewMilestone}
+                    onChange={(event) => setReviewMilestone(event.target.value)}
+                  >
+                    <option value="1">发布后第 1 天</option>
+                    <option value="3">发布后第 3 天</option>
+                    <option value="7">发布后第 7 天</option>
+                    <option value="0">近 7 天周报</option>
+                  </select>
+                  <label className="text-xs">
+                    <input
+                      type="checkbox"
+                      checked={notifyReview}
+                      onChange={(event) => setNotifyReview(event.target.checked)}
+                    />{' '}
+                    飞书通知
+                  </label>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="publish-episode-review"
+                    disabled={busy === 'episode-review'}
+                    onClick={() => void generateEpisodeReview()}
+                  >
+                    {busy === 'episode-review' ? '生成中…' : '生成复盘'}
+                  </Button>
+                </div>
+                {episodeReviews.length === 0 ? (
+                  <div className="text-xs muted">暂无复盘记录。每日采集形成快照后即可按 1/3/7 天生成。</div>
+                ) : (
+                  episodeReviews.slice(0, 5).map((review) => (
+                    <div key={review.id} className="text-xs" style={{ marginTop: 6 }}>
+                      第 {review.milestoneDay === 0 ? '7(周报)' : review.milestoneDay} 天 ·{' '}
+                      {review.summary.workCount} 作品 · 总播放 {review.summary.totalViews}
+                      {review.summary.deltaPct !== null ? ` · 同比上一期 ${review.summary.deltaPct}%` : ''}
+                      {review.aiInsight ? ` · ${review.aiInsight.conclusion}` : ''}
+                      <div className="muted">
+                        {review.summary.platforms
+                          .map((slice) => `${slice.label} ${slice.views} 播放（${slice.sharePct}%）`)
+                          .join('；')}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="review-list-body">
                 {records.length === 0 ? (

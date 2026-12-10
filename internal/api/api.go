@@ -525,6 +525,14 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleResearchFetch(w, args)
 	case "research.saveToReferences":
 		s.handleResearchSaveToReferences(w, args)
+	case "publish.exportMaitian":
+		s.handlePublishExportMaitian(w, args)
+	case "publish.fixFaststart":
+		s.handlePublishFixFaststart(w, args)
+	case "reviews.generate":
+		s.handleEpisodeReviewGenerate(w, args)
+	case "reviews.list":
+		s.handleEpisodeReviewList(w, args)
 	case "frameworks.generate":
 		s.handleFrameworkGenerate(w, args)
 	case "benchmark.matrix":
@@ -706,7 +714,7 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "resolver.parse":
 		s.handleResolverParse(w, args)
 	case "resolver.resolve":
-		s.handleResolverResolve(w, args)
+		s.handleResolverResolveWithCDP(w, args)
 	case "resolver.resolveCreator":
 		s.handleResolverResolveCreator(w, args)
 	case "settings.testProvider":

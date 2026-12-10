@@ -1,0 +1,471 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/store"
+)
+
+// ---------- episode reviews (upstream maitian/review.ts 的 Go 移植，数据源映射到 Go v5 表) ----------
+
+type ReviewSnapshotRow struct {
+	Platform       string  `json:"platform"`
+	PlatformItemID string  `json:"platformItemId"`
+	Title          string  `json:"title"`
+	PublishedAt    *string `json:"publishedAt"`
+	Views          *int64  `json:"views"`
+	Likes          *int64  `json:"likes"`
+	Collects       *int64  `json:"collects"`
+	Comments       *int64  `json:"comments"`
+	Shares         *int64  `json:"shares"`
+}
+
+type loadedReviewRow struct {
+	ReviewSnapshotRow
+	Days      int
+	CreatedAt time.Time
+}
+
+type PlatformReviewSlice struct {
+	Platform       string   `json:"platform"`
+	Label          string   `json:"label"`
+	Views          int64    `json:"views"`
+	SharePct       float64  `json:"sharePct"`
+	EngagementRate *float64 `json:"engagementRate"`
+	DeltaPct       *float64 `json:"deltaPct"`
+}
+
+type EpisodeReviewSummary struct {
+	MilestoneDay       int                   `json:"milestoneDay"`
+	GeneratedAt        string                `json:"generatedAt"`
+	WorkCount          int                   `json:"workCount"`
+	TotalViews         int64                 `json:"totalViews"`
+	Platforms          []PlatformReviewSlice `json:"platforms"`
+	TopWorks           []map[string]any      `json:"topWorks"`
+	PreviousTotalViews int64                 `json:"previousTotalViews"`
+	DeltaPct           *float64              `json:"deltaPct"`
+}
+
+var reviewPlatformLabels = map[string]string{
+	"douyin": "抖音", "xiaohongshu": "小红书", "bilibili": "B站", "channels": "视频号",
+	"wechat": "公众号", "youtube": "YouTube", "x": "X",
+}
+
+func reviewSum(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// buildReviewSummary 同龄复盘纯算法：按平台汇总播放占比、互动率，并与上一期同天数据比较涨跌幅。
+func buildReviewSummary(current, previous []ReviewSnapshotRow, milestoneDay int, generatedAt time.Time) EpisodeReviewSummary {
+	var totalViews int64
+	for _, row := range current {
+		totalViews += reviewSum(row.Views)
+	}
+	platformSet := map[string]bool{}
+	for _, row := range current {
+		platformSet[row.Platform] = true
+	}
+	slices := []PlatformReviewSlice{}
+	for platform := range platformSet {
+		var views, likes, comments, shares, previousViews int64
+		for _, row := range current {
+			if row.Platform == platform {
+				views += reviewSum(row.Views)
+				likes += reviewSum(row.Likes)
+				comments += reviewSum(row.Comments)
+				shares += reviewSum(row.Shares)
+			}
+		}
+		for _, row := range previous {
+			if row.Platform == platform {
+				previousViews += reviewSum(row.Views)
+			}
+		}
+		sharePct := 0.0
+		if totalViews > 0 {
+			sharePct = round1(float64(views) / float64(totalViews) * 100)
+		}
+		var engagementRate *float64
+		if views > 0 {
+			v := round2(float64(likes+comments+shares) / float64(views) * 100)
+			engagementRate = &v
+		}
+		var deltaPct *float64
+		if previousViews > 0 {
+			v := round1(float64(views-previousViews) / float64(previousViews) * 100)
+			deltaPct = &v
+		}
+		label := reviewPlatformLabels[platform]
+		if label == "" {
+			label = platform
+		}
+		slices = append(slices, PlatformReviewSlice{
+			Platform: platform, Label: label, Views: views, SharePct: sharePct,
+			EngagementRate: engagementRate, DeltaPct: deltaPct,
+		})
+	}
+	sort.SliceStable(slices, func(i, j int) bool { return slices[i].Views > slices[j].Views })
+	var previousTotalViews int64
+	for _, row := range previous {
+		previousTotalViews += reviewSum(row.Views)
+	}
+	sorted := append([]ReviewSnapshotRow{}, current...)
+	sort.SliceStable(sorted, func(i, j int) bool { return reviewSum(sorted[i].Views) > reviewSum(sorted[j].Views) })
+	topWorks := []map[string]any{}
+	for _, row := range sorted {
+		if row.Views == nil {
+			continue
+		}
+		topWorks = append(topWorks, map[string]any{"platform": row.Platform, "title": row.Title, "views": row.Views})
+		if len(topWorks) >= 5 {
+			break
+		}
+	}
+	worksSet := map[string]bool{}
+	for _, row := range current {
+		worksSet[row.Platform+":"+row.PlatformItemID] = true
+	}
+	var deltaPct *float64
+	if previousTotalViews > 0 {
+		v := round1(float64(totalViews-previousTotalViews) / float64(previousTotalViews) * 100)
+		deltaPct = &v
+	}
+	return EpisodeReviewSummary{
+		MilestoneDay: milestoneDay, GeneratedAt: generatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+		WorkCount: len(worksSet), TotalViews: totalViews, Platforms: slices,
+		TopWorks: topWorks, PreviousTotalViews: previousTotalViews, DeltaPct: deltaPct,
+	}
+}
+
+func parseReviewDate(value string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.000Z", "2006-01-02"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func (s *Server) loadReviewSnapshots() ([]loadedReviewRow, error) {
+	rows, err := s.Store.DB.Query(
+		`SELECT c.platform, s.platform_item_id, w.title, w.published_at, s.stat_date,
+		 s.views, s.likes, s.collects, s.comments, s.shares, s.collected_at
+		 FROM work_metric_snapshots s
+		 JOIN channel_works w ON w.channel_account_id = s.channel_account_id AND w.platform_item_id = s.platform_item_id
+		 JOIN channel_accounts c ON c.id = s.channel_account_id
+		 ORDER BY s.collected_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []loadedReviewRow{}
+	for rows.Next() {
+		var platform, itemID, title, statDate, collectedAt string
+		var published sql.NullString
+		var views, likes, collects, comments, shares sql.NullInt64
+		if err := rows.Scan(&platform, &itemID, &title, &published, &statDate,
+			&views, &likes, &collects, &comments, &shares, &collectedAt); err != nil {
+			return nil, err
+		}
+		row := loadedReviewRow{Days: -1}
+		row.Platform = platform
+		row.PlatformItemID = itemID
+		row.Title = title
+		row.PublishedAt = scanNullableString(published)
+		row.Views = nullIntPtrVal(views)
+		row.Likes = nullIntPtrVal(likes)
+		row.Collects = nullIntPtrVal(collects)
+		row.Comments = nullIntPtrVal(comments)
+		row.Shares = nullIntPtrVal(shares)
+		if t, ok := parseReviewDate(collectedAt); ok {
+			row.CreatedAt = t
+		}
+		if published.Valid {
+			if pubTime, ok := parseReviewDate(published.String); ok {
+				if statTime, ok := parseReviewDate(statDate); ok {
+					days := int(statTime.Sub(pubTime).Hours() / 24)
+					if days < 0 {
+						days = 0
+					}
+					row.Days = days
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func nullIntPtrVal(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+func reviewCurrentRows(all []loadedReviewRow, milestoneDay int, now time.Time) []ReviewSnapshotRow {
+	out := []ReviewSnapshotRow{}
+	if milestoneDay != 0 {
+		cutoff := now.Add(-7 * 24 * time.Hour)
+		for _, row := range all {
+			if row.Days == milestoneDay && !row.CreatedAt.Before(cutoff) {
+				out = append(out, row.ReviewSnapshotRow)
+			}
+		}
+		return out
+	}
+	cutoff := now.Add(-7 * 24 * time.Hour)
+	latest := map[string]loadedReviewRow{}
+	order := []string{}
+	for _, row := range all {
+		if row.PublishedAt == nil {
+			continue
+		}
+		published, ok := parseReviewDate(*row.PublishedAt)
+		if !ok || published.Before(cutoff) {
+			continue
+		}
+		key := row.Platform + ":" + row.PlatformItemID
+		if existing, ok := latest[key]; !ok || row.Days > existing.Days {
+			if !ok {
+				order = append(order, key)
+			}
+			latest[key] = row
+		}
+	}
+	for _, key := range order {
+		out = append(out, latest[key].ReviewSnapshotRow)
+	}
+	return out
+}
+
+func reviewPreviousRows(all []loadedReviewRow, current []ReviewSnapshotRow, milestoneDay int) []ReviewSnapshotRow {
+	platformSet := map[string]bool{}
+	for _, row := range current {
+		platformSet[row.Platform] = true
+	}
+	previous := []ReviewSnapshotRow{}
+	for platform := range platformSet {
+		var earliest *time.Time
+		currentIDs := map[string]bool{}
+		for _, row := range current {
+			if row.Platform != platform {
+				continue
+			}
+			currentIDs[row.PlatformItemID] = true
+			if row.PublishedAt != nil {
+				if t, ok := parseReviewDate(*row.PublishedAt); ok {
+					if earliest == nil || t.Before(*earliest) {
+						tt := t
+						earliest = &tt
+					}
+				}
+			}
+		}
+		if earliest == nil {
+			continue
+		}
+		candidates := []loadedReviewRow{}
+		for _, row := range all {
+			if row.Platform != platform || currentIDs[row.PlatformItemID] {
+				continue
+			}
+			if milestoneDay != 0 && row.Days != milestoneDay {
+				continue
+			}
+			if row.PublishedAt == nil {
+				continue
+			}
+			published, ok := parseReviewDate(*row.PublishedAt)
+			if !ok || !published.Before(*earliest) {
+				continue
+			}
+			candidates = append(candidates, row)
+		}
+		sort.SliceStable(candidates, func(i, j int) bool {
+			ti, _ := parseReviewDate(*candidates[i].PublishedAt)
+			tj, _ := parseReviewDate(*candidates[j].PublishedAt)
+			return tj.Before(ti)
+		})
+		if len(candidates) > 0 {
+			previous = append(previous, candidates[0].ReviewSnapshotRow)
+		}
+	}
+	return previous
+}
+
+func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	milestoneDay := 0
+	if v, ok := obj["milestoneDay"].(float64); ok {
+		milestoneDay = int(v)
+	} else if len(args) > 0 {
+		var n int
+		_ = json.Unmarshal(args[0], &n)
+		milestoneDay = n
+	}
+	if milestoneDay != 0 && milestoneDay != 1 && milestoneDay != 3 && milestoneDay != 7 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "复盘节点仅支持 1 / 3 / 7 天或 0（周报）。")
+		return
+	}
+	projectID := strField(obj, "projectId")
+	all, err := s.loadReviewSnapshots()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	now := time.Now()
+	current := reviewCurrentRows(all, milestoneDay, now)
+	if len(current) == 0 {
+		msg := fmt.Sprintf("还没有发布后第 %d 天的作品快照；请保持每日采集。", milestoneDay)
+		if milestoneDay == 0 {
+			msg = "近 7 天没有已发布作品的快照，无法生成周报。"
+		}
+		s.writeErr(w, "ERR_NOT_FOUND", msg)
+		return
+	}
+	previous := reviewPreviousRows(all, current, milestoneDay)
+	summary := buildReviewSummary(current, previous, milestoneDay, now)
+
+	var aiInsight map[string]any
+	var aiError *string
+	if s.AI != nil {
+		summaryJSON, _ := json.MarshalIndent(summary, "", "  ")
+		obj2, _, aerr := s.AI.CompleteJSON(context.Background(), "chat",
+			"你是 MediaDesk 的编导复盘教练。根据真实同龄复盘数据给出结论、洞察与下一步动作。\n只使用给定数据，不编造播放量、粉丝或平台规则。\n输出严格 JSON：{\"conclusion\":\"\",\"insights\":[\"\"],\"actions\":[\"\"]}；insights 3-5 条，actions 2-5 条。",
+			"复盘数据：\n"+string(summaryJSON), 2500)
+		if aerr != nil {
+			msg := aerr.Error()
+			aiError = &msg
+		} else {
+			insights := anySlice(obj2["insights"])
+			actions := anySlice(obj2["actions"])
+			conclusion := textOf(obj2["conclusion"])
+			valid := len([]rune(conclusion)) >= 10 && len(insights) >= 3 && len(insights) <= 5 && len(actions) >= 2 && len(actions) <= 5
+			if valid {
+				aiInsight = obj2
+			} else {
+				msg := "AI 返回的复盘洞察结构不完整，已保留确定性复盘。"
+				aiError = &msg
+			}
+		}
+	}
+	notified := false
+	if obj["notify"] == true {
+		var cfg map[string]any
+		webhook := ""
+		if ok, _ := s.Store.GetSetting("feishu.config", &cfg); ok && cfg != nil {
+			if v, ok := cfg["webhook"].(string); ok {
+				webhook = v
+			}
+		}
+		if webhook != "" {
+			dayLabel := fmt.Sprintf("%d", milestoneDay)
+			if milestoneDay == 0 {
+				dayLabel = "7"
+			}
+			deltaText := "暂无上一期数据"
+			if summary.DeltaPct != nil {
+				sign := "+"
+				if *summary.DeltaPct < 0 {
+					sign = ""
+				}
+				if *summary.DeltaPct == 0 {
+					sign = ""
+				}
+				deltaText = fmt.Sprintf("%s%v%%", sign, *summary.DeltaPct)
+			}
+			lines := []string{
+				fmt.Sprintf("第 %s 天复盘 · 总播放 %d", dayLabel, summary.TotalViews),
+				"",
+				fmt.Sprintf("作品数：%d", summary.WorkCount),
+				fmt.Sprintf("总播放：%d", summary.TotalViews),
+				"同龄对比：" + deltaText,
+			}
+			for _, slice := range summary.Platforms {
+				lines = append(lines, fmt.Sprintf("- %s：%d 播放（%v%%）", slice.Label, slice.Views, slice.SharePct))
+			}
+			sent, _ := analytics.NotifyFeishu(strings.Join(lines, "\n"), webhook)
+			notified = sent
+		}
+	}
+	id := newUUID()
+	nowISO := store.NowISO()
+	var projectArg, insightArg any
+	if projectID != "" {
+		projectArg = projectID
+	}
+	if aiInsight != nil {
+		data, _ := json.Marshal(aiInsight)
+		insightArg = string(data)
+	}
+	summaryJSON, _ := json.Marshal(summary)
+	notifiedInt := 0
+	if notified {
+		notifiedInt = 1
+	}
+	if _, err := s.Store.DB.Exec(
+		`INSERT INTO episode_reviews (id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		id, projectArg, milestoneDay, string(summaryJSON), insightArg, notifiedInt, nowISO); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{
+		"id": id, "projectId": projectArg, "milestoneDay": milestoneDay,
+		"summary": summary, "aiInsight": aiInsight, "aiError": aiError,
+		"notifiedFeishu": notified, "createdAt": nowISO,
+	})
+}
+
+func (s *Server) handleEpisodeReviewList(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	projectID := strField(obj, "projectId")
+	query := `SELECT id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at
+		FROM episode_reviews`
+	params := []any{}
+	if projectID != "" {
+		query += " WHERE project_id = ?"
+		params = append(params, projectID)
+	}
+	query += " ORDER BY created_at DESC"
+	rows, err := s.Store.DB.Query(query, params...)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var id, summaryRaw, createdAt string
+		var projID, insightRaw sql.NullString
+		var milestoneDay, notifiedInt int
+		if rows.Scan(&id, &projID, &milestoneDay, &summaryRaw, &insightRaw, &notifiedInt, &createdAt) != nil {
+			continue
+		}
+		var summary any
+		_ = json.Unmarshal([]byte(summaryRaw), &summary)
+		var insight any
+		if insightRaw.Valid {
+			_ = json.Unmarshal([]byte(insightRaw.String), &insight)
+		}
+		out = append(out, map[string]any{
+			"id": id, "projectId": scanNullableString(projID), "milestoneDay": milestoneDay,
+			"summary": summary, "aiInsight": insight,
+			"notifiedFeishu": notifiedInt != 0, "createdAt": createdAt,
+		})
+	}
+	writeOK(w, out)
+}

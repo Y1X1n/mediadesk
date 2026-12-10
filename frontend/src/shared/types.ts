@@ -146,6 +146,46 @@ export interface BenchmarkComparisonDto {
   report: ComparisonReportDto;
   createdAt: string;
 }
+export interface FaststartDto {
+  atomOrder: string[];
+  moovBeforeMdat: boolean;
+  isFaststart: boolean;
+}
+export interface MaitianExportResultDto {
+  dirRelPath: string;
+  absoluteDir: string;
+  files: string[];
+  warnings: string[];
+  publishJson: Record<string, unknown>;
+  faststart: FaststartDto | null;
+  videoPath: string | null;
+}
+export interface EpisodeReviewDto {
+  id: string;
+  projectId: string | null;
+  milestoneDay: number;
+  summary: {
+    milestoneDay: number;
+    generatedAt: string;
+    workCount: number;
+    totalViews: number;
+    platforms: Array<{
+      platform: string;
+      label: string;
+      views: number;
+      sharePct: number;
+      engagementRate: number | null;
+      deltaPct: number | null;
+    }>;
+    topWorks: Array<{ platform: string; title: string; views: number | null }>;
+    previousTotalViews: number;
+    deltaPct: number | null;
+  };
+  aiInsight: { conclusion: string; insights: string[]; actions: string[] } | null;
+  aiError?: string | null;
+  notifiedFeishu: boolean;
+  createdAt: string;
+}
 export interface ResearchConfigDto {
   searxngBaseUrl: string;
   order: string[];
@@ -1399,6 +1439,14 @@ export interface MediadeskApi {
     }): Promise<IpcResult<BenchmarkCompareResultDto>>;
     comparisons(): Promise<IpcResult<BenchmarkComparisonDto[]>>;
   };
+  reviews: {
+    generate(input: {
+      milestoneDay: number;
+      projectId?: string | null;
+      notify?: boolean;
+    }): Promise<IpcResult<EpisodeReviewDto>>;
+    list(projectId?: string): Promise<IpcResult<EpisodeReviewDto[]>>;
+  };
   portal: {
     collect(
       id: string,
@@ -1711,6 +1759,15 @@ export interface MediadeskApi {
       projectId: string,
       platform: string,
     ): Promise<IpcResult<PlatformExportResultDto>>;
+    exportMaitian(input: {
+      projectId: string;
+      videoAssetId?: string | null;
+      schedule?: string | null;
+    }): Promise<IpcResult<MaitianExportResultDto>>;
+    fixFaststart(input: {
+      projectId: string;
+      relPath: string;
+    }): Promise<IpcResult<{ outputRelPath: string; faststart: FaststartDto }>>;
     records(projectId?: string): Promise<IpcResult<PublishRecordDto[]>>;
     createRecord(input: {
       projectId: string;

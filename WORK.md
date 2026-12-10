@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 7 完成；下一步：benchmark 对比 / research 搜索抓取 / 发布准备）
+- **当前活动里程碑**：无（里程碑 10 完成：上游 v6.1 增量全部复刻；下一步为发布准备：签名/公证/自动更新）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -23,7 +23,10 @@
 - [x] 里程碑 5：AI 原生化（Go 供应商客户端 + 工具循环替换 Node 边车）+ Full 模式独立审计签收（2026-12-10 通过；AI 剪辑计划按用户要求暂缓，订阅 OAuth 后置）
 - [x] 里程碑 6：上游 v6.1 能力 Go 化（clean-room 自有实现）：human-gate 三段式判定、YouTube/X 作品采集并入统一 Capture、平台体检 `platformDoctor` 与一键同步 `syncAll`、14 源全网热点引擎（落现有 news 表，schema 不变）、作品明细弹窗（封面/发布时间/指标/快照趋势）与采集表发布时间列（2026-12-10 验收通过）
 - [x] 里程碑 7：文案框架库 Go 化（用户自有上游 `frameworks/` 模块移植）：迁移 v6 新增 `copy_frameworks` 表 + `projects.framework_id/fact_inputs_json`、8 个内置框架数据播种（幂等）、CRUD/复制/禁删内置、槽位占比=100 校验、由拆解报告沉淀框架（适配 Go 拆解形状）、必填事实拦截式框架生成（3 版落盘 + 主稿 + 挂接项目）、前端「文案框架库」页（2026-12-10 验收通过）
+- [x] 里程碑 8：benchmark 对比 Go 化：迁移 v7 新增 `benchmark_comparisons`/`episode_reviews` 表；确定性对比矩阵（中位点赞/爆款率/评赞比/近30天/最优账号）+ AI 对比报告（校验框架 ID、落库可查历史）、对标页勾选对比 UI（2026-12-10 验收通过）
+- [x] 里程碑 9：research Go 化：自研 readability 正文提取移植、HTTP 直连优先+专用 Chromium 渲染兜底全文抓取、搜索后端链（SearXNG→Chromium 多引擎顺延→DeepSeek，attempts 如实记录）、抓取存入选题素材库、资料搜索页（2026-12-10 验收通过）
+- [x] 里程碑 10：resolver 深解析 + 麦田导出/复盘 Go 化：页面脚本深解析（抖音 RENDER_DATA/图标指标、小红书 `__INITIAL_STATE__`、YouTube ytInitial*+字幕轨）经 CDP 门面接入 `resolver.resolve`（B站/YouTube 官方优先、失败回退、验证拦截直报）；麦田 `publish.json` v1+发布素材.md 导出、MP4 faststart 检查/一键修复；同龄复盘（1/3/7 天与周报，确定性汇总+可选 AI 洞察+飞书通知，数据源映射 Go v5 快照表）；发布页导出与复盘 UI（2026-12-10 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）
-- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过（含框架库单测：8 内置播种幂等/槽位 100 校验/复制/禁删内置/缺事实先拦截/无 AI 判未支持、热点解析器单测、真实 Chrome 主世界注入冒烟）；二进制 24M；临时工作区 serve 冒烟：frameworks.list 返回 8 内置（槽位合计均 100）；残留：订阅 OAuth 与 AI 剪辑计划按用户要求暂缓；上游剩余待复刻：benchmark 对比报告、research 多后端搜索/抓取、resolver 页面内嵌 JSON 深度解析、maitian publish.json 导出与 episode 复盘表
+- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过（新增：benchmark 矩阵确定性单测、readability 提取单测、publish.json 字段口径/快启盒解析/深解析归一化/同龄复盘与无视频导出集成单测）；二进制 25M；临时工作区 serve 冒烟：publish.exportMaitian 真实落盘 publish.json+发布素材.md（无视频时 warnings 如实列明）、reviews 无快照时 ERR_NOT_FOUND；chromium 搜索在本沙箱被搜索引擎安全验证拦截时如实报 ERR_NEEDS_HUMAN_ACTION 并顺延后端；残留：订阅 OAuth 与 AI 剪辑计划按用户要求暂缓，上游 v6.1 增量（wave1–5+门禁）已全部复刻进 Go，剩余差异为存储映射（maitian_*/hotspot_* 专表映射到 Go v5 既有表）与 benchmark 的页面接口采集层（现有 DOM 采集路径覆盖）
