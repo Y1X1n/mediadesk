@@ -1,6 +1,8 @@
 import type {
   CompareResultDto,
   HotspotAnglesResultDto,
+  MaitianLoginPollDto,
+  PlatformSyncResultDto,
   HotspotConfigDto,
   HotspotItemDto,
   HotspotRefreshResultDto,
@@ -171,6 +173,11 @@ export const apiV6 = {
       apiPost<WorkCollectResultDto[]>('/api/maitian/collect/works', {
         ...(platforms === undefined ? {} : { platforms }),
       }),
+    syncPlatform: (platform: string) =>
+      apiPost<PlatformSyncResultDto>(`/api/maitian/sync/${encodeURIComponent(platform)}`),
+    syncAll: () => apiPost<PlatformSyncResultDto[]>('/api/maitian/sync-all'),
+    loginPoll: (platform: string) =>
+      apiGet<MaitianLoginPollDto>(`/api/maitian/login-poll/${encodeURIComponent(platform)}`),
     works: () => apiGet<MaitianWorkDto[]>('/api/maitian/works'),
     reviews: (projectId?: string | null) => {
       const query =

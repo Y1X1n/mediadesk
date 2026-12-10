@@ -46,7 +46,7 @@ export function ChannelsOverviewPage(): ReactNode {
   const [overview, setOverview] = useState<AnalyticsOverviewDto | null>(null);
   const [platforms, setPlatforms] = useState<MaitianPlatformStateDto[]>([]);
   const [reviews, setReviews] = useState<EpisodeReviewDto[]>([]);
-  const [busy, setBusy] = useState<number | 'load' | null>(null);
+  const [busy, setBusy] = useState<string | number | null>(null);
 
   const load = useCallback(async () => {
     setBusy('load');
@@ -69,6 +69,60 @@ export function ChannelsOverviewPage(): ReactNode {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    const refresh = (): void => {
+      void load();
+    };
+    window.addEventListener('mediadesk:channels-updated', refresh);
+    return () => {
+      window.removeEventListener('mediadesk:channels-updated', refresh);
+    };
+  }, [load]);
+
+  const syncAll = async (): Promise<void> => {
+    setBusy('sync-all');
+    try {
+      const results = await unwrap(apiV6.maitian.syncAll());
+      await load();
+      const loggedIn = results.filter((item) => item.check.status === 'logged_in');
+      toast.notify(
+        `一键同步完成：${loggedIn.length}/${results.length} 个平台已登录并刷新总览。`,
+        loggedIn.length > 0 ? 'success' : 'error',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const syncPlatform = async (platform: MaitianPlatformStateDto['platform']): Promise<void> => {
+    setBusy(`sync-${platform}`);
+    try {
+      const result = await unwrap(apiV6.maitian.syncPlatform(platform));
+      await load();
+      toast.notify(
+        result.check.status === 'logged_in'
+          ? `${result.label}已同步：粉丝 ${result.followers?.total ?? '—'}，作品 ${result.works?.collected ?? 0} 条。`
+          : `${result.label}：${result.check.reason ?? '未登录'}`,
+        result.check.status === 'logged_in' ? 'success' : 'error',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const goLogin = async (platform: MaitianPlatformStateDto['platform']): Promise<void> => {
+    try {
+      await unwrap(apiV6.maitian.login(platform));
+      toast.notify('已打开专用 Chromium 登录页，请本人完成登录。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
 
   const generate = async (milestoneDay: number): Promise<void> => {
     setBusy(milestoneDay);
@@ -148,6 +202,14 @@ export function ChannelsOverviewPage(): ReactNode {
                 variant="primary"
                 size="sm"
                 disabled={busy !== null}
+                onClick={() => void syncAll()}
+              >
+                {busy === 'sync-all' ? '同步中…' : '一键同步已登录渠道'}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy !== null}
                 onClick={() => void load()}
               >
                 {busy === 'load' ? '刷新中…' : '刷新数据'}
@@ -197,10 +259,32 @@ export function ChannelsOverviewPage(): ReactNode {
                       {num(channel?.followers ?? null)}
                     </div>
                     <div className="text-xs muted">
+                      粉丝 · 作品 {platform.workCount} 条
+                    </div>
+                    <div className="text-xs muted">
+                      {channel?.handleName ?? platform.accountNickname ?? '未读取到昵称'}
+                    </div>
+                    <div className="text-xs muted">
                       {channel?.lastSyncedAt === null || channel?.lastSyncedAt === undefined
                         ? '无快照'
                         : formatDateTime(channel.lastSyncedAt)}
                     </div>
+                    <Button
+                      variant={platform.loginStatus === 'logged_in' ? 'secondary' : 'primary'}
+                      size="sm"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        void (platform.loginStatus === 'logged_in'
+                          ? syncPlatform(platform.platform)
+                          : goLogin(platform.platform))
+                      }
+                    >
+                      {busy === `sync-${platform.platform}`
+                        ? '同步中…'
+                        : platform.loginStatus === 'logged_in'
+                          ? '立即同步'
+                          : '去登录'}
+                    </Button>
                   </div>
                 );
               })}

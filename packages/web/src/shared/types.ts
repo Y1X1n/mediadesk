@@ -1716,9 +1716,30 @@ export interface MaitianPlatformStateDto {
   enabled: boolean;
   loginStatus: 'logged_in' | 'logged_out' | 'unknown';
   accountNickname: string | null;
+  platformUid: string | null;
+  avatarUrl: string | null;
+  followers: number | null;
+  workCount: number;
   lastCheckedAt: string | null;
+  lastSyncedAt: string | null;
   lastError: string | null;
   updatedAt: string;
+}
+
+export interface MaitianLoginPollDto {
+  platform: MaitianPlatformDto;
+  loggedIn: boolean;
+  url: string | null;
+}
+
+export interface PlatformSyncResultDto {
+  platform: MaitianPlatformDto;
+  label: string;
+  check: { status: 'logged_in' | 'logged_out' | 'unknown'; nickname: string | null; reason: string | null };
+  followers: { total: number; historyDays: number; error: string | null } | null;
+  works: { collected: number; inserted: number; error: string | null } | null;
+  channelAccountId: string | null;
+  syncedAt: string;
 }
 
 export interface DoctorResultDto {

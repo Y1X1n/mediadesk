@@ -45,6 +45,20 @@ export async function handleMaitianRoutes(
       sendOk(res, await ctx.engine.maitian.openLogin(loginMatch[1] ?? ''));
       return true;
     }
+    const loginPollMatch = /^\/api\/maitian\/login-poll\/([^/]+)$/.exec(pathname);
+    if (loginPollMatch !== null && req.method === 'GET') {
+      sendOk(res, await ctx.engine.maitian.loginPoll(loginPollMatch[1] ?? ''));
+      return true;
+    }
+    const syncMatch = /^\/api\/maitian\/sync\/([^/]+)$/.exec(pathname);
+    if (syncMatch !== null && req.method === 'POST') {
+      sendOk(res, await ctx.engine.maitian.syncPlatform(syncMatch[1] ?? ''));
+      return true;
+    }
+    if (pathname === '/api/maitian/sync-all' && req.method === 'POST') {
+      sendOk(res, await ctx.engine.maitian.syncAll());
+      return true;
+    }
     if (pathname === '/api/maitian/doctor' && req.method === 'POST') {
       const body = await readJsonBody(req);
       sendOk(res, await ctx.engine.maitian.runDoctor(platformsOf(body)));

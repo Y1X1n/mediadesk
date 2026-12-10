@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   FeishuInfoDto,
   MaitianPlatformDto,
@@ -40,6 +40,13 @@ export function PlatformLoginPage(): ReactNode {
     autoReview: true,
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const [loginGuide, setLoginGuide] = useState<Record<string, boolean>>({});
+  const [browserStatus, setBrowserStatus] = useState<{
+    running: boolean;
+    port: number;
+    profileDir: string;
+  } | null>(null);
+  const pollTimers = useRef<Record<string, number>>({});
   const [projectId, setProjectId] = useState('');
   const [assets, setAssets] = useState<MediaAssetDto[]>([]);
   const [videoAssetId, setVideoAssetId] = useState('');
@@ -87,7 +94,23 @@ export function PlatformLoginPage(): ReactNode {
     void loadWorks();
     void loadFeishu();
     void loadSchedule();
+    void (async () => {
+      try {
+        setBrowserStatus(await unwrap(apiV6.settings.browserStatus()));
+      } catch {
+        setBrowserStatus(null);
+      }
+    })();
   }, [loadPlatforms, loadWorks, loadFeishu, loadSchedule]);
+
+  useEffect(
+    () => () => {
+      for (const timer of Object.values(pollTimers.current)) {
+        window.clearInterval(timer);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (projectId.length === 0) {
@@ -128,11 +151,105 @@ export function PlatformLoginPage(): ReactNode {
     }
   };
 
+  const stopPolling = (platform: string): void => {
+    const timer = pollTimers.current[platform];
+    if (timer !== undefined) {
+      window.clearInterval(timer);
+      delete pollTimers.current[platform];
+    }
+  };
+
+  const syncOne = async (platform: MaitianPlatformDto): Promise<void> => {
+    setBusy(`sync-${platform}`);
+    try {
+      const result = await unwrap(apiV6.maitian.syncPlatform(platform));
+      await loadPlatforms();
+      await loadWorks();
+      window.dispatchEvent(new Event('mediadesk:channels-updated'));
+      if (result.check.status !== 'logged_in') {
+        toast.notify(`${result.label}：${result.check.reason ?? '未登录'}`, 'error');
+        return;
+      }
+      const parts: string[] = [];
+      if (result.followers !== null) {
+        if (result.followers.error !== null) {
+          parts.push(`粉丝失败：${result.followers.error}`);
+        } else {
+          parts.push(
+            `粉丝 ${result.followers.total.toLocaleString('zh-CN')}${result.followers.historyDays > 0 ? `（补齐 ${result.followers.historyDays} 天趋势）` : ''}`,
+          );
+        }
+      }
+      if (result.works !== null) {
+        if (result.works.error !== null) {
+          parts.push(`作品失败：${result.works.error}`);
+        } else {
+          parts.push(`作品 ${result.works.collected} 条（新增 ${result.works.inserted}）`);
+        }
+      }
+      toast.notify(`${result.label}同步完成：${parts.join('，') || '无新增数据'}`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const syncAll = async (): Promise<void> => {
+    setBusy('sync-all');
+    try {
+      const results = await unwrap(apiV6.maitian.syncAll());
+      await loadPlatforms();
+      await loadWorks();
+      window.dispatchEvent(new Event('mediadesk:channels-updated'));
+      const loggedIn = results.filter((item) => item.check.status === 'logged_in');
+      const failed = results.filter((item) => item.check.status !== 'logged_in');
+      toast.notify(
+        `一键同步完成：${loggedIn.length}/${results.length} 个平台已登录${failed.length > 0 ? `，未登录 ${failed.map((item) => item.label).join('、')}` : ''}。`,
+        loggedIn.length > 0 ? 'success' : 'error',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const startLoginPolling = (platform: MaitianPlatformDto): void => {
+    stopPolling(platform);
+    let elapsedMs = 0;
+    const timer = window.setInterval(() => {
+      elapsedMs += 4000;
+      void (async () => {
+        try {
+          const poll = await unwrap(apiV6.maitian.loginPoll(platform));
+          if (poll.loggedIn) {
+            stopPolling(platform);
+            setLoginGuide((current) => ({ ...current, [platform]: false }));
+            toast.notify(`检测到已登录，正在自动同步 ${platform} …`, 'success');
+            await syncOne(platform);
+          }
+        } catch {
+          // 轮询失败继续等待，不打扰用户扫码。
+        }
+        if (elapsedMs >= 180_000) {
+          stopPolling(platform);
+        }
+      })();
+    }, 4000);
+    pollTimers.current[platform] = timer;
+  };
+
   const openLogin = async (platform: MaitianPlatformDto): Promise<void> => {
     setBusy(`login-${platform}`);
     try {
       await unwrap(apiV6.maitian.login(platform));
-      toast.notify('已把专用 Chrome 切到登录页，请本人扫码/登录一次。', 'success');
+      setLoginGuide((current) => ({ ...current, [platform]: true }));
+      toast.notify(
+        '请在刚弹出的『MediaDesk 专用浏览器』窗口内完成登录（检测到进入后台后将自动同步）。',
+        'success',
+      );
+      startLoginPolling(platform);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -284,6 +401,14 @@ export function PlatformLoginPage(): ReactNode {
           <>
             <Button
               variant="primary"
+              data-testid="maitian-sync-all"
+              disabled={busy !== null}
+              onClick={() => void syncAll()}
+            >
+              {busy === 'sync-all' ? '同步中…' : '一键体检并同步全部'}
+            </Button>
+            <Button
+              variant="secondary"
               data-testid="maitian-doctor"
               disabled={busy !== null}
               onClick={() => void doctor()}
@@ -308,6 +433,22 @@ export function PlatformLoginPage(): ReactNode {
         }
       />
       <div className="page-canvas" style={{ padding: '4px 24px 24px', overflow: 'auto' }}>
+        <section className="maitian-panel" style={{ marginBottom: 12 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>专用 Chromium</strong>
+            <span
+              className={`badge ${browserStatus?.running === true ? 'is-success' : 'is-warning'}`}
+            >
+              {browserStatus?.running === true
+                ? `运行中 · 127.0.0.1:${browserStatus.port}`
+                : '未启动'}
+            </span>
+          </div>
+          <div className="field-hint is-warning">
+            请在弹出的『MediaDesk 专用浏览器』窗口内登录，不要在系统默认浏览器登录；本应用只操作
+            ~/.mediadesk/chrome-profile 隔离目录，绝不读取日常浏览器 Cookie。
+          </div>
+        </section>
         <div className="maitian-grid" data-testid="maitian-platform-grid">
           {platforms.map((platform) => {
             const badge = statusBadge(platform.loginStatus);
@@ -321,10 +462,17 @@ export function PlatformLoginPage(): ReactNode {
                   {platform.accountNickname ?? '未读取到账号昵称'}
                 </div>
                 <div className="text-xs muted">
+                  粉丝 {platform.followers === null ? '—' : platform.followers.toLocaleString('zh-CN')}{' '}
+                  · 已采集作品 {platform.workCount} 条
+                </div>
+                <div className="text-xs muted">
                   最近体检：
                   {platform.lastCheckedAt === null
                     ? '从未'
                     : formatDateTime(platform.lastCheckedAt)}
+                  {' · '}
+                  最近同步：
+                  {platform.lastSyncedAt === null ? '从未' : formatDateTime(platform.lastSyncedAt)}
                 </div>
                 {platform.lastError === null ? null : (
                   <div className="field-hint is-warning">{platform.lastError}</div>
@@ -336,6 +484,22 @@ export function PlatformLoginPage(): ReactNode {
                     onClick={() => void openLogin(platform.platform)}
                   >
                     去登录
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy !== null || loginGuide[platform.platform] !== true}
+                    onClick={() => void syncOne(platform.platform)}
+                  >
+                    {busy === `sync-${platform.platform}` ? '同步中…' : '我已登录，立即同步'}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => void syncOne(platform.platform)}
+                  >
+                    {busy === `sync-${platform.platform}` ? '同步中…' : '同步数据'}
                   </Button>
                   <Button
                     variant="ghost"
@@ -354,6 +518,20 @@ export function PlatformLoginPage(): ReactNode {
                     启用
                   </label>
                 </div>
+                {loginGuide[platform.platform] === true ? (
+                  <div className="field-hint is-warning">
+                    请在刚弹出的专用 Chromium
+                    窗口中完成登录（检测到进入后台后将自动同步），或完成后点击右侧按钮。
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy !== null}
+                      onClick={() => void syncOne(platform.platform)}
+                    >
+                      我已登录，立即同步
+                    </Button>
+                  </div>
+                ) : null}
               </article>
             );
           })}

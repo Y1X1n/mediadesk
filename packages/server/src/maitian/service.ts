@@ -12,19 +12,33 @@ import { MaitianCollectors } from './collectors.js';
 import { FeishuNotifier } from './feishu.js';
 import { MaitianReviewService } from './review.js';
 import { PublishProjectService } from './publish-export.js';
-import type {
-  DoctorResult,
-  EpisodeReview,
-  FaststartCheck,
-  FollowerCollectResult,
-  MaitianPlatformState,
-  MaitianSchedule,
-  MaitianWork,
-  WorkCollectResultItem,
+import {
+  MAITIAN_PLATFORMS,
+  type DoctorResult,
+  type EpisodeReview,
+  type FaststartCheck,
+  type FollowerCollectResult,
+  type MaitianPlatform,
+  type MaitianPlatformState,
+  type MaitianSchedule,
+  type MaitianWork,
+  type PlatformSyncResult,
+  type WorkCollectResultItem,
 } from './types.js';
 import type { PublishExportResult, PublishExportOptions } from './publish-export.js';
 
 const FEISHU_PROVIDER = 'maitian-feishu';
+
+/** 登录页跳转到创作者后台 URL 的识别规则（仅用于自动检测，不做任何绕过）。 */
+const LOGIN_SUCCESS_PATTERNS: Record<MaitianPlatform, RegExp> = {
+  bilibili: /member\.bilibili\.com/i,
+  douyin: /creator\.douyin\.com\/(?:creator-micro|creator-center)/i,
+  xhs: /creator\.xiaohongshu\.com\/(?!login)/i,
+  channels: /channels\.weixin\.qq\.com\/platform/i,
+  wechat: /mp\.weixin\.qq\.com\/.*[?&]token=/i,
+  youtube: /studio\.youtube\.com\/(?!.*accounts\.google)/i,
+  x: /x\.com\/(?!i\/flow\/login|login)/i,
+};
 
 export interface MaitianServiceDeps {
   db: Db;
@@ -93,6 +107,32 @@ export class MaitianService {
 
   collectWorks(platforms?: string[]): Promise<WorkCollectResultItem[]> {
     return this.collectors.collectWorks(platforms);
+  }
+
+  syncPlatform(platform: string): Promise<PlatformSyncResult> {
+    const definition = MAITIAN_PLATFORMS.find((item) => item.platform === platform);
+    if (definition === undefined) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知平台：${platform}`);
+    }
+    return this.collectors.syncPlatform(definition.platform);
+  }
+
+  syncAll(): Promise<PlatformSyncResult[]> {
+    return this.collectors.syncAll();
+  }
+
+  /** 轻量登录轮询：只读已开标签页 URL，不新开弹窗、不打断扫码。 */
+  async loginPoll(platform: string): Promise<{ platform: MaitianPlatform; loggedIn: boolean; url: string | null }> {
+    const definition = MAITIAN_PLATFORMS.find((item) => item.platform === platform);
+    if (definition === undefined) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知平台：${platform}`);
+    }
+    const targets = await this.deps.getCdp().listOpenTargets();
+    const match = targets.find((target) => target.url.length > 0 && target.url !== 'about:blank');
+    const urls = targets.map((target) => target.url);
+    const pattern = LOGIN_SUCCESS_PATTERNS[definition.platform];
+    const success = urls.find((targetUrl) => pattern.test(targetUrl)) ?? null;
+    return { platform: definition.platform, loggedIn: success !== null, url: success ?? match?.url ?? null };
   }
 
   listWorks(): MaitianWork[] {
@@ -196,8 +236,7 @@ export class MaitianService {
         logger.info('每日自动采集跳过：没有已登录平台');
         return;
       }
-      await this.collectFollowers();
-      await this.collectWorks();
+      await this.collectors.syncAll();
       if (this.deps.getSchedule().autoReview) {
         for (const day of [1, 3, 7]) {
           try {

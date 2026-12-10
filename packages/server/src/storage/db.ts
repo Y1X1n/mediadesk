@@ -481,6 +481,14 @@ CREATE TABLE IF NOT EXISTS maitian_work_snapshots (
 );
 `,
   },
+  {
+    version: 6,
+    sql: `
+-- Migration v6: 麦田平台状态补充 platform_uid / avatar_url（X handle 等自动识别）
+ALTER TABLE maitian_platform_states ADD COLUMN platform_uid TEXT;
+ALTER TABLE maitian_platform_states ADD COLUMN avatar_url TEXT;
+`,
+  },
 ];
 
 export function currentSchemaVersion(db: Db): number {

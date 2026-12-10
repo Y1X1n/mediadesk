@@ -27,7 +27,7 @@ test('v1 数据库无损升级到 v2（新增列与 9 张新表）', async () =>
     db = openDatabase(join(root, 'mediadesk.db'));
     const result = runMigrations(db);
     expect(result.from).toBe(1);
-    expect(result.to).toBe(5);
+    expect(result.to).toBe(6);
 
     const refColumns = db
       .prepare('PRAGMA table_info(references_items)')
