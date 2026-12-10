@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { MediaDeskError, nowIso } from '../infra/errors.js';
-import { numberOrNull, type ResolvedContentItem } from '../resolver/share.js';
+import type { ResolvedContentItem } from '../resolver/share.js';
 import { RadarService, type ReferenceItem } from './service.js';
 import {
   buildMaterialsCsv,
@@ -221,86 +221,59 @@ export class DiscoverRadarService extends RadarService {
       return { column, fetched: items.length, inserted, updated, note: 'GitHub 公开 API 拉取完成' };
     }
     if (column === 'youtube') {
-      const key = (await this.syncDeps?.getYoutubeApiKey?.()) ?? undefined;
-      if (key === undefined || key.trim().length === 0) {
+      const query = options.query ?? 'AI 工具 教程';
+      const searchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+      const response = await fetchImpl(searchUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) {
         throw new MediaDeskError(
-          'ERR_PROVIDER_AUTH',
-          'YouTube 栏目拉新需要 YouTube Data API Key，请先在设置页配置。',
+          'ERR_PROVIDER_REQUEST',
+          `YouTube 公开搜索失败：HTTP ${response.status}`,
         );
       }
-      const query = options.query ?? 'AI 工具 教程';
-      const publishedAfter = new Date(Date.now() - 14 * 86_400_000).toISOString();
-      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&order=viewCount&maxResults=20&publishedAfter=${encodeURIComponent(publishedAfter)}&q=${encodeURIComponent(query)}&key=${encodeURIComponent(key)}`;
-      const searchResponse = await fetchImpl(searchUrl, { signal: AbortSignal.timeout(20_000) });
-      if (!searchResponse.ok)
-        throw new MediaDeskError(
-          'ERR_PROVIDER_REQUEST',
-          `YouTube 搜索失败：HTTP ${searchResponse.status}`,
-        );
-      const searchJson = (await searchResponse.json()) as {
-        items?: Array<{ id?: { videoId?: string }; snippet?: Record<string, unknown> }>;
-      };
-      const ids = (searchJson.items ?? [])
-        .map((item) => item.id?.videoId)
-        .filter((id): id is string => typeof id === 'string');
-      if (ids.length === 0)
-        return { column, fetched: 0, inserted: 0, updated: 0, note: 'YouTube 搜索无结果' };
-      const videosUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(ids.join(','))}&key=${encodeURIComponent(key)}`;
-      const videosResponse = await fetchImpl(videosUrl, { signal: AbortSignal.timeout(20_000) });
-      if (!videosResponse.ok)
-        throw new MediaDeskError(
-          'ERR_PROVIDER_REQUEST',
-          `YouTube 详情失败：HTTP ${videosResponse.status}`,
-        );
-      const videosJson = (await videosResponse.json()) as {
-        items?: Array<{
-          id?: string;
-          snippet?: Record<string, unknown>;
-          statistics?: Record<string, unknown>;
-        }>;
-      };
+      const html = await response.text();
+      const videos = parseYoutubeSearchHtml(html).slice(0, 20);
       let inserted = 0;
       let updated = 0;
-      for (const video of videosJson.items ?? []) {
-        if (typeof video.id !== 'string') continue;
-        const snippet = video.snippet ?? {};
-        const statistics = video.statistics ?? {};
+      for (const video of videos) {
         const before = this.db
           .prepare(
             "SELECT id FROM references_items WHERE source = 'youtube' AND source_item_id = ?",
           )
-          .get<{ id: string }>(video.id);
+          .get<{ id: string }>(video.videoId);
         this.upsertMaterial(
           {
             platform: 'youtube',
             category: 'YouTube',
-            title: typeof snippet['title'] === 'string' ? snippet['title'] : video.id,
-            author: typeof snippet['channelTitle'] === 'string' ? snippet['channelTitle'] : '',
-            url: `https://www.youtube.com/watch?v=${video.id}`,
+            title: video.title,
+            author: video.author,
+            url: `https://www.youtube.com/watch?v=${video.videoId}`,
             coverUrl: null,
             durationSec: null,
-            views: numberOrNull(statistics['viewCount']),
-            likes: numberOrNull(statistics['likeCount']),
+            views: video.views,
+            likes: null,
             collects: null,
-            comments: numberOrNull(statistics['commentCount']),
+            comments: null,
             shares: null,
             fans: null,
-            contentText: typeof snippet['description'] === 'string' ? snippet['description'] : '',
+            contentText: '',
             transcript: null,
             transcriptSource: null,
           },
           'youtube',
-          video.id,
+          video.videoId,
         );
         if (before === undefined) inserted += 1;
         else updated += 1;
       }
       return {
         column,
-        fetched: videosJson.items?.length ?? 0,
+        fetched: videos.length,
         inserted,
         updated,
-        note: 'YouTube Data API 拉取完成',
+        note: 'YouTube 公开页面 ytInitialData 拉取完成（零 API Key）',
       };
     }
     if (column === 'douyin' || column === 'xiaohongshu') {
@@ -370,4 +343,90 @@ export class DiscoverRadarService extends RadarService {
       note: '已从库内筛选对应栏目素材',
     };
   }
+}
+
+interface YoutubePublicVideo {
+  videoId: string;
+  title: string;
+  author: string;
+  views: number | null;
+}
+
+function textRuns(value: unknown): string {
+  if (typeof value !== 'object' || value === null) {
+    return '';
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record['simpleText'] === 'string') {
+    return record['simpleText'].trim();
+  }
+  const runs = Array.isArray(record['runs']) ? record['runs'] : [];
+  return runs
+    .map((run) =>
+      typeof run === 'object' && run !== null && typeof (run as Record<string, unknown>)['text'] === 'string'
+        ? String((run as Record<string, unknown>)['text'])
+        : '',
+    )
+    .join('')
+    .trim();
+}
+
+function numberFromText(text: string): number | null {
+  const match = /([\d.,]+)\s*([万亿KM]?)/i.exec(text.replace(/,/g, ''));
+  if (match?.[1] === undefined) {
+    return null;
+  }
+  const value = Number.parseFloat(match[1]);
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+  const unit = (match[2] ?? '').toLowerCase();
+  const mult = unit === '万' ? 10_000 : unit === '亿' ? 100_000_000 : unit === 'k' ? 1_000 : unit === 'm' ? 1_000_000 : 1;
+  return Math.round(value * mult);
+}
+
+/** 从 YouTube 公开搜索页 HTML 的 ytInitialData 中提取视频列表（零 API Key）。 */
+export function parseYoutubeSearchHtml(html: string): YoutubePublicVideo[] {
+  const match = /var\s+ytInitialData\s*=\s*(\{[\s\S]*?\})\s*;\s*<\/script>/.exec(html);
+  if (match?.[1] === undefined) {
+    return [];
+  }
+  let root: unknown;
+  try {
+    root = JSON.parse(match[1]);
+  } catch {
+    return [];
+  }
+  const results: YoutubePublicVideo[] = [];
+  const seen = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (typeof value !== 'object' || value === null) {
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    const renderer = record['videoRenderer'];
+    if (typeof renderer === 'object' && renderer !== null) {
+      const video = renderer as Record<string, unknown>;
+      const videoId = typeof video['videoId'] === 'string' ? video['videoId'] : '';
+      const title = textRuns(video['title']);
+      if (videoId.length > 0 && title.length > 0 && !seen.has(videoId)) {
+        seen.add(videoId);
+        results.push({
+          videoId,
+          title,
+          author: textRuns(video['ownerText']) || textRuns(video['longBylineText']),
+          views: numberFromText(textRuns(video['viewCountText'])),
+        });
+      }
+    }
+    for (const child of Object.values(record)) {
+      walk(child);
+    }
+  };
+  walk(root);
+  return results;
 }

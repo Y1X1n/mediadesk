@@ -102,7 +102,7 @@ export async function handleResearchRoutes(
             audioUrl: null,
             status: 'ok',
             missingHints: [],
-            sourceLayer: `research:${page.fetchedBy}`,
+            sourceLayer: page.fetchedBy === 'chromium' ? 'chromium' : 'html_meta',
           };
           const reference = ctx.engine.radar.insertResolvedItem(item);
           saved.push({

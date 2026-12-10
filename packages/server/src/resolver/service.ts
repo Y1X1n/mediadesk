@@ -1,18 +1,8 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { SsrfBlockedError, MediaDeskError } from '../infra/errors.js';
-import { safeFetchText } from '../infra/ssrf.js';
-import {
-  mapCustomItem,
-  mapTikhubCreator,
-  mapTikhubItem,
-  resolveBilibiliItem,
-  resolveCustom,
-  resolveTikhub,
-  resolveWechatArticle,
-  resolveYouTubeItem,
-  type AdapterOptions,
-} from './adapters.js';
+import { safeFetch, safeFetchText } from '../infra/ssrf.js';
+import { extractHtmlContent } from '../integrations/deepseek-tools.js';
 import { followRedirects } from './redirect.js';
 import {
   canonicalizeItemUrl,
@@ -25,21 +15,16 @@ import {
   type ResolverPlatform,
   type ResolvedContentItem,
   type ResolvedCreatorProfile,
+  type ShareMetrics,
 } from './share.js';
 
 const execFileAsync = promisify(execFile);
 
-export interface ResolverRuntimeConfig {
-  provider: 'off' | 'tikhub' | 'custom';
-  baseUrl: string;
-  itemEndpointUrl: string;
-  creatorEndpointUrl: string;
-}
-
+/**
+ * v6.1 自研解析基础层：仅保留免鉴权官方公开直解（B站公开 API、公众号网页解析、
+ * YouTube oEmbed、普通网页 Meta）+ 本地 yt-dlp，不再依赖任何第三方收费解析。
+ */
 export interface ResolverDeps {
-  getConfig: () => ResolverRuntimeConfig;
-  getResolverToken: () => Promise<string | undefined>;
-  getYoutubeApiKey: () => Promise<string | undefined>;
   getYtdlpPath: () => string | null;
   fetchImpl?: typeof fetch;
 }
@@ -58,12 +43,49 @@ function safeString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function pickNumber(recordValue: JsonRecord, ...keys: string[]): number | null {
+  for (const key of keys) {
+    if (recordValue[key] !== undefined && recordValue[key] !== null) {
+      return numberOrNull(recordValue[key]);
+    }
+  }
+  return null;
+}
+
+function pickString(recordValue: JsonRecord, ...keys: string[]): string {
+  for (const key of keys) {
+    if (typeof recordValue[key] === 'string' && (recordValue[key] as string).trim().length > 0) {
+      return (recordValue[key] as string).trim();
+    }
+  }
+  return '';
+}
+
+async function fetchJson(url: string, _fetchImpl: typeof fetch): Promise<JsonRecord> {
+  const response = await safeFetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      Accept: 'application/json, text/plain, */*',
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new MediaDeskError('ERR_PROVIDER_REQUEST', `远程接口失败：HTTP ${response.status}`);
+  }
+  try {
+    return record(JSON.parse(text) as unknown);
+  } catch {
+    throw new MediaDeskError('ERR_PROVIDER_REQUEST', '远程接口返回非 JSON。');
+  }
+}
+
 function partialItem(
   platform: ResolverPlatform,
   canonicalUrl: string,
   hintTitle: string,
   hints: string[],
-  sourceLayer: string,
+  sourceLayer: 'official_api' | 'ytdlp' | 'html_meta',
 ): ResolvedContentItem {
   return {
     platform,
@@ -92,7 +114,6 @@ function partialCreator(
   canonicalUrl: string,
   hintTitle: string,
   hints: string[],
-  sourceLayer: string,
 ): ResolvedCreatorProfile {
   return {
     platform,
@@ -107,7 +128,7 @@ function partialCreator(
     metrics: { followers: null, totalLikes: null, totalWorks: null },
     status: 'partial',
     missingHints: hints,
-    sourceLayer,
+    sourceLayer: 'html_meta',
   };
 }
 
@@ -118,7 +139,7 @@ async function ytdlpJson(url: string, ytdlpPath: string): Promise<JsonRecord> {
       ['--dump-single-json', '--no-playlist', '--no-warnings', url],
       { timeout: 30_000, maxBuffer: 10 * 1024 * 1024, windowsHide: true },
     );
-    return record(JSON.parse(stdout));
+    return record(JSON.parse(stdout) as unknown);
   } catch (error) {
     throw new MediaDeskError(
       'ERR_PROVIDER_REQUEST',
@@ -154,26 +175,165 @@ function mapYtdlpItem(json: JsonRecord, canonicalUrl: string): ResolvedContentIt
     audioUrl: null,
     status: 'partial',
     missingHints: ['yt-dlp 已取回公开元信息，但逐字稿需在本机抽取音频后到剪辑页做 ASR。'],
-    sourceLayer: 'yt-dlp',
+    sourceLayer: 'ytdlp',
   };
 }
 
-async function mapBilibiliCreator(mid: string): Promise<ResolvedCreatorProfile> {
-  const response = await fetch(
-    `https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(mid)}`,
-    {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        Referer: 'https://www.bilibili.com/',
-      },
-      signal: AbortSignal.timeout(15_000),
-    },
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new MediaDeskError('ERR_PROVIDER_REQUEST', `B 站博主接口失败：HTTP ${response.status}`);
+export async function resolveBilibiliItem(
+  canonicalUrl: string,
+  options: { fetchImpl?: typeof fetch } = {},
+): Promise<ResolvedContentItem> {
+  const bvid = extractBilibiliId(canonicalUrl);
+  if (bvid === null) {
+    throw new MediaDeskError('ERR_INVALID_ARGUMENT', '未能从链接中识别 B 站 BV 号。');
   }
-  const json = record(JSON.parse(text) as unknown);
+  const json = await fetchJson(
+    `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+    options.fetchImpl ?? fetch,
+  );
+  if (numberOrNull(json['code']) !== 0) {
+    throw new MediaDeskError(
+      'ERR_PROVIDER_REQUEST',
+      `B 站接口返回错误：${pickString(json, 'message') || '未知错误'}`,
+    );
+  }
+  const data = record(json['data']);
+  const owner = record(data['owner']);
+  const stat = record(data['stat']);
+  const metrics: ShareMetrics = {
+    views: pickNumber(stat, 'view'),
+    likes: pickNumber(stat, 'like'),
+    collects: pickNumber(stat, 'favorite'),
+    comments: pickNumber(stat, 'reply'),
+    shares: pickNumber(stat, 'share'),
+    fans: null,
+  };
+  return {
+    platform: 'bilibili',
+    kind: 'item',
+    canonicalUrl: `https://www.bilibili.com/video/${bvid}`,
+    itemId: bvid,
+    title: pickString(data, 'title'),
+    author: pickString(owner, 'name'),
+    authorId: owner['mid'] === undefined ? null : String(owner['mid']),
+    authorAvatar: pickString(owner, 'face') || null,
+    coverUrl: pickString(data, 'pic') || null,
+    durationSec: pickNumber(data, 'duration'),
+    metrics,
+    description: pickString(data, 'desc'),
+    transcript: null,
+    transcriptSource: null,
+    audioUrl: null,
+    status: 'ok',
+    missingHints: ['B 站官方接口不含逐字稿；需要口播时请在剪辑页导入视频/音频后做 ASR。'],
+    sourceLayer: 'official_api',
+  };
+}
+
+export async function resolveYouTubeItem(
+  canonicalUrl: string,
+  options: { fetchImpl?: typeof fetch } = {},
+): Promise<ResolvedContentItem> {
+  const videoId = extractYoutubeId(canonicalUrl);
+  if (videoId === null) {
+    throw new MediaDeskError('ERR_INVALID_ARGUMENT', '未能从链接中识别 YouTube 视频 ID。');
+  }
+  const json = await fetchJson(
+    `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`,
+    options.fetchImpl ?? fetch,
+  );
+  return {
+    platform: 'youtube',
+    kind: 'item',
+    canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    itemId: videoId,
+    title: pickString(json, 'title'),
+    author: pickString(json, 'author_name'),
+    authorId: pickString(json, 'author_url') || null,
+    authorAvatar: null,
+    coverUrl: pickString(json, 'thumbnail_url') || null,
+    durationSec: null,
+    metrics: emptyMetrics(),
+    description: '',
+    transcript: null,
+    transcriptSource: null,
+    audioUrl: null,
+    status: 'partial',
+    missingHints: [
+      'YouTube oEmbed 仅提供公开标题/作者/封面；播放点赞等指标由专用 Chromium 读取 ytInitialData 补齐。',
+      'YouTube 不含逐字稿；可配置 yt-dlp 后本机处理。',
+    ],
+    sourceLayer: 'official_api',
+  };
+}
+
+export async function resolveWechatArticle(
+  url: string,
+  _options: { fetchImpl?: typeof fetch } = {},
+): Promise<ResolvedContentItem> {
+  const fetched = await safeFetchText(url, { maxBytes: 5 * 1024 * 1024 });
+  const html = fetched.text;
+  const titleMatch =
+    /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(html) ??
+    /<h1[^>]*id=["']activity-name["'][^>]*>([\s\S]*?)<\/h1>/i.exec(html) ??
+    /var\s+msg_title\s*=\s*["']([^"']+)["']/.exec(html);
+  const authorMatch =
+    /<meta[^>]+property=["']og:article:author["'][^>]+content=["']([^"']+)["']/i.exec(html) ??
+    /var\s+nickname\s*=\s*["']([^"']+)["']/.exec(html);
+  const imageMatch = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(html);
+  const extracted = extractHtmlContent(html);
+  const title = (titleMatch?.[1] ?? extracted.title).trim();
+  return {
+    platform: 'wechat',
+    kind: 'item',
+    canonicalUrl: url,
+    itemId: null,
+    title,
+    author: (authorMatch?.[1] ?? '').trim(),
+    authorId: null,
+    authorAvatar: null,
+    coverUrl: imageMatch?.[1] ?? null,
+    durationSec: null,
+    metrics: emptyMetrics(),
+    description: extracted.content.slice(0, 500),
+    transcript: extracted.content.length > 100 ? extracted.content : null,
+    transcriptSource: 'article_body',
+    audioUrl: null,
+    status: 'ok',
+    missingHints: ['公众号文章指标（阅读/点赞/在看）需官方后台登录查看，公开抓取不提供。'],
+    sourceLayer: 'official_api',
+  };
+}
+
+async function resolveWebMeta(
+  canonicalUrl: string,
+  hintTitle: string,
+  _fetchImpl: typeof fetch,
+): Promise<ResolvedContentItem> {
+  const fetched = await safeFetchText(canonicalUrl, { maxBytes: 3 * 1024 * 1024 });
+  const titleMatch =
+    /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(fetched.text) ??
+    /<title[^>]*>([\s\S]*?)<\/title>/i.exec(fetched.text);
+  const descriptionMatch =
+    /<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']/i.exec(
+      fetched.text,
+    );
+  const imageMatch =
+    /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i.exec(fetched.text);
+  return {
+    ...partialItem('web', canonicalUrl, titleMatch?.[1]?.trim() ?? hintTitle, [
+      '通用网页仅抓取公开 Meta 信息，指标与逐字稿需专用 Chromium 或本地 ASR。',
+    ], 'html_meta'),
+    description: descriptionMatch?.[1]?.trim() ?? '',
+    coverUrl: imageMatch?.[1]?.trim() ?? null,
+  };
+}
+
+async function mapBilibiliCreator(mid: string, fetchImpl: typeof fetch): Promise<ResolvedCreatorProfile> {
+  const json = await fetchJson(
+    `https://api.bilibili.com/x/web-interface/card?mid=${encodeURIComponent(mid)}`,
+    fetchImpl,
+  );
   const data = record(json['data']);
   const card = record(data['card']);
   const follower = record(data['follower']);
@@ -194,33 +354,7 @@ async function mapBilibiliCreator(mid: string): Promise<ResolvedCreatorProfile> 
     },
     status: 'ok',
     missingHints: [],
-    sourceLayer: 'bilibili-card',
-  };
-}
-
-function mapYoutubeCreator(json: JsonRecord, channelId: string): ResolvedCreatorProfile {
-  const item = record((Array.isArray(json['items']) ? json['items'][0] : undefined) ?? {});
-  const snippet = record(item['snippet']);
-  const statistics = record(item['statistics']);
-  const thumbnails = record(snippet['thumbnails']);
-  return {
-    platform: 'youtube',
-    kind: 'creator',
-    canonicalUrl: `https://www.youtube.com/channel/${channelId}`,
-    uid: channelId,
-    name: safeString(snippet['title']) || channelId,
-    avatarUrl: safeString(record(thumbnails['default'])['url']) || null,
-    bio: safeString(snippet['description']),
-    ipLocation: null,
-    tags: [],
-    metrics: {
-      followers: numberOrNull(statistics['subscriberCount']),
-      totalLikes: null,
-      totalWorks: numberOrNull(statistics['videoCount']),
-    },
-    status: 'ok',
-    missingHints: [],
-    sourceLayer: 'youtube-data-api-v3',
+    sourceLayer: 'official_api',
   };
 }
 
@@ -235,19 +369,6 @@ export class LinkResolverService {
     return parseShareText(rawInput);
   }
 
-  private async adapterOptions(): Promise<AdapterOptions> {
-    const config = this.deps.getConfig();
-    return {
-      fetchImpl: this.fetchImpl,
-      youtubeApiKey: (await this.deps.getYoutubeApiKey()) ?? null,
-      tikhubBaseUrl: config.baseUrl,
-      tikhubToken: (await this.deps.getResolverToken()) ?? null,
-      customItemUrl: config.itemEndpointUrl,
-      customCreatorUrl: config.creatorEndpointUrl,
-      customToken: (await this.deps.getResolverToken()) ?? null,
-    };
-  }
-
   async resolve(
     rawInput: string,
     options: { extractTranscript?: boolean } = {},
@@ -259,7 +380,7 @@ export class LinkResolverService {
         '',
         parsed.hintTitle,
         ['口令中没有可识别 URL，请补全链接或直接粘贴口播文本。'],
-        'none',
+        'html_meta',
       );
     }
     let finalUrl = parsed.url;
@@ -283,31 +404,18 @@ export class LinkResolverService {
       platform = parsed.platform;
     }
     const canonicalUrl = canonicalizeItemUrl(platform, finalUrl, parsed.hintTitle);
-    const config = this.deps.getConfig();
-    const adapter = await this.adapterOptions();
     const ytdlpPath = this.deps.getYtdlpPath();
 
     try {
       let item: ResolvedContentItem;
       if (platform === 'bilibili') {
-        item = await resolveBilibiliItem(canonicalUrl, adapter);
+        item = await resolveBilibiliItem(canonicalUrl, { fetchImpl: this.fetchImpl });
       } else if (platform === 'youtube') {
-        item = await resolveYouTubeItem(canonicalUrl, adapter);
+        item = await resolveYouTubeItem(canonicalUrl, { fetchImpl: this.fetchImpl });
       } else if (platform === 'wechat') {
-        item = await resolveWechatArticle(finalUrl, adapter);
+        item = await resolveWechatArticle(finalUrl, { fetchImpl: this.fetchImpl });
       } else if (platform === 'douyin' || platform === 'xiaohongshu') {
-        if (
-          config.provider === 'tikhub' &&
-          adapter.tikhubToken !== null &&
-          adapter.tikhubToken !== undefined &&
-          adapter.tikhubToken.length > 0
-        ) {
-          const json = await resolveTikhub(platform, 'item', finalUrl, parsed.hintTitle, adapter);
-          item = mapTikhubItem(json, platform, canonicalUrl, parsed.hintTitle);
-        } else if (config.provider === 'custom' && config.itemEndpointUrl.length > 0) {
-          const json = await resolveCustom('item', canonicalUrl, platform, rawInput, adapter);
-          item = mapCustomItem(json, platform, canonicalUrl, parsed.hintTitle);
-        } else if (ytdlpPath !== null) {
+        if (ytdlpPath !== null) {
           const json = await ytdlpJson(canonicalUrl, ytdlpPath);
           item = mapYtdlpItem(json, canonicalUrl);
         } else {
@@ -316,24 +424,14 @@ export class LinkResolverService {
             canonicalUrl,
             parsed.hintTitle,
             [
-              '受平台风控影响，未配置 TikHub/自定义解析且未检测到 yt-dlp，无法取回完整数据。',
-              '可拖入本地视频走 ASR 提取口播，或粘贴口播文本立即拆解。',
+              '该平台受登录墙/风控影响，官方直解不可用；将由专用 Chromium 真实渲染解析。',
+              '若 Chromium 也不可用，可在设置页配置本地 yt-dlp 后重试。',
             ],
-            'none',
+            'html_meta',
           );
         }
       } else {
-        const fetched = await safeFetchText(finalUrl, { maxBytes: 3 * 1024 * 1024 });
-        const titleMatch =
-          /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i.exec(fetched.text) ??
-          /<title[^>]*>([\s\S]*?)<\/title>/i.exec(fetched.text);
-        item = partialItem(
-          'web',
-          canonicalUrl,
-          titleMatch?.[1]?.trim() ?? parsed.hintTitle,
-          ['通用网页仅抓取标题等公开信息，指标与逐字稿需专业解析。'],
-          'og-meta',
-        );
+        item = await resolveWebMeta(canonicalUrl, parsed.hintTitle, this.fetchImpl);
       }
       if (hints.length > 0) {
         item.missingHints = [...hints, ...item.missingHints];
@@ -354,10 +452,10 @@ export class LinkResolverService {
         canonicalUrl,
         parsed.hintTitle,
         [
-          `解析适配器失败：${error instanceof Error ? error.message : '未知错误'}`,
-          '可稍后重试，或拖入本地视频/粘贴口播文本继续。',
+          `官方直解失败：${error instanceof Error ? error.message : '未知错误'}`,
+          '可稍后重试，或使用专用 Chromium / 本地 yt-dlp 继续。',
         ],
-        'adapter-error',
+        'html_meta',
       );
     }
   }
@@ -365,13 +463,7 @@ export class LinkResolverService {
   async resolveCreator(rawInput: string): Promise<ResolvedCreatorProfile> {
     const parsed = parseShareText(rawInput);
     if (parsed.url === null) {
-      return partialCreator(
-        parsed.platform,
-        '',
-        parsed.hintTitle,
-        ['口令中没有可识别 URL。'],
-        'none',
-      );
+      return partialCreator(parsed.platform, '', parsed.hintTitle, ['口令中没有可识别 URL。']);
     }
     let finalUrl = parsed.url;
     try {
@@ -383,120 +475,29 @@ export class LinkResolverService {
       }
     }
     const platform = platformOfHost(new URL(finalUrl).hostname);
-    const config = this.deps.getConfig();
-    const adapter = await this.adapterOptions();
     try {
       if (platform === 'bilibili') {
         const mid = /space\.bilibili\.com\/(\d+)/.exec(finalUrl)?.[1];
         if (mid === undefined) {
-          return partialCreator(
-            'bilibili',
-            finalUrl,
-            parsed.hintTitle,
-            ['请提供 space.bilibili.com/<mid> 主页链接。'],
-            'none',
-          );
+          return partialCreator('bilibili', finalUrl, parsed.hintTitle, [
+            '请提供 space.bilibili.com/<mid> 主页链接。',
+          ]);
         }
-        return await mapBilibiliCreator(mid);
-      }
-      if (platform === 'youtube') {
-        const channelId = /youtube\.com\/channel\/([A-Za-z0-9_-]+)/.exec(finalUrl)?.[1];
-        const apiKey = await this.deps.getYoutubeApiKey();
-        if (channelId === undefined) {
-          return partialCreator(
-            'youtube',
-            finalUrl,
-            parsed.hintTitle,
-            ['请提供 youtube.com/channel/<id> 频道链接（@handle 需要 YouTube Data API）。'],
-            'none',
-          );
-        }
-        if (apiKey === undefined || apiKey.length === 0) {
-          return partialCreator(
-            'youtube',
-            finalUrl,
-            parsed.hintTitle,
-            ['未配置 YouTube Data API Key，无法读取频道粉丝与作品数。'],
-            'none',
-          );
-        }
-        const response = await fetch(
-          `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${encodeURIComponent(channelId)}&key=${encodeURIComponent(apiKey)}`,
-          { signal: AbortSignal.timeout(15_000) },
-        );
-        const text = await response.text();
-        if (!response.ok) {
-          throw new MediaDeskError(
-            'ERR_PROVIDER_REQUEST',
-            `YouTube 频道接口 HTTP ${response.status}`,
-          );
-        }
-        return mapYoutubeCreator(record(JSON.parse(text) as unknown), channelId);
-      }
-      if (platform === 'douyin' || platform === 'xiaohongshu') {
-        if (
-          config.provider === 'tikhub' &&
-          adapter.tikhubToken !== null &&
-          adapter.tikhubToken !== undefined &&
-          adapter.tikhubToken.length > 0
-        ) {
-          const json = await resolveTikhub(
-            platform,
-            'creator',
-            finalUrl,
-            parsed.hintTitle,
-            adapter,
-          );
-          return mapTikhubCreator(json, platform, finalUrl, parsed.hintTitle);
-        }
-        if (config.provider === 'custom' && config.creatorEndpointUrl.length > 0) {
-          const json = await resolveCustom('creator', finalUrl, platform, rawInput, adapter);
-          return {
-            platform,
-            kind: 'creator',
-            canonicalUrl: finalUrl,
-            uid: safeString(json['uid']) || null,
-            name: safeString(json['name']) || parsed.hintTitle || '未命名博主',
-            avatarUrl: safeString(json['avatarUrl']) || null,
-            bio: safeString(json['bio']),
-            ipLocation: safeString(json['ipLocation']) || null,
-            tags: [],
-            metrics: {
-              followers: numberOrNull(record(json['metrics'])['followers']),
-              totalLikes: numberOrNull(record(json['metrics'])['totalLikes']),
-              totalWorks: numberOrNull(record(json['metrics'])['totalWorks']),
-            },
-            status: 'ok',
-            missingHints: [],
-            sourceLayer: 'custom',
-          };
-        }
-        return partialCreator(
-          platform,
-          finalUrl,
-          parsed.hintTitle,
-          ['未配置 TikHub/自定义博主解析端点，无法自动拉取博主主页数据。'],
-          'none',
-        );
+        return await mapBilibiliCreator(mid, this.fetchImpl);
       }
       return partialCreator(
         platform,
         finalUrl,
         parsed.hintTitle,
-        ['当前平台尚未支持博主解析。'],
-        'none',
+        ['该平台博主主页由专用 Chromium 采集（需要本机已启动专用浏览器）。'],
       );
     } catch (error) {
       if (error instanceof SsrfBlockedError) {
         throw error;
       }
-      return partialCreator(
-        platform,
-        finalUrl,
-        parsed.hintTitle,
-        [error instanceof Error ? error.message : '解析失败'],
-        'adapter-error',
-      );
+      return partialCreator(platform, finalUrl, parsed.hintTitle, [
+        error instanceof Error ? error.message : '解析失败',
+      ]);
     }
   }
 

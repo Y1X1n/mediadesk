@@ -236,7 +236,6 @@ export interface AnalyticsDeps {
   db: Db;
   models: ModelRegistry;
   getWechatAccessToken: () => Promise<string | null>;
-  getYoutubeApiKey: () => Promise<string | undefined>;
   fetchImpl?: typeof fetch;
 }
 
@@ -478,24 +477,6 @@ export class AnalyticsService {
     );
   }
 
-  markOAuthExpiry(id: string, expiresAt: string): ChannelAccount {
-    this.getChannelAccount(id);
-    this.deps.db
-      .prepare(
-        "UPDATE channel_accounts SET auth_mode = 'oauth', oauth_expires_at = ?, updated_at = ? WHERE id = ?",
-      )
-      .run(expiresAt, nowIso(), id);
-    return this.getChannelAccount(id);
-  }
-
-  setChannelAccountLink(id: string, accountId: string | null): ChannelAccount {
-    this.getChannelAccount(id);
-    this.deps.db
-      .prepare('UPDATE channel_accounts SET account_id = ?, updated_at = ? WHERE id = ?')
-      .run(accountId, nowIso(), id);
-    return this.getChannelAccount(id);
-  }
-
   recordSnapshot(input: {
     channelAccountId: string;
     statDate?: string;
@@ -671,61 +652,10 @@ export class AnalyticsService {
       return this.applyChannelProfile(profile, 'public_profile');
     }
     if (account.platform === 'youtube') {
-      const apiKey = await this.deps.getYoutubeApiKey();
-      if (apiKey === undefined || apiKey.trim().length === 0) {
-        throw new MediaDeskError(
-          'ERR_PROVIDER_AUTH',
-          'YouTube 官方同步需要 YouTube Data API Key，请先在设置页配置。',
-        );
-      }
-      if (account.platformUid === null || account.platformUid.trim().length === 0) {
-        throw new MediaDeskError(
-          'ERR_INVALID_ARGUMENT',
-          '该 YouTube 渠道账号缺少 Channel ID，无法同步官方数据。',
-        );
-      }
-      const url = `https://www.googleapis.com/youtube/v3/channels?part=statistics&id=${encodeURIComponent(account.platformUid)}&key=${encodeURIComponent(apiKey)}`;
-      const response = await this.fetchImpl(url, { signal: AbortSignal.timeout(20_000) });
-      const text = await response.text();
-      if (!response.ok) {
-        throw new MediaDeskError(
-          'ERR_PROVIDER_REQUEST',
-          `YouTube 同步失败：HTTP ${response.status}`,
-        );
-      }
-      let parsed: {
-        items?: Array<{
-          statistics?: { subscriberCount?: string; viewCount?: string; videoCount?: string };
-        }>;
-      };
-      try {
-        parsed = JSON.parse(text) as typeof parsed;
-      } catch {
-        throw new MediaDeskError('ERR_PROVIDER_REQUEST', 'YouTube 返回非 JSON 响应。');
-      }
-      const statistics = parsed.items?.[0]?.statistics;
-      if (statistics === undefined) {
-        throw new MediaDeskError('ERR_PROVIDER_REQUEST', 'YouTube 未返回该频道统计。');
-      }
-      const followers =
-        statistics.subscriberCount === undefined ? null : Number(statistics.subscriberCount);
-      const totalPlays = statistics.viewCount === undefined ? null : Number(statistics.viewCount);
-      this.deps.db
-        .prepare(
-          "UPDATE channel_accounts SET followers = ?, total_plays = ?, auth_mode = 'official_api', last_synced_at = ?, updated_at = ? WHERE id = ?",
-        )
-        .run(
-          Number.isFinite(followers) ? followers : null,
-          Number.isFinite(totalPlays) ? totalPlays : null,
-          nowIso(),
-          nowIso(),
-          channelAccountId,
-        );
-      const snapshot = this.recordSnapshot({
-        channelAccountId,
-        followers: Number.isFinite(followers) ? followers : null,
-      });
-      return { account: this.getChannelAccount(channelAccountId), snapshot };
+      throw new MediaDeskError(
+        'ERR_UNSUPPORTED',
+        'YouTube 数据请到「平台登录与发布」页使用专用 Chromium 一键同步，不再依赖 YouTube Data API。',
+      );
     }
     if (account.platform === 'wechat') {
       const token = await this.deps.getWechatAccessToken();

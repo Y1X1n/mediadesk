@@ -1,4 +1,4 @@
-import { parseIsoDuration } from '../resolver/adapters.js';
+import { parseIsoDuration } from '../resolver/share.js';
 import type {
   BilibiliSpaceRawProfile,
   CollectedProfile,

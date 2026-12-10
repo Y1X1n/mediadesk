@@ -1,5 +1,8 @@
 export type ResolverPlatform = 'douyin' | 'xiaohongshu' | 'bilibili' | 'youtube' | 'wechat' | 'web';
 
+/** v6.1 自研解析来源：官方公开接口 / 专用 Chromium / 本地 yt-dlp / 普通网页 Meta。 */
+export type ResolverSourceLayer = 'official_api' | 'chromium' | 'ytdlp' | 'html_meta';
+
 export interface ParsedShareInput {
   rawInput: string;
   url: string | null;
@@ -36,7 +39,7 @@ export interface ResolvedContentItem {
   audioUrl: string | null;
   status: 'ok' | 'partial';
   missingHints: string[];
-  sourceLayer: string;
+  sourceLayer: ResolverSourceLayer;
   comments?: string[];
 }
 
@@ -53,7 +56,7 @@ export interface ResolvedCreatorProfile {
   metrics: { followers: number | null; totalLikes: number | null; totalWorks: number | null };
   status: 'ok' | 'partial';
   missingHints: string[];
-  sourceLayer: string;
+  sourceLayer: ResolverSourceLayer;
 }
 
 const URL_PATTERN = /https?:\/\/[^\s，。；、"'<>）)】]+/gi;
@@ -224,6 +227,20 @@ export function numberOrNull(value: unknown): number | null {
     return Math.round(Number(value));
   }
   return null;
+}
+
+/** ISO 8601 时长（PT1M30S）转秒，供 YouTube oEmbed/公开页与本地 yt-dlp 共用。 */
+export function parseIsoDuration(value: string): number | null {
+  const match = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(value.trim());
+  if (match === null) {
+    return null;
+  }
+  const days = Number(match[1] ?? '0');
+  const hours = Number(match[2] ?? '0');
+  const minutes = Number(match[3] ?? '0');
+  const seconds = Number(match[4] ?? '0');
+  const total = days * 86400 + hours * 3600 + minutes * 60 + seconds;
+  return total > 0 ? total : null;
 }
 
 /** CDP 主力解析与旧版官方直解共同实现的最小接口。 */

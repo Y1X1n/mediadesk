@@ -133,29 +133,6 @@ export function createSettingsHandlers(ctx: AppContext): Map<string, LegacyHandl
   handlers.set('settings.saveAsrKey', async (payload) =>
     ctx.engine.saveAsrKey(readString(asRecord(payload), 'key')),
   );
-  handlers.set('settings.resolverInfo', async () => ctx.engine.resolverInfo());
-  handlers.set('settings.saveResolver', async (payload) => {
-    const record = asRecord(payload);
-    const provider = readString(record, 'provider');
-    if (provider !== 'off' && provider !== 'tikhub' && provider !== 'custom') {
-      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知解析服务模式：${provider}`);
-    }
-    return ctx.engine.saveResolverConfig({
-      provider,
-      baseUrl: readString(record, 'baseUrl'),
-      itemEndpointUrl: readOptionalString(record, 'itemEndpointUrl') ?? '',
-      creatorEndpointUrl: readOptionalString(record, 'creatorEndpointUrl') ?? '',
-    });
-  });
-  handlers.set('settings.saveResolverToken', async (payload) =>
-    ctx.engine.saveResolverToken(readString(asRecord(payload), 'token')),
-  );
-  handlers.set('settings.testParser', async () => ctx.engine.testParserConfig());
-  handlers.set('settings.youtubeInfo', async () => ctx.engine.youtubeInfo());
-  handlers.set('settings.saveYoutubeKey', async (payload) =>
-    ctx.engine.saveYoutubeKey(readString(asRecord(payload), 'key')),
-  );
-  handlers.set('settings.testYoutube', async () => ctx.engine.testYoutubeKey());
   handlers.set('settings.saveYtdlpPath', async (payload) => {
     const record = asRecord(payload);
     const path = readOptionalNullableString(record, 'path');

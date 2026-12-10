@@ -18,7 +18,6 @@ import type {
   ChannelSnapshotDto,
   CommentAnalysisDto,
   ComplianceHitDto,
-  ConnectionTestDto,
   CopilotEventDto,
   CopilotMessageDto,
   CopilotSendDto,
@@ -54,9 +53,6 @@ import type {
   MediadeskApi,
   ModelCatalogDto,
   ModelsConfigDto,
-  NewsFeedDto,
-  NewsItemDto,
-  NewsRefreshResultDto,
   ParsedShareDto,
   PlatformDto,
   PlatformExportResultDto,
@@ -70,8 +66,6 @@ import type {
   PublishVideoPrepareDto,
   RadarFilterDto,
   ReferenceDto,
-  ResolverConfigDto,
-  ResolverInfoDto,
   ResolvedContentItemDto,
   ResolvedCreatorDto,
   ReviewAnalysisDto,
@@ -91,7 +85,6 @@ import type {
   WechatInfoDto,
   WechatRenderDto,
   WechatThemeDto,
-  YoutubeInfoDto,
 } from '../shared/types';
 
 export class ApiError extends Error {
@@ -437,16 +430,6 @@ export const api: MediadeskApi = {
     saveAsrTools: (input: { mode: 'deepseek' | 'whisper'; baseUrl: string; model: string }) =>
       legacy<AsrInfoDto>('settings', 'saveAsrTools', input),
     saveAsrKey: (key: string) => legacy<{ maskedKey: string }>('settings', 'saveAsrKey', { key }),
-    resolverInfo: () => legacy<ResolverInfoDto>('settings', 'resolverInfo'),
-    saveResolver: (input: ResolverConfigDto) =>
-      legacy<ResolverInfoDto>('settings', 'saveResolver', input),
-    saveResolverToken: (token: string) =>
-      legacy<{ maskedKey: string }>('settings', 'saveResolverToken', { token }),
-    testParser: () => legacy<ConnectionTestDto>('settings', 'testParser'),
-    youtubeInfo: () => legacy<YoutubeInfoDto>('settings', 'youtubeInfo'),
-    saveYoutubeKey: (key: string) =>
-      legacy<{ maskedKey: string }>('settings', 'saveYoutubeKey', { key }),
-    testYoutube: () => legacy<ConnectionTestDto>('settings', 'testYoutube'),
     saveYtdlpPath: (path: string | null) =>
       legacy<MediaToolsStatusDto>('settings', 'saveYtdlpPath', { path }),
     mcpInfo: () => legacy<McpInfoDto>('settings', 'mcpInfo'),
@@ -473,12 +456,6 @@ export const api: MediadeskApi = {
     listChannels: () => legacy<ChannelAccountDto[]>('analytics', 'listChannels'),
     upsertChannel: (input: Record<string, unknown>) =>
       legacy<ChannelAccountDto>('analytics', 'upsertChannel', input),
-    oauthConnect: (input: Record<string, unknown>) =>
-      legacy<{ account: ChannelAccountDto; profile: ChannelProfileDto; expiresAt: string }>(
-        'analytics',
-        'oauthConnect',
-        input,
-      ),
     inspectProfile: (input: {
       platform: string;
       platformUid?: string | null;
@@ -539,19 +516,6 @@ export const api: MediadeskApi = {
       legacy<ReferenceDto>('discover', 'importResolved', item),
     exportCsv: (filter: MaterialFilterDto) =>
       legacy<{ csv: string }>('discover', 'exportCsv', filter),
-  },
-  news: {
-    feeds: () => legacy<NewsFeedDto[]>('news', 'feeds'),
-    upsertFeed: (input: Record<string, unknown>) =>
-      legacy<NewsFeedDto>('news', 'upsertFeed', input),
-    deleteFeed: (id: string) => legacy<{ deleted: boolean }>('news', 'deleteFeed', { id }),
-    refresh: (feedIds?: string[]) => legacy<NewsRefreshResultDto>('news', 'refresh', { feedIds }),
-    items: (filter?: Record<string, unknown>) => legacy<NewsItemDto[]>('news', 'items', filter),
-    searchHot: (query: string) => legacy<DeepseekSearchItemDto[]>('news', 'searchHot', { query }),
-    toggleBookmark: (id: string) => legacy<NewsItemDto>('news', 'toggleBookmark', { id }),
-    sendToTopic: (id: string) => legacy<{ referenceId: string }>('news', 'sendToTopic', { id }),
-    sendToShortCopy: (id: string) =>
-      legacy<{ projectId: string }>('news', 'sendToShortCopy', { id }),
   },
   creators: {
     list: (platform?: string) => legacy<CreatorDto[]>('creators', 'list', { platform }),

@@ -70,7 +70,7 @@ function resolveItemOf(raw: unknown): ResolvedContentItem {
     audioUrl: readOptionalString(record, 'audioUrl') ?? null,
     status: record['status'] === 'partial' ? 'partial' : 'ok',
     missingHints: [],
-    sourceLayer: readOptionalString(record, 'sourceLayer') ?? 'manual',
+    sourceLayer: 'html_meta',
   };
 }
 
@@ -122,63 +122,6 @@ export function createResearchHandlers(ctx: AppContext): Map<string, LegacyHandl
       filterOf(payload) as Parameters<AppContext['engine']['radar']['exportMaterialsCsv']>[0],
     ),
   }));
-
-  handlers.set('news.feeds', async () => {
-    ctx.engine.news.ensureDefaultFeeds();
-    return ctx.engine.news.listFeeds();
-  });
-  handlers.set('news.upsertFeed', async (payload) => {
-    const record = asRecord(payload);
-    const id = readOptionalString(record, 'id');
-    const category = readOptionalString(record, 'category');
-    const enabled = readBoolean(record, 'enabled');
-    return ctx.engine.news.upsertFeed({
-      name: readString(record, 'name'),
-      url: readString(record, 'url'),
-      ...(id === undefined ? {} : { id }),
-      ...(category === undefined ? {} : { category }),
-      ...(enabled === undefined ? {} : { enabled }),
-    });
-  });
-  handlers.set('news.deleteFeed', async (payload) => {
-    ctx.engine.news.deleteFeed(readString(asRecord(payload), 'id'));
-    return { deleted: true };
-  });
-  handlers.set('news.refresh', async (payload) => {
-    if (payload === undefined || payload === null) {
-      return ctx.engine.news.refreshFeeds();
-    }
-    const ids = asRecord(payload)['feedIds'];
-    return ctx.engine.news.refreshFeeds(
-      Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined,
-    );
-  });
-  handlers.set('news.items', async (payload) => {
-    if (payload === undefined || payload === null) {
-      return ctx.engine.news.listItems();
-    }
-    const record = asRecord(payload);
-    const category = readOptionalString(record, 'category');
-    const keyword = readOptionalString(record, 'keyword');
-    const bookmarkedOnly = readBoolean(record, 'bookmarkedOnly');
-    return ctx.engine.news.listItems({
-      ...(category === undefined ? {} : { category }),
-      ...(keyword === undefined ? {} : { keyword }),
-      ...(bookmarkedOnly === undefined ? {} : { bookmarkedOnly }),
-    });
-  });
-  handlers.set('news.searchHot', async (payload) =>
-    ctx.engine.news.searchHotNews(readString(asRecord(payload), 'query')),
-  );
-  handlers.set('news.toggleBookmark', async (payload) =>
-    ctx.engine.news.toggleBookmark(readString(asRecord(payload), 'id')),
-  );
-  handlers.set('news.sendToTopic', async (payload) =>
-    ctx.engine.news.sendToTopic(readString(asRecord(payload), 'id')),
-  );
-  handlers.set('news.sendToShortCopy', async (payload) =>
-    ctx.engine.news.sendToShortCopy(readString(asRecord(payload), 'id')),
-  );
 
   return handlers;
 }

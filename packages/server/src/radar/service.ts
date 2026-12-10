@@ -152,7 +152,6 @@ export class RadarService {
     readonly deepseek: DeepseekTools,
     protected readonly syncDeps?: {
       fetchImpl?: typeof fetch;
-      getYoutubeApiKey?: () => Promise<string | undefined>;
     },
   ) {}
 

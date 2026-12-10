@@ -4,7 +4,6 @@ import { MediaDeskError, nowIso } from '../infra/errors.js';
 import { assertSafeUrl } from '../infra/ssrf.js';
 import { parseCsv, parseMetric } from '../radar/import.js';
 import type { ResolverLike } from '../resolver/share.js';
-import { parseIsoDuration } from '../resolver/adapters.js';
 
 export interface Creator {
   id: string;
@@ -250,8 +249,6 @@ export function computeOverview(works: CreatorWork[], metric: CreatorMetric): Cr
 
 export interface CreatorDeps {
   fetchImpl?: typeof fetch;
-  getYoutubeApiKey: () => Promise<string | undefined>;
-  getTikhub: () => Promise<{ baseUrl: string; token: string | undefined } | null>;
 }
 
 export class CreatorsService {
@@ -568,93 +565,56 @@ export class CreatorsService {
         comments: parseMetric(item['comment']),
       }));
     } else if (creator.platform === 'youtube') {
-      const key = await this.deps.getYoutubeApiKey();
-      if (key === undefined || key.trim().length === 0) {
-        throw new MediaDeskError('ERR_PROVIDER_AUTH', 'YouTube 作品同步需要 Data API Key。');
-      }
-      if (creator.uid === null) {
-        throw new MediaDeskError('ERR_INVALID_ARGUMENT', 'YouTube 博主缺少 Channel ID。');
-      }
-      const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(creator.uid)}&order=date&maxResults=30&type=video&key=${encodeURIComponent(key)}`;
-      const searchResponse = await this.fetchImpl(searchUrl, {
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!searchResponse.ok) {
+      // 零 API Key：YouTube 公开 RSS feed 提供最近 15 条视频（标题/链接/发布时间/缩略图）。
+      const channelId =
+        creator.uid ??
+        /channel\/([A-Za-z0-9_-]+)/.exec(creator.profileUrl ?? '')?.[1] ??
+        null;
+      if (channelId === null) {
         throw new MediaDeskError(
-          'ERR_PROVIDER_REQUEST',
-          `YouTube 作品搜索 HTTP ${searchResponse.status}`,
+          'ERR_INVALID_ARGUMENT',
+          'YouTube 博主缺少 Channel ID；请使用频道主页链接重新添加。',
         );
       }
-      const searchJson = (await searchResponse.json()) as {
-        items?: Array<{ id?: { videoId?: string } }>;
-      };
-      const ids = (searchJson.items ?? [])
-        .map((item) => item.id?.videoId)
-        .filter((id): id is string => typeof id === 'string');
-      if (ids.length > 0) {
-        const videosUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${encodeURIComponent(ids.join(','))}&key=${encodeURIComponent(key)}`;
-        const videosResponse = await this.fetchImpl(videosUrl, {
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!videosResponse.ok) {
-          throw new MediaDeskError(
-            'ERR_PROVIDER_REQUEST',
-            `YouTube 作品详情 HTTP ${videosResponse.status}`,
-          );
-        }
-        const videosJson = (await videosResponse.json()) as {
-          items?: Array<{
-            id?: string;
-            snippet?: Record<string, unknown>;
-            statistics?: Record<string, unknown>;
-            contentDetails?: Record<string, unknown>;
-          }>;
-        };
-        works = (videosJson.items ?? []).map((video) => ({
-          platformItemId: video.id ?? null,
-          title:
-            typeof video.snippet?.['title'] === 'string'
-              ? String(video.snippet['title'])
-              : '未命名作品',
-          url: video.id === undefined ? null : `https://www.youtube.com/watch?v=${video.id}`,
-          coverUrl: null,
-          publishedAt:
-            typeof video.snippet?.['publishedAt'] === 'string'
-              ? String(video.snippet['publishedAt'])
-              : null,
-          durationSec: parseIsoDuration(String(video.contentDetails?.['duration'] ?? '')),
-          views: parseMetric(video.statistics?.['viewCount']),
-          likes: parseMetric(video.statistics?.['likeCount']),
-          comments: parseMetric(video.statistics?.['commentCount']),
-        }));
-      }
-    } else {
-      const tikhub = await this.deps.getTikhub();
-      if (tikhub === null || tikhub.token === undefined || tikhub.token.length === 0) {
-        throw new MediaDeskError(
-          'ERR_UNSUPPORTED',
-          `${creator.platform} 作品自动同步需要 TikHub 配置；也可使用作品 CSV 导入。`,
-        );
-      }
-      const endpoint =
-        creator.platform === 'douyin'
-          ? `${tikhub.baseUrl.replace(/\/+$/, '')}/api/v1/douyin/web/fetch_user_post_videos?sec_user_id=${encodeURIComponent(creator.uid ?? '')}`
-          : `${tikhub.baseUrl.replace(/\/+$/, '')}/api/v1/xiaohongshu/web/get_user_notes?user_id=${encodeURIComponent(creator.uid ?? '')}`;
-      const response = await this.fetchImpl(endpoint, {
-        headers: { Authorization: `Bearer ${tikhub.token}` },
+      const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
+      await assertSafeUrl(feedUrl);
+      const response = await this.fetchImpl(feedUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
         signal: AbortSignal.timeout(20_000),
       });
       if (!response.ok) {
-        throw new MediaDeskError('ERR_PROVIDER_REQUEST', `TikHub 作品接口 HTTP ${response.status}`);
+        throw new MediaDeskError(
+          'ERR_PROVIDER_REQUEST',
+          `YouTube 公开 RSS 失败：HTTP ${response.status}；可改用作品 CSV 导入。`,
+        );
       }
-      const json = (await response.json()) as { data?: { items?: Array<Record<string, unknown>> } };
-      works = (json.data?.items ?? []).map((item) => ({
-        platformItemId: typeof item['id'] === 'string' ? item['id'] : null,
-        title: typeof item['title'] === 'string' ? item['title'] : '未命名作品',
-        url: typeof item['url'] === 'string' ? item['url'] : null,
-        views: parseMetric(item['view_count']),
-        likes: parseMetric(item['like_count']),
-      }));
+      const xml = await response.text();
+      for (const entry of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+        const block = entry[1] ?? '';
+        const videoId = /<yt:videoId>([^<]+)<\/yt:videoId>/.exec(block)?.[1]?.trim();
+        const title = /<title>([\s\S]*?)<\/title>/.exec(block)?.[1]?.trim();
+        if (videoId === undefined || title === undefined || title.length === 0) {
+          continue;
+        }
+        const publishedAt = /<published>([^<]+)<\/published>/.exec(block)?.[1]?.trim() ?? null;
+        const coverUrl = /<media:thumbnail[^>]+url="([^"]+)"/.exec(block)?.[1] ?? null;
+        works.push({
+          platformItemId: videoId,
+          title,
+          url: `https://www.youtube.com/watch?v=${videoId}`,
+          coverUrl,
+          publishedAt,
+          durationSec: null,
+          views: null,
+          likes: null,
+          comments: null,
+        });
+      }
+    } else {
+      throw new MediaDeskError(
+        'ERR_UNSUPPORTED',
+        `${creator.platform} 作品自动同步请使用「对标页 → CDP 采集」按钮，或作品 CSV 导入。`,
+      );
     }
     let inserted = 0;
     for (const work of works) {

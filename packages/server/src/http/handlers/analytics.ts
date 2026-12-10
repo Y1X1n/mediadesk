@@ -64,28 +64,6 @@ export function createAnalyticsHandlers(ctx: AppContext): Map<string, LegacyHand
       ...(totalLikes === undefined ? {} : { totalLikes }),
     });
   });
-  handlers.set('analytics.oauthConnect', async (payload) => {
-    const record = asRecord(payload);
-    const platform = readString(record, 'platform');
-    if (
-      platform !== 'youtube' &&
-      platform !== 'x' &&
-      platform !== 'douyin' &&
-      platform !== 'bilibili'
-    ) {
-      throw new Error(`平台「${platform}」不支持 OAuth 授权。`);
-    }
-    const clientSecret = readOptionalString(record, 'clientSecret');
-    const redirectPort = readOptionalNumber(record, 'redirectPort');
-    const accountId = readOptionalNullableString(record, 'accountId');
-    return ctx.engine.connectChannelOAuth({
-      platform,
-      clientId: readString(record, 'clientId'),
-      ...(clientSecret === undefined ? {} : { clientSecret }),
-      ...(redirectPort === undefined ? {} : { redirectPort: Math.round(redirectPort) }),
-      ...(accountId === undefined ? {} : { accountId }),
-    });
-  });
   handlers.set('analytics.inspectProfile', async (payload) => {
     const record = asRecord(payload);
     const platformUid = readOptionalNullableString(record, 'platformUid');

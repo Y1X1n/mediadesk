@@ -57,7 +57,6 @@ export class BenchmarkService {
     private readonly frameworks: FrameworksService,
     private readonly models: ModelRegistry,
     private readonly getCdp: () => ChromiumCdpDriver,
-    private readonly getYoutubeApiKey: () => Promise<string | undefined>,
   ) {}
 
   async addFromUrl(rawUrl: string): Promise<{ creator: Creator; syncError: string | null }> {
@@ -74,7 +73,6 @@ export class BenchmarkService {
         platform,
         profileUrl: url,
         cdp: this.getCdp(),
-        getYoutubeApiKey: this.getYoutubeApiKey,
       });
       const creator = this.creators.upsertFromCollected(collected.profile);
       this.creators.insertCollectedWorks(creator.id, collected.works);
@@ -123,7 +121,6 @@ export class BenchmarkService {
         uid: creator.uid,
         profileUrl: creator.profileUrl,
         cdp: this.getCdp(),
-        getYoutubeApiKey: this.getYoutubeApiKey,
       },
       maxItems,
     );

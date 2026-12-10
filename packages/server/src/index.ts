@@ -44,11 +44,6 @@ import { ViralScoreService } from './writing/viral-score.js';
 import { CardsService } from './cards/service.js';
 import { LocalMcpServer } from './mcp/server.js';
 import { createMcpTools } from './mcp/tools.js';
-import {
-  ChannelOAuthService,
-  type ChannelOAuthConfig,
-  type ChannelOAuthProfile,
-} from './auth/channel-oauth.js';
 import { DeconstructService } from './deconstruct/service.js';
 import { WritingService } from './writing/service.js';
 import {
@@ -132,7 +127,6 @@ export * from './publish/review.js';
 export * from './analytics/service.js';
 export * from './resolver/share.js';
 export * from './resolver/redirect.js';
-export * from './resolver/adapters.js';
 export * from './resolver/service.js';
 export * from './radar/discover.js';
 export * from './radar/discover-service.js';
@@ -150,7 +144,6 @@ export * from './cards/service.js';
 export * from './pi/structured.js';
 export * from './mcp/server.js';
 export * from './mcp/tools.js';
-export * from './auth/channel-oauth.js';
 export * from './infra/zip-read.js';
 export * from './integrations/xlsx.js';
 export * from './infra/secret-vault.js';
@@ -190,7 +183,6 @@ export interface CreateEngineOptions {
   workspaceRoot: string;
   credentialPersistence: CredentialPersistence;
   openExternal?: (url: string) => void | Promise<void>;
-  channelOAuthFetch?: typeof fetch;
   analyticsFetch?: typeof fetch;
 }
 
@@ -210,7 +202,6 @@ const SETTING_ASR = 'tools.asr';
 const SETTING_DETECTED_TOOLS = 'tools.detected';
 const SETTING_JIANYING_ROOT = 'jianying.draftRoot';
 const SETTING_YTDLP = 'tools.ytdlp.custom';
-const SETTING_RESOLVER = 'resolver.config';
 const SETTING_MCP = 'mcp.config';
 const SETTING_RESEARCH = 'research.config';
 const SETTING_HOTSPOT = 'hotspot.config';
@@ -220,8 +211,6 @@ const DEFAULT_MAITIAN_SCHEDULE: MaitianSchedule = {
   time: '10:00',
   autoReview: true,
 };
-const PROVIDER_YOUTUBE = 'youtube-api';
-const PROVIDER_RESOLVER = 'resolver-token';
 const PROVIDER_MCP_TOKEN = 'mcp-token';
 
 export interface McpConfig {
@@ -236,13 +225,6 @@ export interface McpInfo extends McpConfig {
 }
 
 const DEFAULT_MCP_CONFIG: McpConfig = { enabled: false, port: 18765 };
-
-const DEFAULT_RESOLVER_CONFIG: ResolverConfig = {
-  provider: 'off',
-  baseUrl: 'https://api.tikhub.io',
-  itemEndpointUrl: '',
-  creatorEndpointUrl: '',
-};
 
 export interface DeepseekToolsSettings {
   enabled: boolean;
@@ -277,19 +259,6 @@ export interface DetectedTools {
   ffprobePath: string | null;
   ytdlpPath: string | null;
   jianyingDraftRoot: string | null;
-}
-
-export type ResolverProvider = 'off' | 'tikhub' | 'custom';
-
-export interface ResolverConfig {
-  provider: ResolverProvider;
-  baseUrl: string;
-  itemEndpointUrl: string;
-  creatorEndpointUrl: string;
-}
-
-export interface ResolverInfo extends ResolverConfig {
-  tokenConfigured: boolean;
 }
 
 const DEFAULT_DEEPSEEK_TOOLS: DeepseekToolsSettings = {
@@ -348,7 +317,6 @@ export class MediaDeskEngine {
   readonly exportPack: ExportPackService;
   readonly review: ReviewService;
   readonly analytics: AnalyticsService;
-  readonly channelOauth: ChannelOAuthService;
   readonly resolver: CdpResolverService;
   readonly news: NewsService;
   readonly creators: CreatorsService;
@@ -390,10 +358,6 @@ export class MediaDeskEngine {
     });
     this.resolver = new CdpResolverService(
       new LinkResolverService({
-        getConfig: () =>
-          this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG),
-        getResolverToken: () => this.models.getProviderKey(PROVIDER_RESOLVER),
-        getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
         getYtdlpPath: () => this.mediaToolPaths().ytdlpPath ?? null,
       }),
       () => this.requireBrowserDriver(),
@@ -403,9 +367,7 @@ export class MediaDeskEngine {
       deepseek: this.deepseek,
       getConfig: () => this.settings.get<ResearchConfig>(SETTING_RESEARCH, DEFAULT_RESEARCH_CONFIG),
     });
-    this.radar = new DiscoverRadarService(this.db, this.deepseek, {
-      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
-    });
+    this.radar = new DiscoverRadarService(this.db, this.deepseek);
     this.deconstruct = new DeconstructService(this.db, this.radar, this.models);
     this.deepReport = new DeepReportService(
       this.db,
@@ -444,19 +406,7 @@ export class MediaDeskEngine {
       this.mediaToolPaths(),
     );
     this.news = new NewsService(this.db, this.projects, this.deepseek);
-    this.creators = new CreatorsService(this.db, this.resolver, {
-      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
-      getTikhub: async () => {
-        const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
-        if (config.provider !== 'tikhub') {
-          return null;
-        }
-        return {
-          baseUrl: config.baseUrl,
-          token: await this.models.getProviderKey(PROVIDER_RESOLVER),
-        };
-      },
-    });
+    this.creators = new CreatorsService(this.db, this.resolver, {});
     this.frameworks = new FrameworksService(
       this.db,
       this.projects,
@@ -471,7 +421,6 @@ export class MediaDeskEngine {
       this.frameworks,
       this.models,
       () => this.requireBrowserDriver(),
-      () => this.models.getProviderKey(PROVIDER_YOUTUBE),
     );
     this.hotspot = new HotspotService(
       this.db,
@@ -515,17 +464,7 @@ export class MediaDeskEngine {
       db: this.db,
       models: this.models,
       getWechatAccessToken: () => this.wechat.syncAccessToken(),
-      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
       ...(options.analyticsFetch === undefined ? {} : { fetchImpl: options.analyticsFetch }),
-    });
-    this.channelOauth = new ChannelOAuthService({
-      credentials: this.credentials,
-      ...(options.openExternal === undefined ? {} : { openExternal: options.openExternal }),
-      ...(options.channelOAuthFetch === undefined ? {} : { fetchImpl: options.channelOAuthFetch }),
-      onConnected: async (profile) => {
-        const { account } = await this.analytics.applyChannelProfile(profile, 'oauth');
-        return { channelAccountId: account.id };
-      },
     });
     this.maitian = new MaitianService({
       db: this.db,
@@ -828,142 +767,6 @@ export class MediaDeskEngine {
     this.settings.set(SETTING_YTDLP, path === null ? '' : path.trim());
   }
 
-  async resolverInfo(): Promise<ResolverInfo> {
-    const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
-    const token = await this.models.getProviderKey(PROVIDER_RESOLVER);
-    return {
-      provider: config.provider,
-      baseUrl: config.baseUrl,
-      itemEndpointUrl: config.itemEndpointUrl,
-      creatorEndpointUrl: config.creatorEndpointUrl,
-      tokenConfigured: token !== undefined && token.trim().length > 0,
-    };
-  }
-
-  async saveResolverConfig(input: ResolverConfig): Promise<ResolverInfo> {
-    if (input.provider !== 'off' && input.provider !== 'tikhub' && input.provider !== 'custom') {
-      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知解析服务模式：${input.provider}`);
-    }
-    for (const [field, value] of Object.entries({
-      baseUrl: input.baseUrl,
-      itemEndpointUrl: input.itemEndpointUrl,
-      creatorEndpointUrl: input.creatorEndpointUrl,
-    })) {
-      if (value.trim().length === 0) {
-        continue;
-      }
-      let url: URL;
-      try {
-        url = new URL(value);
-      } catch {
-        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `解析服务 ${field} 不是合法 URL。`);
-      }
-      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `解析服务 ${field} 仅支持 http/https。`);
-      }
-    }
-    this.settings.set(SETTING_RESOLVER, {
-      provider: input.provider,
-      baseUrl: input.baseUrl.replace(/\/+$/, ''),
-      itemEndpointUrl: input.itemEndpointUrl.trim(),
-      creatorEndpointUrl: input.creatorEndpointUrl.trim(),
-    });
-    return this.resolverInfo();
-  }
-
-  async saveResolverToken(token: string): Promise<{ maskedKey: string }> {
-    const maskedKey = await this.models.saveProviderKey(PROVIDER_RESOLVER, token);
-    return { maskedKey };
-  }
-
-  async saveYoutubeKey(key: string): Promise<{ maskedKey: string }> {
-    const maskedKey = await this.models.saveProviderKey(PROVIDER_YOUTUBE, key);
-    return { maskedKey };
-  }
-
-  async testParserConfig(): Promise<{ ok: boolean; status?: number; message: string }> {
-    const config = this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG);
-    if (config.provider === 'off') {
-      return { ok: false, message: '解析服务未启用，请先选择 TikHub 或自定义端点。' };
-    }
-    const token = await this.models.getProviderKey(PROVIDER_RESOLVER);
-    if (config.provider === 'tikhub') {
-      if (token === undefined || token.trim().length === 0) {
-        return { ok: false, message: 'TikHub 解析需要 Token，请先保存。' };
-      }
-      const response = await fetch(
-        `${config.baseUrl.replace(/\/+$/, '')}/api/v1/tikhub/user/get_user_info`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: AbortSignal.timeout(20_000),
-        },
-      );
-      return {
-        ok: response.status < 500,
-        status: response.status,
-        message:
-          response.status < 500
-            ? `解析服务可达（HTTP ${response.status}）。`
-            : `解析服务异常（HTTP ${response.status}）。`,
-      };
-    }
-    if (config.itemEndpointUrl.trim().length === 0) {
-      return { ok: false, message: '自定义解析需要填写视频解析端点 URL。' };
-    }
-    const response = await fetch(config.itemEndpointUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify({
-        rawInput: 'https://www.douyin.com/',
-        url: 'https://www.douyin.com/',
-        canonicalUrl: 'https://www.douyin.com/',
-        platform: 'douyin',
-        kind: 'item',
-        fetchComments: false,
-        test: true,
-      }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    return {
-      ok: response.status < 500,
-      status: response.status,
-      message:
-        response.status < 500
-          ? `自定义解析端点可达（HTTP ${response.status}）。`
-          : `自定义解析端点异常（HTTP ${response.status}）。`,
-    };
-  }
-
-  async testYoutubeKey(): Promise<{ ok: boolean; status: number; message: string }> {
-    const key = await this.models.getProviderKey(PROVIDER_YOUTUBE);
-    if (key === undefined || key.trim().length === 0) {
-      return { ok: false, status: 0, message: '尚未配置 YouTube Data API Key。' };
-    }
-    const response = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${encodeURIComponent(key)}`,
-      { signal: AbortSignal.timeout(20_000) },
-    );
-    return {
-      ok: response.status === 200,
-      status: response.status,
-      message:
-        response.status === 200
-          ? 'YouTube Data API 连接成功。'
-          : `YouTube Data API 返回 HTTP ${response.status}。`,
-    };
-  }
-
-  async youtubeInfo(): Promise<{ configured: boolean; maskedKey: string }> {
-    const key = await this.models.getProviderKey(PROVIDER_YOUTUBE);
-    if (key === undefined || key.trim().length === 0) {
-      return { configured: false, maskedKey: '' };
-    }
-    return { configured: true, maskedKey: maskKey(key) };
-  }
-
   async asrInfo(): Promise<AsrInfo> {
     const config = this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS);
     const key =
@@ -1256,51 +1059,7 @@ export class MediaDeskEngine {
   async syncOfficialChannel(
     channelAccountId: string,
   ): Promise<{ account: ChannelAccount; snapshot: ChannelSnapshot }> {
-    const account = this.analytics.getChannelAccount(channelAccountId);
-    if (
-      account.authMode === 'oauth' &&
-      (account.platform === 'youtube' || account.platform === 'x' || account.platform === 'douyin')
-    ) {
-      const connected = await this.channelOauth.syncProfile(account.platform, channelAccountId);
-      const token = await this.channelOauth.getToken(channelAccountId);
-      if (token !== null && typeof token.expires === 'number') {
-        this.analytics.markOAuthExpiry(
-          connected.channelAccountId,
-          new Date(token.expires).toISOString(),
-        );
-      }
-      const latest = this.analytics.listSnapshots(connected.channelAccountId, 1)[0];
-      if (latest === undefined) {
-        throw new MediaDeskError('ERR_DB', 'OAuth 同步后未生成快照。');
-      }
-      return {
-        account: this.analytics.getChannelAccount(connected.channelAccountId),
-        snapshot: latest,
-      };
-    }
     return this.analytics.syncOfficialChannel(channelAccountId);
-  }
-
-  async connectChannelOAuth(input: ChannelOAuthConfig & { accountId?: string | null }): Promise<{
-    account: ChannelAccount;
-    profile: ChannelOAuthProfile;
-    expiresAt: string;
-  }> {
-    const result = await this.channelOauth.connect({
-      platform: input.platform,
-      clientId: input.clientId,
-      ...(input.clientSecret === undefined ? {} : { clientSecret: input.clientSecret }),
-      ...(input.redirectPort === undefined ? {} : { redirectPort: input.redirectPort }),
-    });
-    this.analytics.markOAuthExpiry(result.channelAccountId, result.tokens.expiresAt);
-    if (input.accountId !== undefined && input.accountId !== null) {
-      this.analytics.setChannelAccountLink(result.channelAccountId, input.accountId);
-    }
-    return {
-      account: this.analytics.getChannelAccount(result.channelAccountId),
-      profile: result.profile,
-      expiresAt: result.tokens.expiresAt,
-    };
   }
 
   async inspectChannelProfile(input: {

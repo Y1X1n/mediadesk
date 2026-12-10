@@ -507,19 +507,6 @@ export interface ChannelDiagnosisDto {
   actions: string[];
 }
 
-export type ResolverProviderDto = 'off' | 'tikhub' | 'custom';
-
-export interface ResolverConfigDto {
-  provider: ResolverProviderDto;
-  baseUrl: string;
-  itemEndpointUrl: string;
-  creatorEndpointUrl: string;
-}
-
-export interface ResolverInfoDto extends ResolverConfigDto {
-  tokenConfigured: boolean;
-}
-
 export interface McpInfoDto {
   enabled: boolean;
   port: number;
@@ -532,11 +519,6 @@ export interface PublishVideoPrepareDto {
   asset: MediaAssetDto;
   covers: { vertical: MediaAssetDto; horizontal: MediaAssetDto };
   warnings: string[];
-}
-
-export interface YoutubeInfoDto {
-  configured: boolean;
-  maskedKey: string;
 }
 
 export interface ConnectionTestDto {
@@ -1074,13 +1056,6 @@ export interface MediadeskApi {
       model: string;
     }): Promise<IpcResult<AsrInfoDto>>;
     saveAsrKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
-    resolverInfo(): Promise<IpcResult<ResolverInfoDto>>;
-    saveResolver(input: ResolverConfigDto): Promise<IpcResult<ResolverInfoDto>>;
-    saveResolverToken(token: string): Promise<IpcResult<{ maskedKey: string }>>;
-    testParser(): Promise<IpcResult<ConnectionTestDto>>;
-    youtubeInfo(): Promise<IpcResult<YoutubeInfoDto>>;
-    saveYoutubeKey(key: string): Promise<IpcResult<{ maskedKey: string }>>;
-    testYoutube(): Promise<IpcResult<ConnectionTestDto>>;
     saveYtdlpPath(path: string | null): Promise<IpcResult<MediaToolsStatusDto>>;
     mcpInfo(): Promise<IpcResult<McpInfoDto>>;
     saveMcp(input: { enabled: boolean; port: number }): Promise<IpcResult<McpInfoDto>>;
@@ -1109,15 +1084,6 @@ export interface MediadeskApi {
       totalPlays?: number | null;
       totalLikes?: number | null;
     }): Promise<IpcResult<ChannelAccountDto>>;
-    oauthConnect(input: {
-      platform: string;
-      clientId: string;
-      clientSecret?: string;
-      redirectPort?: number;
-      accountId?: string | null;
-    }): Promise<
-      IpcResult<{ account: ChannelAccountDto; profile: ChannelProfileDto; expiresAt: string }>
-    >;
     inspectProfile(input: {
       platform: string;
       platformUid?: string | null;
@@ -1161,27 +1127,6 @@ export interface MediadeskApi {
     setStatus(id: string, status: string): Promise<IpcResult<ReferenceDto>>;
     importResolved(item: ResolvedContentItemDto): Promise<IpcResult<ReferenceDto>>;
     exportCsv(filter: MaterialFilterDto): Promise<IpcResult<{ csv: string }>>;
-  };
-  news: {
-    feeds(): Promise<IpcResult<NewsFeedDto[]>>;
-    upsertFeed(input: {
-      id?: string;
-      name: string;
-      url: string;
-      category?: string;
-      enabled?: boolean;
-    }): Promise<IpcResult<NewsFeedDto>>;
-    deleteFeed(id: string): Promise<IpcResult<{ deleted: boolean }>>;
-    refresh(feedIds?: string[]): Promise<IpcResult<NewsRefreshResultDto>>;
-    items(filter?: {
-      category?: string;
-      bookmarkedOnly?: boolean;
-      keyword?: string;
-    }): Promise<IpcResult<NewsItemDto[]>>;
-    searchHot(query: string): Promise<IpcResult<DeepseekSearchItemDto[]>>;
-    toggleBookmark(id: string): Promise<IpcResult<NewsItemDto>>;
-    sendToTopic(id: string): Promise<IpcResult<{ referenceId: string }>>;
-    sendToShortCopy(id: string): Promise<IpcResult<{ projectId: string }>>;
   };
   creators: {
     list(platform?: string): Promise<IpcResult<CreatorDto[]>>;
