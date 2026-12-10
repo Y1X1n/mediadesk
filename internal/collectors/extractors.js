@@ -649,7 +649,7 @@ function benchmarkDouyinRaw() {
   const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
   const q = (selector) => document.querySelector(selector);
   const all = (selector) => Array.from(document.querySelectorAll(selector));
-  const nickname = txt(q('[data-e2e="user-title"]')) || txt(q('h1')) || document.title.replace(/\s*-\s*抖音.*$/, '');
+  let nickname = txt(q('[data-e2e="user-title"]')) || txt(q('h1')) || document.title.replace(/\s*-\s*抖音.*$/, '').replace(/的抖音$/, '');
   const bio = txt(q('[data-e2e="user-desc"]')) || txt(q('.user-desc')) || '';
   const stats = txt(q('[data-e2e="user-info"]')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
   const avatarEl = q('[data-e2e="user-avatar"] img') || q('.avatar img') || q('img');
@@ -709,7 +709,7 @@ function benchmarkXhsRaw() {
   const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
   const q = (selector) => document.querySelector(selector);
   const all = (selector) => Array.from(document.querySelectorAll(selector));
-  const nickname = txt(q('.user-name')) || txt(q('.user-nickname')) || txt(q('h1')) || document.title.replace(/\s*-\s*小红书.*$/, '');
+  let nickname = txt(q('.user-name')) || txt(q('.user-nickname')) || txt(q('h1')) || document.title.replace(/\s*-\s*小红书.*$/, '').replace(/的小红书$/, '');
   const bio = txt(q('.user-desc')) || txt(q('.user-bio')) || '';
   const stats = txt(q('.user-interactions')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
   const avatarEl = q('.avatar img') || q('.user-avatar img') || q('img');

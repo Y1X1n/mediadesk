@@ -191,6 +191,25 @@ func TestParseYoutubeInitialDataBenchmark(t *testing.T) {
 	if parsed.Works[0].PublishedAt == nil || (*parsed.Works[0].PublishedAt)[:10] != "2026-12-07" {
 		t.Fatalf("published: %v", parsed.Works[0].PublishedAt)
 	}
+	// 新版频道页 lockupViewModel 形态（2026 实测结构）
+	lockupJSON := `{
+		"metadata": {"channelMetadataRenderer": {"title": "新版频道", "channelUrl": "https://www.youtube.com/channel/UCnew1"}},
+		"contents": [{"richItemRenderer": {"content": {"lockupViewModel": {
+			"contentId": "newvid01",
+			"metadata": {"lockupMetadataViewModel": {"title": {"content": "新版视频标题"}}},
+			"contentImage": {"thumbnailViewModel": {"image": {"sources": [{"url": "https://i.ytimg.com/vi/newvid01/hq720.jpg"}]}}}
+		}}}}]
+	}`
+	parsed2 := parseYoutubeInitialData(lockupJSON, now)
+	if len(parsed2.Works) != 1 || parsed2.Works[0].Title != "新版视频标题" {
+		t.Fatalf("lockup works: %+v", parsed2.Works)
+	}
+	if parsed2.Works[0].CoverURL == nil || *parsed2.Works[0].CoverURL != "https://i.ytimg.com/vi/newvid01/hq720.jpg" {
+		t.Fatalf("lockup cover: %v", parsed2.Works[0].CoverURL)
+	}
+	if got := parseBenchmarkRelativeDate("3 days ago", now); got == nil || (*got)[:10] != "2026-12-07" {
+		t.Fatalf("english relative: %v", got)
+	}
 	// 坏 JSON 不 panic，空结果
 	bad := parseYoutubeInitialData("{not json", now)
 	if bad.ChannelID != nil || len(bad.Works) != 0 {

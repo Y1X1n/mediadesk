@@ -48,7 +48,15 @@ func (e *executor) call(ctx context.Context, fnName string, args ...any) (json.R
 	code := fmt.Sprintf("globalThis.__mediadeskExtractors.%s(%s)", fnName, strings.Join(parts, ","))
 	var raw json.RawMessage
 	if err := e.driver.Evaluate(ctx, code, &raw); err != nil {
-		return nil, err
+		// SPAs may navigate/reload after injection (registry gone from the new
+		// document while injected=true is cached). Re-inject once and retry.
+		e.injected = false
+		if ierr := e.ensureInjected(ctx); ierr != nil {
+			return nil, ierr
+		}
+		if err2 := e.driver.Evaluate(ctx, code, &raw); err2 != nil {
+			return nil, err2
+		}
 	}
 	return raw, nil
 }

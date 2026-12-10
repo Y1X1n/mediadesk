@@ -384,6 +384,10 @@ const snapshotColumns = `id, channel_account_id, stat_date, followers, new_follo
 
 func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawMessage) {
 	switch method {
+	case "settings.updateStatus":
+		s.handleSettingsUpdateStatus(w, args)
+	case "settings.checkUpdate":
+		s.handleSettingsCheckUpdate(w, args)
 	case "settings.info":
 		s.handleSettingsInfo(w)
 	case "settings.catalog":

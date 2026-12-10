@@ -331,6 +331,14 @@ export interface EngineInfoDto {
   sqlite: boolean;
 }
 
+export interface UpdateStatusDto {
+  currentVersion: string;
+  latestVersion: string | null;
+  available: boolean;
+  checkedAt: string | null;
+  releaseUrl: string | null;
+}
+
 export interface AppInfoDto {
   engine: EngineInfoDto;
   encryption: { available: boolean; warning: string | null };
@@ -1267,6 +1275,8 @@ export interface CardExportResultDto {
 export interface MediadeskApi {
   settings: {
     info(): Promise<IpcResult<AppInfoDto>>;
+    updateStatus(): Promise<IpcResult<UpdateStatusDto>>;
+    checkUpdate(): Promise<IpcResult<UpdateStatusDto>>;
     catalog(): Promise<IpcResult<ModelCatalogDto>>;
     saveDefaults(config: ModelsConfigDto): Promise<IpcResult<ModelCatalogDto>>;
     saveCustomProviders(list: CustomProviderDto[]): Promise<IpcResult<ModelCatalogDto>>;

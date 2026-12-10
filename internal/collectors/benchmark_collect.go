@@ -108,6 +108,27 @@ func parseBenchmarkRelativeDate(text string, now time.Time) *string {
 	if strings.Contains(text, "刚刚") {
 		return iso(now)
 	}
+	if m := regexp.MustCompile(`(?i)(\d+)\s*(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s*ago`).FindStringSubmatch(text); m != nil {
+		amount, _ := strconv.Atoi(m[1])
+		var delta time.Duration
+		switch strings.ToLower(m[2]) {
+		case "second", "seconds":
+			delta = time.Duration(amount) * time.Second
+		case "minute", "minutes":
+			delta = time.Duration(amount) * time.Minute
+		case "hour", "hours":
+			delta = time.Duration(amount) * time.Hour
+		case "day", "days":
+			delta = time.Duration(amount) * 24 * time.Hour
+		case "week", "weeks":
+			delta = time.Duration(amount) * 7 * 24 * time.Hour
+		case "month", "months":
+			delta = time.Duration(amount) * 30 * 24 * time.Hour
+		default:
+			delta = time.Duration(amount) * 365 * 24 * time.Hour
+		}
+		return iso(now.Add(-delta))
+	}
 	if m := regexp.MustCompile(`(\d+)\s*(分钟|小时|天|周|个月)前`).FindStringSubmatch(text); m != nil {
 		amount, _ := strconv.Atoi(m[1])
 		var delta time.Duration
@@ -552,7 +573,30 @@ func parseYoutubeInitialData(initialDataJSON string, now time.Time) youtubeIniti
 			}
 		case map[string]any:
 			if rendererRaw, ok := node["richItemRenderer"]; ok {
-				video := anyRecord(anyRecord(anyRecord(rendererRaw)["content"])["videoRenderer"])
+				content := anyRecord(anyRecord(rendererRaw)["content"])
+				// 新版频道页：lockupViewModel（contentId + lockupMetadataViewModel.title.content）
+				if lockup := anyRecord(content["lockupViewModel"]); len(lockup) > 0 {
+					videoID := anyText(lockup["contentId"])
+					meta := anyRecord(anyRecord(lockup["metadata"])["lockupMetadataViewModel"])
+					title := anyText(anyRecord(meta["title"])["content"])
+					if title == "" {
+						title = textRunsOf(meta["title"])
+					}
+					if videoID != "" && title != "" && !seen[videoID] {
+						seen[videoID] = true
+						thumbSources, _ := anyRecord(anyRecord(anyRecord(lockup["contentImage"])["thumbnailViewModel"])["image"])["sources"].([]any)
+						var cover *string
+						if len(thumbSources) > 0 {
+							cover = anyStringPtr(anyRecord(thumbSources[len(thumbSources)-1])["url"])
+						}
+						u := "https://www.youtube.com/watch?v=" + videoID
+						vid := videoID
+						works = append(works, CollectedWork{
+							PlatformItemID: &vid, Title: title, URL: &u, CoverURL: cover,
+						})
+					}
+				}
+				video := anyRecord(content["videoRenderer"])
 				videoID := anyText(video["videoId"])
 				title := textRunsOf(video["title"])
 				if videoID != "" && title != "" && !seen[videoID] {
@@ -678,18 +722,28 @@ func limitBenchmarkWorks(works []CollectedWork, maxItems int) []CollectedWork {
 	return out
 }
 
-func waitForSelectorCount(ctx context.Context, driver *ChromeCdpDriver, selector string, timeout time.Duration) {
+func waitForSelectorCount(ctx context.Context, driver *ChromeCdpDriver, selector string, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	expr := fmt.Sprintf("document.querySelectorAll(%s).length", strconv.Quote(selector))
 	for time.Now().Before(deadline) {
 		value, err := driver.EvaluateValue(ctx, expr)
 		if err == nil {
 			if n, ok := value.(float64); ok && n > 0 {
-				return
+				return true
 			}
 		}
 		driver.Sleep(800)
 	}
+	return false
+}
+
+// gateAfterWait re-checks the human gate right before reading the page:
+// login walls/captchas often appear only after the initial shell loads.
+func gateAfterWait(ctx context.Context, ex *executor) error {
+	if err := checkHumanGate(ctx, ex); err != nil {
+		return err
+	}
+	return nil
 }
 
 func scrollBenchmark(ctx context.Context, ex *executor, times int) {
@@ -716,7 +770,14 @@ func collectBilibiliSpaceViaCDP(ctx context.Context, ex *executor, profileURL st
 	if err := checkHumanGate(ctx, ex2); err != nil {
 		return benchmarkCollectResult{}, err
 	}
-	waitForSelectorCount(ctx, ex.driver, `a[href*="/video/BV"]`, 12*time.Second)
+	found := waitForSelectorCount(ctx, ex.driver, `a[href*="/video/BV"]`, 12*time.Second)
+	if err := gateAfterWait(ctx, ex2); err != nil {
+		return benchmarkCollectResult{}, err
+	}
+	if !found {
+		return benchmarkCollectResult{}, fmt.Errorf("等待 B 站投稿列表超时（页面可能需要登录或触发验证）。")
+	}
+	ex2.invalidate()
 	rawMsg, err := ex2.call(ctx, "benchmarkBilibiliSpaceRaw")
 	if err != nil {
 		return benchmarkCollectResult{}, err
@@ -780,8 +841,15 @@ func collectDouyinBenchmark(ctx context.Context, driver *ChromeCdpDriver, profil
 	if err := checkHumanGate(ctx, ex); err != nil {
 		return benchmarkCollectResult{}, err
 	}
-	waitForSelectorCount(ctx, driver, `[data-e2e="user-post-item"], a[href*="/video/"]`, 15*time.Second)
+	found := waitForSelectorCount(ctx, driver, `[data-e2e="user-post-item"], a[href*="/video/"]`, 15*time.Second)
+	if err := gateAfterWait(ctx, ex); err != nil {
+		return benchmarkCollectResult{}, err
+	}
+	if !found {
+		return benchmarkCollectResult{}, fmt.Errorf("等待抖音作品列表超时（页面可能需要登录或触发验证），已留窗口供人工处理。")
+	}
 	scrollBenchmark(ctx, ex, 3)
+	ex.invalidate()
 	rawMsg, err := ex.call(ctx, "benchmarkDouyinRaw")
 	if err != nil {
 		return benchmarkCollectResult{}, err
@@ -806,8 +874,15 @@ func collectXhsBenchmark(ctx context.Context, driver *ChromeCdpDriver, profileUR
 	if err := checkHumanGate(ctx, ex); err != nil {
 		return benchmarkCollectResult{}, err
 	}
-	waitForSelectorCount(ctx, driver, `a[href*="/explore/"], a[href*="/discovery/item/"]`, 15*time.Second)
+	found := waitForSelectorCount(ctx, driver, `a[href*="/explore/"], a[href*="/discovery/item/"]`, 15*time.Second)
+	if err := gateAfterWait(ctx, ex); err != nil {
+		return benchmarkCollectResult{}, err
+	}
+	if !found {
+		return benchmarkCollectResult{}, fmt.Errorf("等待小红书作品列表超时（页面可能需要登录或触发验证），已留窗口供人工处理。")
+	}
 	scrollBenchmark(ctx, ex, 2)
+	ex.invalidate()
 	rawMsg, err := ex.call(ctx, "benchmarkXhsRaw")
 	if err != nil {
 		return benchmarkCollectResult{}, err

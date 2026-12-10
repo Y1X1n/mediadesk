@@ -18,9 +18,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -116,6 +118,7 @@ func main() {
 		Transcribe:     srv.AITranscribe,
 		ExportJianying: srv.AIExportJianying,
 	}
+	srv.StartUpdateCheck()
 	if err := collectorSvc.StartBridge(); err != nil {
 		log.Printf("Chrome 桥服务启动失败: %v", err)
 	}
@@ -314,7 +317,19 @@ func runChromeMode(handler http.Handler, userData string, flagPort int, cleanup 
 		_ = server.Shutdown(ctx)
 		return false
 	}
+	startedAt := time.Now()
 	_ = cmd.Wait()
+	if time.Since(startedAt) < 2*time.Second && probeHealthy(port) {
+		// Chrome handed the window off to an already-running instance with
+		// the same profile and exited immediately. The window exists, so
+		// keep serving until interrupted instead of shutting down.
+		log.Printf("检测到已有 Chrome 窗口在同一资料目录，服务保持运行（关闭窗口后在终端按 Ctrl+C 退出）")
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+		<-sigCh
+	} else if time.Since(startedAt) < 2*time.Second && !probeHealthy(port) {
+		log.Printf("Chrome 窗口启动后立即退出且服务不健康，按窗口关闭处理")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = server.Shutdown(ctx)
