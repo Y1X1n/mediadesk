@@ -1,11 +1,11 @@
 {
   "name": "mediadesk",
-  "version": "5.1.0",
+  "version": "6.0.0",
   "private": true,
   "type": "module",
-  "description": "MediaDesk v5.1: pi-powered local desktop creation workstation",
+  "description": "MediaDesk v6.0: Chromium CDP local director workstation (no Electron)",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.5.0"
   },
   "packageManager": "pnpm@12.26.0",
   "scripts": {
@@ -15,10 +15,13 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "e2e:desktop": "pnpm build && pnpm --filter @mediadesk/desktop e2e:desktop"
+    "e2e": "pnpm build && playwright test",
+    "start": "node scripts/launch-app.mjs",
+    "dev": "pnpm build && node scripts/launch-app.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.2",
     "@types/node": "24.19.0",
     "eslint": "10.16.0",
     "prettier": "3.10.2",

@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "files": [],
-  "references": [{ "path": "packages/engine" }, { "path": "packages/desktop" }]
+  "references": [{ "path": "packages/server" }, { "path": "packages/web" }]
 }

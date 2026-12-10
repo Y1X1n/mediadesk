@@ -1,9 +1,7 @@
 packages:
   - packages/*
 
-# pnpm 12 生命周期脚本审批：Electron 与构建工具需要构建脚本
+# pnpm 生命周期脚本审批：仅 Vite/esbuild 构建需要
 allowBuilds:
-  electron: true
-  electron-winstaller: true
   esbuild: true
   protobufjs: true
