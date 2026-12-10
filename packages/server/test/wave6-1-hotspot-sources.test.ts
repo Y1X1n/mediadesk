@@ -157,3 +157,57 @@ describe('v6.1 十二源热点解析契约', () => {
     }
   });
 });
+
+describe('老库升级：内置源 URL 必须被 DO UPDATE 刷新', () => {
+  test('旧 36氪/知乎 URL 在重启 ensureSources 后被替换，且保留用户 enabled 开关', async () => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { openDatabase, runMigrations } = await import('../src/storage/db.js');
+    const { Workspace } = await import('../src/storage/workspace.js');
+    const { AccountsService } = await import('../src/accounts/service.js');
+    const { HotspotService } = await import('../src/hotspot/service.js');
+    const root = await mkdtemp(join(tmpdir(), 'mediadesk-hotspot-upgrade-'));
+    const workspace = new Workspace(root);
+    await workspace.ensureLayout();
+    const db = openDatabase(join(root, 'mediadesk.db'));
+    runMigrations(db);
+    try {
+      // 模拟老库：写入 v6.0 的旧 URL 与用户手动关闭状态。
+      const now = new Date().toISOString();
+      db.prepare(
+        `INSERT INTO hotspot_sources (id, name, kind, adapter_key, url, enabled, created_at)
+         VALUES ('src-kr36', '36氪快讯', 'builtin_hot', 'kr36_flash', 'https://36kr.com/feed', 0, ?)`,
+      ).run(now);
+      db.prepare(
+        `INSERT INTO hotspot_sources (id, name, kind, adapter_key, url, enabled, created_at)
+         VALUES ('src-zhihu', '知乎热榜', 'builtin_hot', 'zhihu_hot', 'https://www.zhihu.com/api/v3/feed/topstory/hot-lists/total?limit=50', 1, ?)`,
+      ).run(now);
+
+      const service = new HotspotService(
+        db,
+        new AccountsService(db, workspace),
+        { list: () => [] } as never,
+        {} as never,
+        () => ({ intervalMinutes: 0, keywords: [] }),
+        () => undefined,
+        {},
+      );
+      service.ensureSources();
+
+      const kr36 = db
+        .prepare("SELECT url, enabled FROM hotspot_sources WHERE id = 'src-kr36'")
+        .get<{ url: string; enabled: number }>();
+      expect(kr36?.url).toBe('https://gateway.36kr.com/api/mis/nav/newsflash/flow');
+      expect(kr36?.enabled).toBe(0);
+
+      const zhihu = db
+        .prepare("SELECT url FROM hotspot_sources WHERE id = 'src-zhihu'")
+        .get<{ url: string }>();
+      expect(zhihu?.url).toBe('https://api.zhihu.com/topstory/hot-list?limit=50');
+    } finally {
+      db.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
