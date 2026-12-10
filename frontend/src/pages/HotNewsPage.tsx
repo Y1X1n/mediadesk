@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import type { NewsFeedDto, NewsItemDto } from '../shared/types';
+import type { HotspotSourceDto, NewsFeedDto, NewsItemDto } from '../shared/types';
 import { formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
@@ -21,6 +21,9 @@ export function HotNewsPage(): ReactNode {
   const [busy, setBusy] = useState<string | null>(null);
   const [showFeeds, setShowFeeds] = useState(false);
   const [showHot, setShowHot] = useState(false);
+  const [showHotspot, setShowHotspot] = useState(false);
+  const [hotspotSources, setHotspotSources] = useState<HotspotSourceDto[]>([]);
+  const [hotspotItems, setHotspotItems] = useState<NewsItemDto[]>([]);
   const [feedName, setFeedName] = useState('');
   const [feedUrl, setFeedUrl] = useState('');
   const [hotQuery, setHotQuery] = useState('');
@@ -127,7 +130,57 @@ export function HotNewsPage(): ReactNode {
     }
   };
 
-  const categories = ['all', ...new Set(feeds.map((feed) => feed.category))];
+  const loadHotspot = useCallback(async () => {
+    try {
+      const [sources, entries] = await Promise.all([
+        unwrap(window.mediadesk.hotspot.sources()),
+        unwrap(window.mediadesk.hotspot.items({ limit: 200 })),
+      ]);
+      setHotspotSources(sources);
+      setHotspotItems(entries);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  }, [toast]);
+
+  const refreshHotspot = async (keys?: string[]): Promise<void> => {
+    setBusy('hotspot-refresh');
+    try {
+      const result = await unwrap(
+        window.mediadesk.hotspot.refresh(keys ? { keys } : undefined),
+      );
+      await loadHotspot();
+      await load();
+      toast.notify(
+        `热点刷新完成：${result.fetchedSources} 源成功，新增 ${result.newItems} 条${result.failed.length > 0 ? `，${result.failed.length} 源失败` : ''}。`,
+        result.failed.length === 0 ? 'success' : 'info',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleHotspotSource = async (source: HotspotSourceDto): Promise<void> => {
+    try {
+      await unwrap(
+        window.mediadesk.hotspot.setEnabled({ id: source.id, enabled: !source.enabled }),
+      );
+      await loadHotspot();
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const categories = [
+    'all',
+    ...new Set(
+      feeds
+        .filter((feed) => !feed.category.startsWith('hotspot-'))
+        .map((feed) => feed.category),
+    ),
+  ];
 
   return (
     <div
@@ -144,6 +197,17 @@ export function HotNewsPage(): ReactNode {
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setShowHot(true)}>
               DeepSeek 热点
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="news-hotspot"
+              onClick={() => {
+                setShowHotspot(true);
+                void loadHotspot();
+              }}
+            >
+              全网热点（14 源）
             </Button>
             <Button
               variant="primary"
@@ -258,7 +322,9 @@ export function HotNewsPage(): ReactNode {
             </div>
           </div>
           <div className="activity-list">
-            {feeds.map((feed) => (
+            {feeds
+              .filter((feed) => !feed.category.startsWith('hotspot-'))
+              .map((feed) => (
               <div key={feed.id} className="activity-row is-static">
                 <span className="activity-main">
                   <span className="activity-title">{feed.name}</span>
@@ -325,6 +391,81 @@ export function HotNewsPage(): ReactNode {
               </div>
             ))}
           </div>
+        </Modal>
+      ) : null}
+
+      {showHotspot ? (
+        <Modal
+          title="全网实时热点（14 源）"
+          onClose={() => setShowHotspot(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setShowHotspot(false)}>
+                关闭
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy === 'hotspot-refresh'}
+                onClick={() => void refreshHotspot()}
+              >
+                {busy === 'hotspot-refresh' ? '刷新中…' : '刷新全部启用源'}
+              </Button>
+            </>
+          }
+        >
+          <div className="activity-list">
+            {hotspotSources.map((source) => (
+              <div key={source.id} className="activity-row is-static">
+                <span className="activity-main">
+                  <span className="activity-title">
+                    {source.name}
+                    <span className="text-xs muted"> · {source.itemCount} 条</span>
+                  </span>
+                  <span className="activity-meta">
+                    {source.enabled ? '已启用' : '已停用'} ·{' '}
+                    {source.lastFetchedAt === null
+                      ? '从未刷新'
+                      : formatDateTime(source.lastFetchedAt)}
+                    {source.lastError ? ` · ${source.lastError}` : ''}
+                  </span>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy === 'hotspot-refresh'}
+                  onClick={() => void refreshHotspot([source.key])}
+                >
+                  刷新本源
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void toggleHotspotSource(source)}
+                >
+                  {source.enabled ? '停用' : '启用'}
+                </Button>
+              </div>
+            ))}
+          </div>
+          <h3>最新热点条目</h3>
+          {hotspotItems.length === 0 ? (
+            <p className="text-sm muted">暂无条目。点「刷新全部启用源」真实抓取 14 路公开接口。</p>
+          ) : (
+            <div className="radar-search-results">
+              {hotspotItems.map((item) => (
+                <div key={item.id} className="radar-search-item">
+                  <span>
+                    <a href={item.url} target="_blank" rel="noreferrer" className="text-sm">
+                      {item.title}
+                    </a>
+                    <span className="text-xs muted" style={{ display: 'block' }}>
+                      {item.sourceName} · {item.summary}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </Modal>
       ) : null}
     </div>

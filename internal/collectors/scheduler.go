@@ -2,9 +2,11 @@ package collectors
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"mediadesk-go/internal/analytics"
@@ -57,47 +59,37 @@ func (s *Service) runDueCollections(ctx context.Context) {
 				return
 			}
 			target := Target{Kind: "channel", ID: due.ChannelAccountID, Platform: due.Platform, Mode: due.Platform, URL: url}
-			var rows any
-			var followersResult *analytics.FollowerCollectResult
-			var uid *string
-			if due.Platform == "youtube" || due.Platform == "x" {
-				fr, err := CollectFollowersForDriver(ctx, driver, due.Platform)
-				if err != nil {
-					log.Printf("调度粉丝采集失败 %s: %v", due.HandleName, err)
-					s.Analytics.RecordChannelCollectionError(due.ChannelAccountID, err)
-					return
-				}
-				followersResult = &fr
-				rows = []analytics.CollectedRow{}
-			} else {
-				result, err := CollectByPlatform(ctx, driver, due.Platform, nil)
-				if err != nil {
-					log.Printf("调度作品采集失败 %s: %v", due.HandleName, err)
-					s.Analytics.RecordChannelCollectionError(due.ChannelAccountID, err)
-					return
-				}
-				rows = result.Rows
-				uid = result.UID
-				if fr, ferr := CollectFollowersForDriver(ctx, driver, due.Platform); ferr != nil {
-					log.Printf("调度粉丝采集失败（作品仍会落盘） %s: %v", due.HandleName, ferr)
-				} else {
-					followersResult = &fr
-				}
-				if due.Platform == "channels" {
-					_ = driver.OpenTarget(ctx, PlatformURLs["channels"])
-					time.Sleep(2 * time.Second)
+			target.Origin, target.ExpectedPath = splitOriginPath(url)
+			var platUID, profURL sql.NullString
+			_ = s.Store.DB.QueryRow(
+				`SELECT platform_uid, profile_url FROM channel_accounts WHERE id = ?`, due.ChannelAccountID).
+				Scan(&platUID, &profURL)
+			if platUID.Valid {
+				target.PlatformUID = platUID.String
+			}
+			if due.Platform == "youtube" && target.PlatformUID != "" {
+				target.URL = "https://studio.youtube.com/channel/" + target.PlatformUID + "/videos/upload"
+				target.Origin, target.ExpectedPath = splitOriginPath(target.URL)
+			}
+			if due.Platform == "x" {
+				if profURL.Valid && profURL.String != "" {
+					target.URL = profURL.String
+					target.XReady = true
+					target.Origin, target.ExpectedPath = splitOriginPath(target.URL)
+				} else if target.PlatformUID != "" {
+					target.URL = "https://x.com/" + strings.TrimPrefix(target.PlatformUID, "@")
+					target.XReady = true
+					target.Origin, target.ExpectedPath = splitOriginPath(target.URL)
 				}
 			}
-			var followersPtr *int64
-			if followersResult != nil {
-				followersPtr = &followersResult.Total
-			}
-			_, count, err := s.PersistRows(target, due.Platform, rows, followersPtr, followersResult, uid)
+			result, err := s.captureWithDriver(ctx, driver, target)
 			if err != nil {
-				log.Printf("调度采集落盘失败 %s: %v", due.HandleName, err)
+				log.Printf("调度采集失败 %s: %v", due.HandleName, err)
 				s.Analytics.RecordChannelCollectionError(due.ChannelAccountID, err)
 				return
 			}
+			count := len(result.Rows)
+			followersPtr := result.Followers
 			webhook := s.feishuWebhook()
 			if webhook != "" {
 				text := fmt.Sprintf("✅ 采集完成｜%s %s\n作品 %d 条", platformLabels[due.Platform], due.HandleName, count)

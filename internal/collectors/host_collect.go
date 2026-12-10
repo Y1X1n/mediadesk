@@ -259,6 +259,7 @@ type xhsCard struct {
 	Unpublished bool     `json:"unpublished"`
 	Time        string   `json:"time"`
 	Stats       []string `json:"stats"`
+	CoverURL    *string  `json:"coverUrl"`
 }
 
 type xhsSnapshot struct {
@@ -324,10 +325,14 @@ func collectXhs(ctx context.Context, ex *executor) (analytics.CollectResultRows,
 				}
 			}
 			url := "https://www.xiaohongshu.com/explore/" + card.ID
+			extra := map[string]any{}
+			if card.CoverURL != nil && *card.CoverURL != "" {
+				extra["coverUrl"] = *card.CoverURL
+			}
 			collected[card.ID] = analytics.CollectedRow{
 				ID: &card.ID, Title: card.Title, URL: &url, PublishedAt: publishedAt,
 				Views: stats[0], Comments: stats[1], Likes: stats[2], Favorites: stats[3], Shares: stats[4],
-				Extra: map[string]any{},
+				Extra: extra,
 			}
 		}
 		exhausted := snap.Ended || snap.EndText ||
@@ -500,6 +505,9 @@ func loadBilibiliPage(ctx context.Context, ex *executor, pageNumber int) ([]anal
 		views := int64(viewFloat)
 		url := "https://www.bilibili.com/video/" + bvid + "/"
 		extra := map[string]any{}
+		if pic, ok := archive["pic"].(string); ok && pic != "" {
+			extra["coverUrl"] = pic
+		}
 		if coin != nil {
 			extra["投币"] = *coin
 		}
@@ -766,6 +774,9 @@ func collectFollowers(ctx context.Context, ex *executor, platform string) (analy
 		}
 		ex.invalidate()
 		ex.driver.Sleep(9000)
+		if err := checkHumanGate(ctx, ex); err != nil {
+			return analytics.FollowerCollectResult{}, err
+		}
 		text := ""
 		for i := 0; i < 8; i++ {
 			raw, err := ex.call(ctx, "channelsFollowersText")
@@ -945,6 +956,9 @@ func mustJSON(v any) string {
 
 func CollectByPlatform(ctx context.Context, driver *ChromeCdpDriver, platform string, benchmark *BenchmarkTarget) (analytics.CollectResultRows, error) {
 	ex := newExecutor(driver)
+	if err := checkHumanGate(ctx, ex); err != nil {
+		return analytics.CollectResultRows{}, err
+	}
 	if benchmark != nil {
 		return collectBenchmark(ctx, ex, benchmark.ExpectedPath, benchmark.Origin)
 	}
@@ -978,4 +992,262 @@ func CollectYoutubeWorkForDriver(ctx context.Context, driver *ChromeCdpDriver, u
 
 func CollectXWorkForDriver(ctx context.Context, driver *ChromeCdpDriver, url, detail string) (analytics.CollectedRow, bool, error) {
 	return collectXWork(ctx, newExecutor(driver), url, detail)
+}
+
+// ---------- human gate ----------
+
+type HumanGateError struct{ Reason string }
+
+func (e *HumanGateError) Error() string { return e.Reason }
+
+func IsHumanGate(err error) bool {
+	var target *HumanGateError
+	return errorsAs(err, &target)
+}
+
+func errorsAs(err error, target **HumanGateError) bool {
+	for err != nil {
+		if he, ok := err.(*HumanGateError); ok {
+			*target = he
+			return true
+		}
+		type unwrapper interface{ Unwrap() error }
+		u, ok := err.(unwrapper)
+		if !ok {
+			return false
+		}
+		err = u.Unwrap()
+	}
+	return false
+}
+
+// CheckHumanGate inspects the current page snapshot for login walls,
+// captcha frames and blocking modals. On a hit it brings the dedicated
+// Chrome window to the front so the user can act manually.
+func CheckHumanGate(ctx context.Context, driver *ChromeCdpDriver) error {
+	ex := newExecutor(driver)
+	return checkHumanGate(ctx, ex)
+}
+
+func checkHumanGate(ctx context.Context, ex *executor) error {
+	raw, err := ex.call(ctx, "detectHumanGate")
+	if err != nil {
+		return nil
+	}
+	var snap struct {
+		Blocked bool   `json:"blocked"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal(raw, &snap); err != nil || !snap.Blocked {
+		return nil
+	}
+	_, _ = ex.driver.Call(ctx, "Page.bringToFront", map[string]any{})
+	reason := snap.Reason
+	if reason == "" {
+		reason = "页面存在登录/验证拦截"
+	}
+	return &HumanGateError{Reason: reason}
+}
+
+// ---------- YouTube / X works ----------
+
+type youtubeWorkRow struct {
+	ID            *string `json:"id"`
+	Title         string  `json:"title"`
+	URL           *string `json:"url"`
+	Views         string  `json:"views"`
+	Likes         string  `json:"likes"`
+	Comments      string  `json:"comments"`
+	CoverURL      *string `json:"coverUrl"`
+	PublishedText string  `json:"publishedText"`
+}
+
+func parseRelativeDate(text string, now time.Time) *string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil
+	}
+	for _, layout := range []string{"Jan 2, 2006", "January 2, 2006", "2006-01-02", time.RFC3339} {
+		if t, err := time.Parse(layout, text); err == nil {
+			s := t.UTC().Format("2006-01-02T15:04:05.000Z")
+			return &s
+		}
+	}
+	lower := strings.ToLower(text)
+	numRe := mustRegexp(`(\d+)`)
+	m := numRe.FindStringSubmatch(lower)
+	if m == nil {
+		return nil
+	}
+	n, _ := strconvAtoi(m[1])
+	var delta time.Duration
+	switch {
+	case strings.Contains(lower, "hour") || strings.Contains(lower, "小时"):
+		delta = time.Duration(n) * time.Hour
+	case strings.Contains(lower, "day") || strings.Contains(lower, "天"):
+		delta = time.Duration(n) * 24 * time.Hour
+	case strings.Contains(lower, "week") || strings.Contains(lower, "周"):
+		delta = time.Duration(n) * 7 * 24 * time.Hour
+	case strings.Contains(lower, "month") || strings.Contains(lower, "月"):
+		delta = time.Duration(n) * 30 * 24 * time.Hour
+	case strings.Contains(lower, "year") || strings.Contains(lower, "年"):
+		delta = time.Duration(n) * 365 * 24 * time.Hour
+	default:
+		return nil
+	}
+	s := now.Add(-delta).UTC().Format("2006-01-02T15:04:05.000Z")
+	return &s
+}
+
+func strconvAtoi(s string) (int, error) {
+	n := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, fmt.Errorf("not a number")
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n, nil
+}
+
+func CollectYoutubeWorks(ctx context.Context, driver *ChromeCdpDriver, channelUID string) (analytics.CollectResultRows, error) {
+	ex := newExecutor(driver)
+	if strings.TrimSpace(channelUID) != "" {
+		uploadURL := "https://studio.youtube.com/channel/" + channelUID + "/videos/upload"
+		if err := driver.OpenTarget(ctx, uploadURL); err != nil {
+			return analytics.CollectResultRows{}, err
+		}
+		ex.invalidate()
+	} else {
+		_ = driver.Evaluate(ctx, `(location.href = location.href.replace(/(\/channel\/[^/]+).*/, '$1/videos/upload'), 1)`, nil)
+		ex.invalidate()
+		driver.Sleep(10000)
+	}
+	if err := checkHumanGate(ctx, ex); err != nil {
+		return analytics.CollectResultRows{}, err
+	}
+	byID := map[string]analytics.CollectedRow{}
+	previous := ""
+	idle := 0
+	for round := 0; round < 200; round++ {
+		raw, err := ex.call(ctx, "readYoutubeWorks")
+		if err != nil {
+			return analytics.CollectResultRows{}, err
+		}
+		var page struct {
+			Rows      []youtubeWorkRow `json:"rows"`
+			Signature string           `json:"signature"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return analytics.CollectResultRows{}, err
+		}
+		for i := 0; i < 15 && len(page.Rows) == 0; i++ {
+			driver.Sleep(1000)
+			raw, _ = ex.call(ctx, "readYoutubeWorks")
+			_ = json.Unmarshal(raw, &page)
+		}
+		for _, r := range page.Rows {
+			key := r.Title
+			if r.ID != nil {
+				key = *r.ID
+			}
+			extra := map[string]any{}
+			if r.CoverURL != nil && *r.CoverURL != "" {
+				extra["coverUrl"] = *r.CoverURL
+			}
+			byID[key] = analytics.CollectedRow{
+				ID: r.ID, Title: r.Title, URL: r.URL,
+				PublishedAt: parseRelativeDate(r.PublishedText, time.Now()),
+				Views:       parseCountToken(r.Views), Likes: parseCountToken(r.Likes),
+				Comments: parseCountToken(r.Comments), Extra: extra,
+			}
+		}
+		sig := page.Signature
+		if sig != "" && sig == previous {
+			idle++
+			if idle >= 3 {
+				break
+			}
+		} else {
+			idle = 0
+		}
+		previous = sig
+		_, _ = ex.call(ctx, "scrollWorkList")
+		driver.Sleep(1000)
+	}
+	return analytics.CollectResultRows{Rows: rowsFromMap(byID)}, nil
+}
+
+type xWorkRow struct {
+	ID          *string `json:"id"`
+	Title       string  `json:"title"`
+	URL         *string `json:"url"`
+	PublishedAt *string `json:"publishedAt"`
+	Label       *string `json:"label"`
+	CoverURL    *string `json:"coverUrl"`
+}
+
+func CollectXWorks(ctx context.Context, driver *ChromeCdpDriver, profileURL string) (analytics.CollectResultRows, error) {
+	ex := newExecutor(driver)
+	if err := driver.OpenTarget(ctx, profileURL); err != nil {
+		return analytics.CollectResultRows{}, err
+	}
+	ex.invalidate()
+	driver.Sleep(6000)
+	if err := checkHumanGate(ctx, ex); err != nil {
+		return analytics.CollectResultRows{}, err
+	}
+	byID := map[string]analytics.CollectedRow{}
+	previous := ""
+	idle := 0
+	for round := 0; round < 200; round++ {
+		raw, err := ex.call(ctx, "readXWorks")
+		if err != nil {
+			return analytics.CollectResultRows{}, err
+		}
+		var page struct {
+			Rows      []xWorkRow `json:"rows"`
+			Signature string     `json:"signature"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return analytics.CollectResultRows{}, err
+		}
+		for i := 0; i < 15 && len(page.Rows) == 0; i++ {
+			driver.Sleep(1000)
+			raw, _ = ex.call(ctx, "readXWorks")
+			_ = json.Unmarshal(raw, &page)
+		}
+		for _, r := range page.Rows {
+			views, likes, comments, favorites, shares := int64(0), int64(0), int64(0), int64(0), int64(0)
+			if r.Label != nil {
+				views, likes, comments, favorites, shares = parseXLabel(*r.Label)
+			}
+			extra := map[string]any{}
+			if r.CoverURL != nil && *r.CoverURL != "" {
+				extra["coverUrl"] = *r.CoverURL
+			}
+			key := r.Title
+			if r.ID != nil {
+				key = *r.ID
+			}
+			byID[key] = analytics.CollectedRow{
+				ID: r.ID, Title: truncateRunes(r.Title, 500), URL: r.URL, PublishedAt: r.PublishedAt,
+				Views: &views, Likes: &likes, Comments: &comments, Favorites: &favorites, Shares: &shares,
+				Extra: extra,
+			}
+		}
+		sig := page.Signature
+		if sig != "" && sig == previous {
+			idle++
+			if idle >= 3 {
+				break
+			}
+		} else {
+			idle = 0
+		}
+		previous = sig
+		_, _ = ex.call(ctx, "scrollWorkList")
+		driver.Sleep(1000)
+	}
+	return analytics.CollectResultRows{Rows: rowsFromMap(byID)}, nil
 }

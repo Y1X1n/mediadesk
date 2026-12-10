@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -61,6 +62,7 @@ type Target struct {
 	ExpectedPath string
 	Origin       string
 	XReady       bool
+	PlatformUID  string
 }
 
 type CaptureResult struct {
@@ -291,6 +293,20 @@ func (s *Service) PersistRows(
 }
 
 // Capture runs a full collection for a target in its dedicated Chrome.
+
+func splitOriginPath(raw string) (string, string) {
+	schemeEnd := strings.Index(raw, "://")
+	if schemeEnd < 0 {
+		return "", "/"
+	}
+	rest := raw[schemeEnd+3:]
+	slash := strings.Index(rest, "/")
+	if slash < 0 {
+		return raw, "/"
+	}
+	return raw[:schemeEnd+3] + rest[:slash], rest[slash:]
+}
+
 func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, error) {
 	key := lockKey(s.Store.WorkspaceRoot, target.Mode, target.ID)
 	s.mu.Lock()
@@ -299,6 +315,16 @@ func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, er
 	if !hasDriver {
 		return CaptureResult{}, fmt.Errorf("请先打开采集窗口（专用 Chrome），登录并确认作品列表后再采集")
 	}
+	if !s.tryLock(key) {
+		return CaptureResult{}, fmt.Errorf("该账号正在采集，请稍后再试")
+	}
+	defer s.unlock(key)
+	return s.captureWithDriver(ctx, driver, target)
+}
+
+// captureWithDriver runs works+followers collection on an already-opened
+// driver and persists the result. Callers hold the per-target lock.
+func (s *Service) captureWithDriver(ctx context.Context, driver *ChromeCdpDriver, target Target) (CaptureResult, error) {
 	originVal, _ := driver.EvaluateValue(ctx, "location.origin")
 	pathVal, _ := driver.EvaluateValue(ctx, "location.pathname")
 	originStr, _ := originVal.(string)
@@ -306,11 +332,6 @@ func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, er
 	if originStr != target.Origin || (target.Kind == "creator" && strings.TrimSuffix(pathStr, "/") != strings.TrimSuffix(target.ExpectedPath, "/")) {
 		return CaptureResult{}, fmt.Errorf("请回到指定账号的作品列表页再采集")
 	}
-	if !s.tryLock(key) {
-		return CaptureResult{}, fmt.Errorf("该账号正在采集，请稍后再试")
-	}
-	defer s.unlock(key)
-
 	var rows []analytics.CollectedRow
 	var followersNum *int64
 	var followersResult *analytics.FollowerCollectResult
@@ -322,17 +343,38 @@ func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, er
 		}
 		rows = result.Rows
 		followersNum = result.Followers
-	} else if target.Platform == "youtube" || target.Platform == "x" {
-		if target.Platform == "x" && !target.XReady {
-			return CaptureResult{}, fmt.Errorf("请先在该 X 渠道账号填写主页链接或平台 UID，采集才知道打开哪个主页。")
+	} else if target.Platform == "youtube" {
+		if strings.TrimSpace(target.PlatformUID) == "" {
+			return CaptureResult{}, fmt.Errorf("该 YouTube 渠道账号缺少 Channel ID，无法采集作品。")
 		}
-		fr, err := CollectFollowersForDriver(ctx, driver, target.Platform)
+		result, err := CollectYoutubeWorks(ctx, driver, target.PlatformUID)
 		if err != nil {
 			return CaptureResult{}, err
 		}
-		followersResult = &fr
-		followersNum = &fr.Total
-		rows = []analytics.CollectedRow{}
+		rows = result.Rows
+		fr, ferr := CollectFollowersForDriver(ctx, driver, target.Platform)
+		if ferr != nil {
+			log.Printf("粉丝采集失败，作品仍会落盘: %v", ferr)
+		} else {
+			followersResult = &fr
+			followersNum = &fr.Total
+		}
+	} else if target.Platform == "x" {
+		if !target.XReady {
+			return CaptureResult{}, fmt.Errorf("请先在该 X 渠道账号填写主页链接或平台 UID，采集才知道打开哪个主页。")
+		}
+		result, err := CollectXWorks(ctx, driver, target.URL)
+		if err != nil {
+			return CaptureResult{}, err
+		}
+		rows = result.Rows
+		fr, ferr := CollectFollowersForDriver(ctx, driver, target.Platform)
+		if ferr != nil {
+			log.Printf("粉丝采集失败，作品仍会落盘: %v", ferr)
+		} else {
+			followersResult = &fr
+			followersNum = &fr.Total
+		}
 	} else {
 		result, err := CollectByPlatform(ctx, driver, target.Platform, nil)
 		if err != nil {
@@ -364,6 +406,119 @@ func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, er
 		rows = []analytics.CollectedRow{}
 	}
 	return CaptureResult{At: at, Rows: rows, Followers: followersNum, FollowersResult: followersResult}, nil
+}
+
+// PlatformDoctor probes login state for a platform (optionally a specific
+// channel's dedicated profile) without reading cookie values.
+func (s *Service) PlatformDoctor(ctx context.Context, platform, channelID string) (map[string]any, error) {
+	homeURLs := map[string]string{
+		"douyin":      "https://creator.douyin.com/creator-micro/home",
+		"xiaohongshu": "https://creator.xiaohongshu.com/",
+		"bilibili":    "https://member.bilibili.com/platform/home",
+		"channels":    "https://channels.weixin.qq.com/platform",
+		"wechat":      "https://mp.weixin.qq.com/",
+		"youtube":     "https://studio.youtube.com/",
+		"x":           "https://x.com/home",
+	}
+	homeURL := homeURLs[platform]
+	if homeURL == "" {
+		return nil, fmt.Errorf("未知平台：%s", platform)
+	}
+	var driver *ChromeCdpDriver
+	if channelID != "" {
+		driver = s.driverFor(platform, channelID)
+	} else {
+		profileKey := CollectionKey(s.Store.WorkspaceRoot, platform, "doctor-"+platform)
+		driver = NewChromeCdpDriver(ChromeCdpOptions{
+			ProfileDir: filepath.Join(s.UserData, "chrome-profiles", profileKey),
+			Port:       ChromePortForKey(profileKey),
+			Headless:   true,
+		})
+		defer func() {
+			_ = driver.CloseTarget(ctx)
+			if driver.WasLaunchedByUs() {
+				_ = driver.CloseBrowser(ctx)
+			}
+		}()
+	}
+	if err := driver.OpenTarget(ctx, homeURL); err != nil {
+		return nil, err
+	}
+	now := store.NowISO()
+	if err := CheckHumanGate(ctx, driver); err != nil {
+		if IsHumanGate(err) {
+			return map[string]any{
+				"platform": platform, "loggedIn": false,
+				"state": "needs_human_action", "reason": err.Error(), "at": now,
+			}, nil
+		}
+		return nil, err
+	}
+	loggedIn := driver.HasCookiesForDomains(ctx, PortalDomains[platform])
+	state := "ok"
+	reason := ""
+	if !loggedIn {
+		state = "needs_human_action"
+		reason = "未检测到登录 Cookie，请在专用 Chrome 窗口完成登录"
+	}
+	return map[string]any{
+		"platform": platform, "loggedIn": loggedIn,
+		"state": state, "reason": reason, "at": now,
+	}, nil
+}
+
+// SyncAll runs doctor-style open + full capture for one channel.
+func (s *Service) SyncAll(ctx context.Context, channelID string) (map[string]any, error) {
+	var platform, handleName string
+	var profileURL, platformUID sql.NullString
+	err := s.Store.DB.QueryRow(
+		`SELECT platform, handle_name, profile_url, platform_uid FROM channel_accounts WHERE id = ?`, channelID).
+		Scan(&platform, &handleName, &profileURL, &platformUID)
+	if err != nil {
+		return nil, fmt.Errorf("渠道账号不存在")
+	}
+	target := Target{Kind: "channel", ID: channelID, Platform: platform, Mode: platform}
+	if platformUID.Valid {
+		target.PlatformUID = platformUID.String
+	}
+	switch platform {
+	case "youtube":
+		if target.PlatformUID != "" {
+			target.URL = "https://studio.youtube.com/channel/" + target.PlatformUID + "/videos/upload"
+		} else {
+			target.URL = PlatformURLs["youtube"]
+		}
+	case "x":
+		if profileURL.Valid && profileURL.String != "" {
+			target.URL = profileURL.String
+			target.XReady = true
+		} else if target.PlatformUID != "" {
+			target.URL = "https://x.com/" + strings.TrimPrefix(target.PlatformUID, "@")
+			target.XReady = true
+		} else {
+			target.URL = PlatformURLs["x"]
+		}
+	default:
+		target.URL = PlatformURLs[platform]
+	}
+	if target.URL == "" {
+		return nil, fmt.Errorf("该平台暂不支持同步")
+	}
+	origin, path := splitOriginPath(target.URL)
+	target.Origin = origin
+	target.ExpectedPath = path
+	if err := s.OpenTargetFor(ctx, target); err != nil {
+		return nil, err
+	}
+	result, err := s.Capture(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"state": "ok", "worksCount": len(result.Rows),
+		"followers": result.Followers, "at": result.At,
+		"platform": platform, "handleName": handleName,
+	}, nil
 }
 
 // ---------- bridge config & server ----------

@@ -145,7 +145,7 @@ export function CollectionDialog({
             <table>
               <thead>
                 <tr>
-                  {['作品', '播放', '点赞', '评论', '收藏', '转发'].map((k) => (
+                  {['作品', '发布时间', '播放', '点赞', '评论', '收藏', '转发'].map((k) => (
                     <th key={k}>{k}</th>
                   ))}
                 </tr>
@@ -154,6 +154,7 @@ export function CollectionDialog({
                 {data.rows.map((r, i) => (
                   <tr key={i}>
                     <td>{r.title}</td>
+                    <td>{r.publishedAt ? r.publishedAt.slice(0, 10) : '—'}</td>
                     {[r.views, r.likes, r.comments, r.favorites, r.shares].map((v, k) => (
                       <td key={k}>{v ?? '—'}</td>
                     ))}

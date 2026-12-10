@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os/exec"
 	"regexp"
@@ -70,12 +71,27 @@ func (s *Server) resolvePortalTarget(obj map[string]any) (resolvedTarget, string
 	if url == "" {
 		return resolvedTarget{}, "该平台暂不支持作品采集（支持抖音、视频号、小红书、B站、YouTube 与 X 粉丝）。"
 	}
+	uidStr := ""
+	if platformUID.Valid {
+		uidStr = platformUID.String
+	}
+	if platform == "youtube" && uidStr != "" {
+		url = "https://studio.youtube.com/channel/" + uidStr + "/videos/upload"
+	}
+	if platform == "x" {
+		if profileURL.Valid && profileURL.String != "" {
+			url = profileURL.String
+		} else if uidStr != "" {
+			url = "https://x.com/" + strings.TrimPrefix(uidStr, "@")
+		}
+	}
 	u, _ := parseURL(url)
 	xReady := (profileURL.Valid && profileURL.String != "") || (platformUID.Valid && platformUID.String != "")
 	return resolvedTarget{
 		target: collectors.Target{
 			Kind: "channel", ID: id, Platform: platform, Mode: platform,
 			URL: url, ExpectedPath: u.Path, Origin: u.Scheme + "://" + u.Host, XReady: xReady,
+			PlatformUID: uidStr,
 		},
 		xReady: xReady,
 		id:     id,
@@ -195,6 +211,11 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		engine.XReady = resolved.xReady
 		result, err := s.Collector.Capture(context.Background(), engine)
 		if err != nil {
+			var gateErr *collectors.HumanGateError
+			if errors.As(err, &gateErr) {
+				s.writeErr(w, "ERR_NEEDS_HUMAN_ACTION", gateErr.Reason+"。请在专用 Chrome 窗口完成登录或验证后重试。")
+				return
+			}
 			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}

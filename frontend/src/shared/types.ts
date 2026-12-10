@@ -782,6 +782,64 @@ export interface NewsRefreshResultDto {
   newItems: number;
   failed: Array<{ feedId: string; name: string; error: string }>;
 }
+export interface ChannelWorkDto {
+  id: string;
+  channelAccountId: string;
+  platformItemId: string | null;
+  title: string;
+  url: string | null;
+  publishedAt: string | null;
+  views: number | null;
+  likes: number | null;
+  collects: number | null;
+  shares: number | null;
+  comments: number | null;
+  extra: Record<string, unknown>;
+  collectedAt: string;
+  active: boolean;
+}
+export interface WorkSnapshotDto {
+  channelAccountId: string;
+  platformItemId: string;
+  statDate: string;
+  views: number | null;
+  likes: number | null;
+  collects: number | null;
+  shares: number | null;
+  comments: number | null;
+  collectedAt: string;
+}
+export interface PlatformDoctorDto {
+  platform: string;
+  loggedIn: boolean;
+  state: string;
+  reason: string;
+  at: string;
+}
+export interface SyncAllDto {
+  state: string;
+  worksCount: number;
+  followers: number | null;
+  at: string;
+  platform: string;
+  handleName: string;
+}
+export interface HotspotSourceDto {
+  id: string;
+  name: string;
+  url: string;
+  category: string;
+  enabled: boolean;
+  lastFetchedAt: string | null;
+  lastError: string | null;
+  itemCount: number;
+  key: string;
+}
+export interface HotspotRefreshResultDto {
+  fetchedSources: number;
+  newItems: number;
+  failed: Array<{ feedId: string; name: string; error: string }>;
+}
 export interface CreatorDto {
   id: string;
   platform: string;
@@ -1139,6 +1197,33 @@ export interface MediadeskApi {
     diagnose(
       id: string,
     ): Promise<IpcResult<{ diagnosis: ChannelDiagnosisDto; account: ChannelAccountDto }>>;
+    listWorks(input: {
+      channelId: string;
+      keyword?: string;
+      limit?: number;
+      offset?: number;
+    }): Promise<IpcResult<ChannelWorkDto[]>>;
+    workSnapshots(input: {
+      channelId: string;
+      itemId: string;
+    }): Promise<IpcResult<WorkSnapshotDto[]>>;
+    platformDoctor(input: {
+      platform: string;
+      channelId?: string;
+    }): Promise<IpcResult<PlatformDoctorDto>>;
+    syncAll(input: { channelId: string }): Promise<IpcResult<SyncAllDto>>;
+  };
+  hotspot: {
+    sources(): Promise<IpcResult<HotspotSourceDto[]>>;
+    items(filter?: {
+      sourceKey?: string;
+      keyword?: string;
+      limit?: number;
+    }): Promise<IpcResult<NewsItemDto[]>>;
+    refresh(input?: { keys?: string[] }): Promise<IpcResult<HotspotRefreshResultDto>>;
+    setEnabled(input: { id: string; enabled: boolean }): Promise<
+      IpcResult<{ id: string; enabled: boolean }>
+    >;
   };
   portal: {
     collect(

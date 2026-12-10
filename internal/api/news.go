@@ -371,6 +371,10 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
+		// 热点源是 JSON/HTML 接口而非 RSS/Atom，由 hotspot.refresh 专管，这里不碰。
+		if strings.HasPrefix(f.Category, "hotspot-") {
+			continue
+		}
 		if only == nil && !f.Enabled {
 			continue
 		}

@@ -491,6 +491,14 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleNewsSendToTopic(w, args)
 	case "news.sendToShortCopy":
 		s.handleNewsSendToShortCopy(w, args)
+	case "hotspot.sources":
+		s.handleHotspotSources(w)
+	case "hotspot.items":
+		s.handleHotspotItems(w, args)
+	case "hotspot.refresh":
+		s.handleHotspotRefresh(w, args)
+	case "hotspot.setEnabled":
+		s.handleHotspotSetEnabled(w, args)
 	case "radar.list":
 		s.handleRadarList(w, args)
 	case "radar.get":
@@ -687,6 +695,14 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleCreatorsAddFromUrl(w, args)
 	case "creators.syncWorks":
 		s.handleCreatorsSyncWorks(w, args)
+	case "analytics.listWorks":
+		s.handleAnalyticsListWorks(w, args)
+	case "analytics.workSnapshots":
+		s.handleAnalyticsWorkSnapshots(w, args)
+	case "analytics.platformDoctor":
+		s.handlePlatformDoctor(w, args)
+	case "analytics.syncAll":
+		s.handleSyncAll(w, args)
 	case "portal.bridgeInfo":
 		s.handleBridgeInfo(w)
 	case "portal.open":

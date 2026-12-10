@@ -77,7 +77,12 @@ function readDouyinPage() {
       comments: metricByLabel(/评论/),
       favorites: metricByLabel(/收藏/),
       shares: metricByLabel(/转发|分享/),
-      extra: {},
+      extra: {
+        coverUrl: card.querySelector('img')?.src || null,
+        durationSec: null,
+        author: null,
+        desc: lines.join(' '),
+      },
     };
   };
   const pagerState = () => {
@@ -149,7 +154,14 @@ function readDouyinPage() {
       comments,
       favorites,
       shares,
-      extra: {},
+      extra: {
+        coverUrl:
+          aweme.video?.cover?.url_list?.[0] || aweme.video?.origin_cover?.url_list?.[0] || null,
+        durationSec: aweme.video?.duration ? Math.round(aweme.video.duration / 1000) : null,
+        author: aweme.author?.nickname || null,
+        authorUid: aweme.author?.unique_id || aweme.author?.uid || null,
+        desc: aweme.desc || '',
+      },
     });
   }
 
@@ -246,6 +258,7 @@ function readXhsPage() {
       stats: Array.from(card.querySelectorAll('.note-card__stat')).map((el) =>
         el.innerText.trim(),
       ),
+      coverUrl: card.querySelector('img')?.src || null,
     })),
     next: pager !== undefined,
     ended: pager !== undefined && pagerDisabled(pager),
@@ -526,4 +539,109 @@ function xWorkRead() {
   return group ? group.getAttribute('aria-label') : null;
 }
 
-globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, youtubeWorkRead, xWorkRead};
+
+function detectHumanGate() {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity || '1') === 0) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const hostPath = `${location.hostname}${location.pathname}`;
+  if (/(\/login|\/signin|\/passport|\/sso|\/verify|\/captcha|\/challenge|\/security|passport\.|login\.|accounts\.google\.com)/i.test(hostPath)) {
+    return { blocked: true, reason: '页面跳转到登录/验证页' };
+  }
+  const captchaFrame = Array.from(document.querySelectorAll('iframe')).some((frame) => {
+    if (!isVisible(frame)) return false;
+    const marker = `${frame.src} ${frame.id} ${frame.className} ${frame.title}`;
+    return /captcha|verify|geetest|recaptcha|hcaptcha|slide/i.test(marker);
+  });
+  if (captchaFrame) return { blocked: true, reason: '页面存在可见验证码组件' };
+  if (/Just a moment|Attention Required|安全验证|人机验证|Verify you are human|访问受限|风控校验/i.test(document.title || '')) {
+    return { blocked: true, reason: '页面标题命中安全验证' };
+  }
+  const modalTexts = [];
+  const dialogNodes = new Set(Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')));
+  for (const node of document.querySelectorAll('body *')) {
+    const style = window.getComputedStyle(node);
+    if (style.position !== 'fixed' && style.position !== 'absolute') continue;
+    const z = Number.parseInt(style.zIndex || '0', 10);
+    if (!Number.isFinite(z) || z < 1000) continue;
+    const rect = node.getBoundingClientRect();
+    if (rect.width <= 120 || rect.height <= 80) continue;
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    if (Math.abs(centerX - window.innerWidth / 2) > window.innerWidth * 0.25) continue;
+    if (Math.abs(centerY - window.innerHeight / 2) > window.innerHeight * 0.25) continue;
+    dialogNodes.add(node);
+  }
+  for (const node of dialogNodes) {
+    if (!isVisible(node)) continue;
+    const text = (node.innerText || node.textContent || '').trim();
+    if (text) modalTexts.push(text);
+  }
+  const modalText = modalTexts.join('\n');
+  if (modalText && /滑块|拖动下方拼图|请完成安全验证|点选文字|人机校验|验证码验证/.test(modalText)) {
+    return { blocked: true, reason: '页面弹出安全验证弹窗' };
+  }
+  const positiveContent =
+    document.querySelectorAll(
+      '[class*=video-card-], .note-card, .post-feed-item, ytcp-video-row, article',
+    ).length > 0;
+  const bodyText = document.body?.innerText || '';
+  if (
+    modalText &&
+    !positiveContent &&
+    bodyText.length < 180 &&
+    /扫码登录|请先登录|登录后查看/.test(modalText)
+  ) {
+    return { blocked: true, reason: '页面仅有登录弹窗且无正文' };
+  }
+  return { blocked: false, reason: '' };
+}
+
+function readYoutubeWorks() {
+  const rows = Array.from(document.querySelectorAll('ytcp-video-row')).map((row) => {
+    const anchor = row.querySelector('a[href*="/video/"]');
+    const href = anchor?.href || '';
+    const idMatch = href.match(/\/video\/([\w-]+)/) || href.match(/[?&]v=([\w-]+)/);
+    const title = ((row.querySelector('#video-title') || {}).innerText || '').trim();
+    const cell = (name) => ((row.querySelector('.tablecell-' + name) || {}).innerText || '').trim();
+    const img = row.querySelector('img');
+    return {
+      id: idMatch ? idMatch[1] : null,
+      title,
+      url: href || null,
+      views: cell('views'),
+      likes: cell('likes'),
+      comments: cell('comments'),
+      coverUrl: img?.src || null,
+      publishedText: ((row.querySelector('#video-date') || {}).innerText || '').trim(),
+    };
+  }).filter((r) => r.title.length > 0);
+  return { rows, signature: rows.map((r) => r.id || r.title).join(',') };
+}
+
+function readXWorks() {
+  const rows = Array.from(document.querySelectorAll('article')).map((article) => {
+    const statusLink = article.querySelector('a[href*="/status/"]');
+    const href = statusLink?.href || '';
+    const idMatch = href.match(/\/status\/(\d+)/);
+    const timeEl = article.querySelector('time');
+    const group = article.querySelector('[role="group"][aria-label]');
+    const text = (article.innerText || '').trim().split('\n').filter(Boolean).slice(0, 3).join(' ');
+    const img = article.querySelector('img[src*="media"]') || article.querySelector('img');
+    return {
+      id: idMatch ? idMatch[1] : null,
+      title: text.slice(0, 500),
+      url: href || null,
+      publishedAt: timeEl?.getAttribute('datetime') || null,
+      label: group ? group.getAttribute('aria-label') : null,
+      coverUrl: img?.src || null,
+    };
+  }).filter((r) => r.title.length > 0);
+  return { rows, signature: rows.map((r) => r.id || r.title).join(',') };
+}
+
+globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, youtubeWorkRead, xWorkRead, detectHumanGate, readYoutubeWorks, readXWorks};
