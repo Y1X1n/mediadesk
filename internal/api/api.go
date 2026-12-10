@@ -30,6 +30,8 @@ type Server struct {
 	Version     string
 	Collector   *collectors.Service
 	Analytics   *analytics.Service
+	MCPChange   func(enabled bool, port int)
+	MCPStatus   func() (bool, int)
 }
 
 type callRequest struct {
@@ -56,7 +58,7 @@ func writeErr(w http.ResponseWriter, code, message string) {
 }
 
 func unsupported(w http.ResponseWriter, method string) {
-	writeErr(w, "ERR_UNSUPPORTED", fmt.Sprintf("方法 %s 将在后续里程碑接入（M1 验证切片未实现）", method))
+	writeErr(w, "ERR_UNSUPPORTED", fmt.Sprintf("方法 %s 将在后续里程碑接入", method))
 }
 
 func (s *Server) Handler() http.Handler {
@@ -520,6 +522,88 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleCreatorsDelete(w, args)
 	case "creators.importWorksCsv":
 		s.handleCreatorsImportWorksCsv(w, args)
+	case "publish.themes":
+		s.handlePublishThemes(w)
+	case "publish.wechatInfo", "settings.wechatInfo":
+		s.handleWechatInfo(w)
+	case "publish.saveWechatConfig", "settings.saveWechatConfig":
+		s.handleSaveWechatConfig(w, args)
+	case "publish.render":
+		s.handleWechatRender(w, args)
+	case "publish.exportHtml":
+		s.handleWechatExportHtml(w, args)
+	case "publish.pushDraft":
+		s.handleWechatPushDraft(w, args)
+	case "publish.platforms":
+		s.handlePublishPlatforms(w)
+	case "publish.prepareVideo":
+		s.handlePublishPrepareVideo(w, args)
+	case "publish.exportPlatform":
+		s.handlePublishExportPlatform(w, args)
+	case "publish.records":
+		s.handlePublishRecords(w, args)
+	case "publish.createRecord":
+		s.handlePublishCreateRecord(w, args)
+	case "publish.updateRecord":
+		s.handlePublishUpdateRecord(w, args)
+	case "publish.confirm":
+		s.handlePublishConfirm(w, args)
+	case "publish.suggestTitles", "publish.analyze":
+		writeErr(w, "ERR_UNSUPPORTED", "该能力依赖 AI 模型，将在里程碑 5 接入。")
+	case "cards.list":
+		s.handleCardsList(w, args)
+	case "cards.get":
+		s.handleCardsGet(w, args)
+	case "cards.create":
+		s.handleCardsCreate(w, args)
+	case "cards.update":
+		s.handleCardsUpdate(w, args)
+	case "cards.delete":
+		s.handleCardsDelete(w, args)
+	case "cards.preview":
+		s.handleCardsPreview(w, args)
+	case "cards.exportPng":
+		s.handleCardsExportPng(w, args)
+	case "cards.exportMarkdown":
+		s.handleCardsExportMarkdown(w, args)
+	case "cards.generate":
+		writeErr(w, "ERR_UNSUPPORTED", "AI 生成卡片将在里程碑 5 接入；当前可用 cards.create 手动建组。")
+	case "media.list":
+		s.handleMediaList(w, args)
+	case "media.import":
+		s.handleMediaImport(w, args)
+	case "media.transcribe":
+		s.handleMediaTranscribe(w, args)
+	case "media.abortTranscribe":
+		s.handleMediaAbortTranscribe(w, args)
+	case "media.saveSubtitles":
+		s.handleMediaSaveSubtitles(w, args)
+	case "media.readSrt":
+		s.handleMediaReadSrt(w, args)
+	case "media.exportSrt":
+		s.handleMediaExportSrt(w, args)
+	case "media.readImage":
+		s.handleMediaReadImage(w, args)
+	case "media.setCover":
+		s.handleMediaSetCover(w, args)
+	case "media.suggestCoverPrompt", "media.generateCover", "media.plan":
+		writeErr(w, "ERR_UNSUPPORTED", "该能力依赖 AI/图像模型，将在里程碑 5 接入。")
+	case "media.readPlan":
+		s.handleMediaReadPlan(w, args)
+	case "media.savePlan":
+		s.handleMediaSavePlan(w, args)
+	case "media.exportJianying":
+		s.handleMediaExportJianying(w, args)
+	case "media.toolsStatus":
+		s.handleMediaToolsStatus(w)
+	case "media.refreshTools":
+		s.handleMediaRefreshTools(w)
+	case "media.pickJianyingRoot":
+		s.handleMediaPickJianyingRoot(w, args)
+	case "media.clearJianyingRoot":
+		s.handleMediaClearJianyingRoot(w)
+	case "media.openPath":
+		s.handleMediaOpenPath(w, args)
 	case "portal.bridgeInfo":
 		s.handleBridgeInfo(w)
 	case "portal.open":
@@ -820,11 +904,20 @@ func (s *Server) mcpConfig() (bool, int) {
 
 func (s *Server) mcpInfo() map[string]any {
 	enabled, port := s.mcpConfig()
+	running := false
+	var actualPort any
+	if s.MCPStatus != nil {
+		var p int
+		running, p = s.MCPStatus()
+		if running && p > 0 {
+			actualPort = p
+		}
+	}
 	return map[string]any{
 		"enabled":         enabled,
 		"port":            port,
-		"running":         false,
-		"actualPort":      nil,
+		"running":         running,
+		"actualPort":      actualPort,
 		"tokenConfigured": s.Secrets.HasKey("mcp-token"),
 	}
 }
@@ -839,9 +932,19 @@ func (s *Server) handleSaveMcp(w http.ResponseWriter, args []json.RawMessage) {
 		writeErr(w, "ERR_INVALID_ARGUMENT", "MCP 端口必须是 1024-65535 的整数。")
 		return
 	}
-	if err := s.Store.SetSetting("mcp.config", map[string]any{"enabled": obj["enabled"] == true, "port": port}); err != nil {
+	enabled := obj["enabled"] == true
+	if err := s.Store.SetSetting("mcp.config", map[string]any{"enabled": enabled, "port": port}); err != nil {
 		writeErr(w, "ERR_DB", err.Error())
 		return
+	}
+	if enabled && !s.Secrets.HasKey("mcp-token") {
+		b := make([]byte, 24)
+		_, _ = rand.Read(b)
+		token := hex.EncodeToString(b)
+		_ = s.Secrets.Set("mcp-token", map[string]any{"type": "api_key", "key": token})
+	}
+	if s.MCPChange != nil {
+		s.MCPChange(enabled, port)
 	}
 	writeOK(w, s.mcpInfo())
 }

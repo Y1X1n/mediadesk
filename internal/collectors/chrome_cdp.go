@@ -485,8 +485,33 @@ func (d *ChromeCdpDriver) TerminateSync() {
 	}
 	if child != nil && child.Process != nil {
 		_ = child.Process.Signal(os.Interrupt)
+		done := make(chan struct{})
+		go func() {
+			_ = child.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			_ = child.Process.Kill()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+			}
+		}
 	}
 	liveMu.Lock()
 	delete(liveDrivers, d)
 	liveMu.Unlock()
+}
+
+// Call sends a CDP command on the current target session.
+func (d *ChromeCdpDriver) Call(ctx context.Context, method string, params any) (map[string]any, error) {
+	d.mu.Lock()
+	sessionID := d.sessionID
+	d.mu.Unlock()
+	if sessionID == "" {
+		return nil, fmt.Errorf("Chrome 采集标签页尚未打开")
+	}
+	return d.send(ctx, method, params, sessionID, 60*time.Second)
 }

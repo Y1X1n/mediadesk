@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -21,6 +23,7 @@ import (
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/api"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/mcp"
 	"mediadesk-go/internal/store"
 )
 
@@ -97,6 +100,30 @@ func main() {
 		log.Printf("Chrome 桥服务启动失败: %v", err)
 	}
 	collectorSvc.StartScheduler()
+	mcpMgr := mcp.NewManager(st, store.NewSecrets(userData))
+	srv.MCPChange = func(enabled bool, port int) { mcpMgr.Apply(enabled, port) }
+	srv.MCPStatus = func() (bool, int) {
+		addr := mcpMgr.Addr()
+		if addr == "" {
+			return false, 0
+		}
+		_, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return true, 0
+		}
+		p, _ := strconv.Atoi(portStr)
+		return true, p
+	}
+	{
+		var mcpCfg map[string]any
+		if ok, _ := st.GetSetting("mcp.config", &mcpCfg); ok && mcpCfg["enabled"] == true {
+			port := 18765
+			if p, ok := mcpCfg["port"].(float64); ok {
+				port = int(p)
+			}
+			mcpMgr.Apply(true, port)
+		}
+	}
 	handler, err := rootHandler(srv.Handler())
 	if err != nil {
 		log.Fatalf("初始化静态资源失败: %v", err)
@@ -113,6 +140,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: handler},
 		Mac:         application.MacOptions{ActivationPolicy: application.ActivationPolicyRegular},
 		OnShutdown: func() {
+			mcpMgr.Close()
 			collectorSvc.Close()
 			_ = st.Close()
 		},

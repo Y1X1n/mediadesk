@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
 )
 
@@ -34,7 +36,11 @@ func newTestServer(t *testing.T) (http.Handler, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	srv := &Server{Store: st, Secrets: store.NewSecrets(userData), UserDataDir: userData, Version: "test"}
+	srv := &Server{
+		Store: st, Secrets: store.NewSecrets(userData), UserDataDir: userData, Version: "test",
+		Collector: collectors.NewService(st, store.NewSecrets(userData), userData),
+		Analytics: analytics.New(st),
+	}
 	return srv.Handler(), workspace
 }
 

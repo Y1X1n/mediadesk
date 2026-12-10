@@ -12,16 +12,16 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：里程碑 4（发布与媒体移植，待开始）
+- **当前活动里程碑**：里程碑 5（AI 原生化，待开始）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
 - [x] 里程碑 1：Go+Wails 骨架 + 前端桥接（设置/账号/数据三页）+ 现有 DB 兼容读写 + 体积/构建实测（2026-12-10 验收通过）
 - [x] 里程碑 2：数据域移植（projects/news/radar/topics/creators CRUD 与测试对齐；最终规格见 docs/PRD.md）（2026-12-10 验收通过）
 - [x] 里程碑 3：采集链移植（CDP 专用 Chrome、调度、桥协议兼容、粉丝/作品落盘语义对齐）（2026-12-10 验收通过）
-- [ ] 里程碑 4：发布与媒体移植（publish/cards/media/公众号/剪映草稿/MCP 服务）
+- [x] 里程碑 4：发布与媒体移植（publish/cards/media/公众号/剪映草稿/MCP 服务）（2026-12-10 验收通过；AI 标题建议/复盘分析/封面生成与 planEdit 明确归 M5）
 - [ ] 里程碑 5：AI 原生化（Go 供应商客户端 + 工具循环替换 Node 边车）+ Full 模式独立审计签收
 
 ## 最近一次真实校验记录
-- 命令：`make check` + serve 模式桥回传冒烟（真实库副本）+ 真实 Chrome CDP 集成测试
-- 结果：exit 0；go vet/test 全过（含真实 Chrome 主世界执行、桥回传落盘、粉丝回补、复盘、到期清单）；桥回传 1 条作品与粉丝历史成功落盘（副本库计数核对）；二进制 23MB
+- 命令：`make check` + serve 模式对真实库副本冒烟（publish/cards/media/MCP 端点）+ 真实 Chrome 卡片 PNG 导出测试
+- 结果：exit 0；go vet/test 全过（含公众号渲染/导出包、卡片 PNG 签名、媒体导入/字幕/剪映草稿、Whisper 转写 mock、MCP 工具调用）；副本库上 themes/records/cards/toolsStatus 与 MCP tools/list 均正常；二进制 24MB
