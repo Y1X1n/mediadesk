@@ -146,6 +146,34 @@ export interface BenchmarkComparisonDto {
   report: ComparisonReportDto;
   createdAt: string;
 }
+export interface ResearchConfigDto {
+  searxngBaseUrl: string;
+  order: string[];
+  chromiumEngine: string;
+}
+export interface ResearchSearchItemDto {
+  title: string;
+  url: string;
+  snippet: string;
+  source: string;
+  rank: number;
+}
+export interface ResearchSearchResultDto {
+  query: string;
+  backend: string;
+  items: ResearchSearchItemDto[];
+  attempts: Array<{ backend: string; ok: boolean; count: number; message: string }>;
+}
+export interface FetchedPageDto {
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  publishedAt: string | null;
+  excerpt: string;
+  contentMarkdown: string;
+  charCount: number;
+  fetchedBy: string;
+}
 export interface BenchmarkCompareResultDto {
   comparisonId: string;
   title: string;
@@ -1344,6 +1372,24 @@ export interface MediadeskApi {
       facts: Record<string, string>;
       accountId?: string | null;
     }): Promise<IpcResult<FrameworkGenerateResultDto>>;
+  };
+  research: {
+    config(): Promise<IpcResult<ResearchConfigDto>>;
+    saveConfig(input: Partial<ResearchConfigDto>): Promise<IpcResult<ResearchConfigDto>>;
+    search(input: {
+      query: string;
+      count?: number;
+      backend?: string;
+    }): Promise<IpcResult<ResearchSearchResultDto>>;
+    fetch(input: { url: string }): Promise<IpcResult<FetchedPageDto>>;
+    saveToReferences(input: {
+      items: Array<{ url: string; title?: string }>;
+    }): Promise<
+      IpcResult<{
+        saved: Array<{ referenceId: string; title: string; url: string; fetchedBy: string }>;
+        failed: Array<{ url: string; message: string }>;
+      }>
+    >;
   };
   benchmark: {
     matrix(creatorIds: string[]): Promise<IpcResult<ComparisonMatrixDto>>;

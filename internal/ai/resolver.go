@@ -577,3 +577,13 @@ func (s *Service) SearchHot(ctx context.Context, query string, count int) ([]map
 	}
 	return []map[string]any{}, nil
 }
+
+// ValidatePublicURL is the exported SSRF validation used for untrusted URLs
+// fetched outside this package (e.g. research page fetching).
+func ValidatePublicURL(rawURL string) error { return validatePublicURL(rawURL) }
+
+// SafeHTTPClientForPublicURL is the exported pinned-dial client that rejects
+// private/loopback/link-local addresses (DNS-rebinding safe).
+func SafeHTTPClientForPublicURL(timeout time.Duration) *http.Client {
+	return safeHTTPClientForPublicURL(timeout)
+}

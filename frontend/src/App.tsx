@@ -12,6 +12,7 @@ import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
 import { MyTopicsPage } from './pages/MyTopicsPage';
 import { ShortVideoCopyPage } from './pages/ShortVideoCopyPage';
 import { FrameworksPage } from './pages/FrameworksPage';
+import { ResearchPage } from './pages/ResearchPage';
 import { CardsStudioPage } from './pages/CardsStudioPage';
 import { WorkspacePage } from './pages/WorkspacePage';
 import { StudioPage } from './pages/StudioPage';
@@ -34,6 +35,7 @@ function Shell(): ReactNode {
       {page === 'topics' ? <MyTopicsPage /> : null}
       {page === 'shortcopy' ? <ShortVideoCopyPage /> : null}
       {page === 'frameworks' ? <FrameworksPage /> : null}
+      {page === 'research' ? <ResearchPage /> : null}
       {page === 'cards' ? <CardsStudioPage /> : null}
       {page === 'workspace' ? <WorkspacePage /> : null}
       {page === 'studio' ? <StudioPage /> : null}

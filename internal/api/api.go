@@ -515,6 +515,16 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleFrameworkDelete(w, args)
 	case "frameworks.fromBreakdown":
 		s.handleFrameworkFromBreakdown(w, args)
+	case "research.config":
+		s.handleResearchConfig(w, args)
+	case "research.saveConfig":
+		s.handleResearchSaveConfig(w, args)
+	case "research.search":
+		s.handleResearchSearch(w, args)
+	case "research.fetch":
+		s.handleResearchFetch(w, args)
+	case "research.saveToReferences":
+		s.handleResearchSaveToReferences(w, args)
 	case "frameworks.generate":
 		s.handleFrameworkGenerate(w, args)
 	case "benchmark.matrix":
