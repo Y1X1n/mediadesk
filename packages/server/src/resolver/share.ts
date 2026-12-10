@@ -30,12 +30,14 @@ export interface ResolvedContentItem {
   durationSec: number | null;
   metrics: ShareMetrics;
   description: string;
+  publishedAt?: string | null;
   transcript: string | null;
   transcriptSource: 'asr' | 'official_subtitle' | 'article_body' | 'manual' | null;
   audioUrl: string | null;
   status: 'ok' | 'partial';
   missingHints: string[];
   sourceLayer: string;
+  comments?: string[];
 }
 
 export interface ResolvedCreatorProfile {
@@ -222,4 +224,14 @@ export function numberOrNull(value: unknown): number | null {
     return Math.round(Number(value));
   }
   return null;
+}
+
+/** CDP 主力解析与旧版官方直解共同实现的最小接口。 */
+export interface ResolverLike {
+  parseShareText(rawInput: string): ParsedShareInput;
+  resolve(
+    rawInput: string,
+    options?: { extractTranscript?: boolean },
+  ): Promise<ResolvedContentItem>;
+  resolveCreator(rawInput: string): Promise<ResolvedCreatorProfile>;
 }

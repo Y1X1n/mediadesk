@@ -1,5 +1,10 @@
 import type {
   CompareResultDto,
+  FetchedPageDto,
+  ResearchConfigDto,
+  SaveReferencesResultDto,
+  SearchBackendDto,
+  SearchResponseDto,
   ComparisonMatrixDto,
   ComparisonSummaryDto,
   CopyFrameworkDto,
@@ -84,6 +89,16 @@ export const apiV6 = {
         overview: import('../shared/types').CreatorOverviewDto;
       }>(`/api/creators/${encodeURIComponent(id)}/overview${query}`);
     },
+  },
+  research: {
+    search: (input: { query: string; count?: number; backend?: SearchBackendDto }) =>
+      apiPost<SearchResponseDto>('/api/research/search', input),
+    fetch: (url: string) => apiPost<FetchedPageDto>('/api/research/fetch', { url }),
+    saveToReferences: (items: Array<{ url: string; title?: string }>) =>
+      apiPost<SaveReferencesResultDto>('/api/research/save-to-references', { items }),
+    config: () => apiGet<ResearchConfigDto>('/api/research/config'),
+    saveConfig: (input: ResearchConfigDto) =>
+      apiPost<ResearchConfigDto>('/api/settings/saveResearchConfig', input),
   },
   benchmark: {
     matrix: (creatorIds: string[]) =>

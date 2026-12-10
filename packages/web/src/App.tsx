@@ -6,7 +6,7 @@ import { CopilotDrawer } from './components/CopilotDrawer';
 import { HumanActionBanner } from './components/HumanActionBanner';
 import { FrameworksPage } from './pages/FrameworksPage';
 import { HomeOverviewPage } from './pages/HomeOverviewPage';
-import { DiscoverMaterialsPage } from './pages/DiscoverMaterialsPage';
+import { ResearchPage } from './pages/ResearchPage';
 import { HotNewsPage } from './pages/HotNewsPage';
 import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
 import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
@@ -23,7 +23,7 @@ function Shell(): ReactNode {
       <HumanActionBanner />
       {page === 'frameworks' ? <FrameworksPage /> : null}
       {page === 'channels' ? <HomeOverviewPage /> : null}
-      {page === 'research' ? <DiscoverMaterialsPage /> : null}
+      {page === 'research' ? <ResearchPage /> : null}
       {page === 'hotspots' ? <HotNewsPage /> : null}
       {page === 'benchmark' ? <TrackedCreatorsPage /> : null}
       {page === 'breakdown' ? <VideoBreakdownPage /> : null}

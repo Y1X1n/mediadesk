@@ -41,7 +41,7 @@ import type { JianyingService } from '../../media/jianying.js';
 import type { WechatService } from '../../publish/wechat.js';
 import type { ExportPackService } from '../../publish/export-pack.js';
 import type { ReviewService } from '../../publish/review.js';
-import type { LinkResolverService } from '../../resolver/service.js';
+import type { ResolverLike } from '../../resolver/share.js';
 import type { DeepReportService } from '../../deconstruct/deep-report-service.js';
 import type { ComplianceService } from '../../writing/compliance.js';
 import type { ViralScoreService } from '../../writing/viral-score.js';
@@ -62,7 +62,7 @@ export interface ToolServices {
   wechat: WechatService;
   exportPack: ExportPackService;
   review: ReviewService;
-  resolver: LinkResolverService;
+  resolver: ResolverLike;
   deepReport: DeepReportService;
   compliance: ComplianceService;
   viral: ViralScoreService;

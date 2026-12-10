@@ -13,16 +13,24 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  webServer: {
-    command: 'node packages/server/dist/main.js',
-    url: 'http://127.0.0.1:8891/api/health',
-    reuseExistingServer: false,
-    timeout: 60_000,
-    env: {
-      MEDIADESK_HOME: 'e2e/.tmp-home',
-      MEDIADESK_WORKSPACE: 'e2e/.tmp-workspace',
-      MEDIADESK_PORT: '8891',
-      MEDIADESK_ALLOW_BROWSER_LAUNCH: '0',
+  webServer: [
+    {
+      command: 'node packages/server/dist/main.js',
+      url: 'http://127.0.0.1:8891/api/health',
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: {
+        MEDIADESK_HOME: 'e2e/.tmp-home',
+        MEDIADESK_WORKSPACE: 'e2e/.tmp-workspace',
+        MEDIADESK_PORT: '8891',
+        MEDIADESK_ALLOW_BROWSER_LAUNCH: '0',
+      },
     },
-  },
+    {
+      command: 'node e2e/searxng-stub.mjs',
+      url: 'http://127.0.0.1:8892/search?q=ping&format=json',
+      reuseExistingServer: false,
+      timeout: 20_000,
+    },
+  ],
 });

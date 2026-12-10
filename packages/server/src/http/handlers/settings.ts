@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { MediaDeskError } from '../../infra/errors.js';
 import type { CustomProviderConfig, ModelsConfig, ModelSelection } from '../../pi/models.js';
 import type { AppContext } from '../context.js';
+import { DEFAULT_RESEARCH_CONFIG, type SearchBackend } from '../../research/web-search.js';
 import {
   asRecord,
   readBoolean,
@@ -206,6 +207,42 @@ export function createSettingsHandlers(ctx: AppContext): Map<string, LegacyHandl
       port: ctx.cdp.port,
       minIntervalMs: ctx.cdp.minIntervalMs,
     };
+  });
+
+  handlers.set('settings.researchInfo', async () => ctx.engine.research.config());
+  handlers.set('settings.saveResearchConfig', async (payload) => {
+    const record = asRecord(payload);
+    const baseUrl = readOptionalString(record, 'searxngBaseUrl') ?? '';
+    if (baseUrl.length > 0) {
+      let parsed: URL;
+      try {
+        parsed = new URL(baseUrl);
+      } catch {
+        throw new MediaDeskError('ERR_INVALID_ARGUMENT', `SearXNG baseUrl 无效：${baseUrl}`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new MediaDeskError('ERR_INVALID_ARGUMENT', 'SearXNG 仅支持 http/https。');
+      }
+    }
+    const rawOrder = readStringArray(record, 'order') ?? DEFAULT_RESEARCH_CONFIG.order;
+    const order = rawOrder.filter(
+      (item): item is SearchBackend =>
+        item === 'searxng' || item === 'chromium' || item === 'deepseek',
+    );
+    if (order.length === 0) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '搜索后端顺序不能为空。');
+    }
+    const engine = readOptionalString(record, 'chromiumEngine') ?? 'bing';
+    if (engine !== 'bing' && engine !== 'duckduckgo' && engine !== 'sogou_wechat') {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知 Chromium 搜索页：${engine}`);
+    }
+    const config = {
+      searxngBaseUrl: baseUrl.replace(/\/+$/, ''),
+      order,
+      chromiumEngine: engine,
+    };
+    ctx.engine.setSetting('research.config', config);
+    return config;
   });
 
   return handlers;

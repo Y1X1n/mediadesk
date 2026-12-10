@@ -3,7 +3,7 @@ import type { Db } from '../storage/db.js';
 import { MediaDeskError, nowIso } from '../infra/errors.js';
 import { assertSafeUrl } from '../infra/ssrf.js';
 import { parseCsv, parseMetric } from '../radar/import.js';
-import type { LinkResolverService } from '../resolver/service.js';
+import type { ResolverLike } from '../resolver/share.js';
 import { parseIsoDuration } from '../resolver/adapters.js';
 
 export interface Creator {
@@ -259,7 +259,7 @@ export class CreatorsService {
 
   constructor(
     private readonly db: Db,
-    private readonly resolver: LinkResolverService,
+    private readonly resolver: ResolverLike,
     private readonly deps: CreatorDeps,
   ) {
     this.fetchImpl = deps.fetchImpl ?? fetch;

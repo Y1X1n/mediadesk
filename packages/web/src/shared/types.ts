@@ -716,12 +716,14 @@ export interface ResolvedContentItemDto {
   durationSec: number | null;
   metrics: ShareMetricsDto;
   description: string;
+  publishedAt?: string | null;
   transcript: string | null;
   transcriptSource: string | null;
   audioUrl: string | null;
   status: 'ok' | 'partial';
   missingHints: string[];
   sourceLayer: string;
+  comments?: string[];
 }
 export interface ResolvedCreatorDto {
   platform: string;
@@ -1652,4 +1654,51 @@ export interface ComparisonSummaryDto {
   matrix: ComparisonMatrixDto;
   report: ComparisonReportDto;
   createdAt: string;
+}
+
+export type SearchBackendDto = 'searxng' | 'chromium' | 'deepseek';
+export type ChromiumSearchEngineDto = 'bing' | 'duckduckgo' | 'sogou_wechat';
+
+export interface SearchResultItemDto {
+  title: string;
+  url: string;
+  snippet: string;
+  source: string;
+  rank: number;
+}
+
+export interface SearchAttemptDto {
+  backend: string;
+  ok: boolean;
+  count: number;
+  message: string;
+}
+
+export interface SearchResponseDto {
+  query: string;
+  backend: SearchBackendDto;
+  items: SearchResultItemDto[];
+  attempts: SearchAttemptDto[];
+}
+
+export interface ResearchConfigDto {
+  searxngBaseUrl: string;
+  order: SearchBackendDto[];
+  chromiumEngine: ChromiumSearchEngineDto;
+}
+
+export interface FetchedPageDto {
+  canonicalUrl: string;
+  title: string;
+  author: string;
+  publishedAt: string | null;
+  excerpt: string;
+  contentMarkdown: string;
+  charCount: number;
+  fetchedBy: 'chromium' | 'http_fallback';
+}
+
+export interface SaveReferencesResultDto {
+  saved: Array<{ referenceId: string; title: string; url: string; fetchedBy: string }>;
+  failed: Array<{ url: string; message: string }>;
 }

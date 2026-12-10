@@ -4,12 +4,12 @@ import { bool, obj, opt, str } from '@earendil-works/pi-schema';
 import type { CardSlide } from '../../cards/types.js';
 import type { CardsService } from '../../cards/service.js';
 import type { DeepReportService } from '../../deconstruct/deep-report-service.js';
-import type { LinkResolverService } from '../../resolver/service.js';
+import type { ResolverLike } from '../../resolver/share.js';
 import type { ComplianceService } from '../../writing/compliance.js';
 import type { ViralScoreService } from '../../writing/viral-score.js';
 
 export interface V5ToolServices {
-  resolver: LinkResolverService;
+  resolver: ResolverLike;
   deepReport: DeepReportService;
   compliance: ComplianceService;
   viral: ViralScoreService;

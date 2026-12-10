@@ -1,6 +1,6 @@
 import type { McpToolDefinition } from './server.js';
 import type { DiscoverRadarService } from '../radar/discover-service.js';
-import type { LinkResolverService } from '../resolver/service.js';
+import type { ResolverLike } from '../resolver/share.js';
 import type { TopicsService } from '../topics/service.js';
 import type { DeepReportService } from '../deconstruct/deep-report-service.js';
 import type { ProjectsService } from '../projects/service.js';
@@ -9,7 +9,7 @@ import type { CardSlide } from '../cards/types.js';
 
 export interface McpToolServices {
   radar: DiscoverRadarService;
-  resolver: LinkResolverService;
+  resolver: ResolverLike;
   topics: TopicsService;
   deepReport: DeepReportService;
   projects: ProjectsService;

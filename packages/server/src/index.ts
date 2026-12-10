@@ -21,10 +21,17 @@ import { DeepseekTools } from './integrations/deepseek-tools.js';
 import { DiscoverRadarService } from './radar/discover-service.js';
 import { DISCOVER_COLUMNS } from './radar/discover.js';
 import { LinkResolverService } from './resolver/service.js';
+import { CdpResolverService } from './resolver/cdp-resolver.js';
+import { TranscriptService } from './resolver/transcript.js';
 import { NewsService } from './news/service.js';
 import { CreatorsService } from './creators/service.js';
 import { FrameworksService } from './frameworks/service.js';
 import { BenchmarkService } from './benchmark/service.js';
+import {
+  ResearchService,
+  DEFAULT_RESEARCH_CONFIG,
+  type ResearchConfig,
+} from './research/web-search.js';
 import type { ChromiumCdpDriver } from './browser/cdp-driver.js';
 import { DeepReportService } from './deconstruct/deep-report-service.js';
 import { TopicsService } from './topics/service.js';
@@ -157,6 +164,9 @@ export * from './benchmark/compute.js';
 export * from './benchmark/report.js';
 export * from './benchmark/collectors.js';
 export * from './benchmark/service.js';
+export * from './research/readability.js';
+export * from './research/fetch-page.js';
+export * from './research/web-search.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -184,6 +194,7 @@ const SETTING_JIANYING_ROOT = 'jianying.draftRoot';
 const SETTING_YTDLP = 'tools.ytdlp.custom';
 const SETTING_RESOLVER = 'resolver.config';
 const SETTING_MCP = 'mcp.config';
+const SETTING_RESEARCH = 'research.config';
 const PROVIDER_YOUTUBE = 'youtube-api';
 const PROVIDER_RESOLVER = 'resolver-token';
 const PROVIDER_MCP_TOKEN = 'mcp-token';
@@ -313,11 +324,12 @@ export class MediaDeskEngine {
   readonly review: ReviewService;
   readonly analytics: AnalyticsService;
   readonly channelOauth: ChannelOAuthService;
-  readonly resolver: LinkResolverService;
+  readonly resolver: CdpResolverService;
   readonly news: NewsService;
   readonly creators: CreatorsService;
   readonly frameworks: FrameworksService;
   readonly benchmark: BenchmarkService;
+  readonly research: ResearchService;
   private browserDriver: ChromiumCdpDriver | null = null;
   readonly deepReport: DeepReportService;
   readonly topics: TopicsService;
@@ -349,11 +361,20 @@ export class MediaDeskEngine {
         this.settings.get<DeepseekToolsSettings>(SETTING_DEEPSEEK_TOOLS, DEFAULT_DEEPSEEK_TOOLS),
       getApiKey: () => this.models.getProviderKey('deepseek'),
     });
-    this.resolver = new LinkResolverService({
-      getConfig: () => this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG),
-      getResolverToken: () => this.models.getProviderKey(PROVIDER_RESOLVER),
-      getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
-      getYtdlpPath: () => this.mediaToolPaths().ytdlpPath ?? null,
+    this.resolver = new CdpResolverService(
+      new LinkResolverService({
+        getConfig: () =>
+          this.settings.get<ResolverConfig>(SETTING_RESOLVER, DEFAULT_RESOLVER_CONFIG),
+        getResolverToken: () => this.models.getProviderKey(PROVIDER_RESOLVER),
+        getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+        getYtdlpPath: () => this.mediaToolPaths().ytdlpPath ?? null,
+      }),
+      () => this.requireBrowserDriver(),
+    );
+    this.research = new ResearchService({
+      cdp: () => this.requireBrowserDriver(),
+      deepseek: this.deepseek,
+      getConfig: () => this.settings.get<ResearchConfig>(SETTING_RESEARCH, DEFAULT_RESEARCH_CONFIG),
     });
     this.radar = new DiscoverRadarService(this.db, this.deepseek, {
       getYoutubeApiKey: () => this.models.getProviderKey(PROVIDER_YOUTUBE),
@@ -431,6 +452,9 @@ export class MediaDeskEngine {
       getToolPaths: () => this.mediaToolPaths(),
       getApiKey: (providerId) => this.models.getProviderKey(providerId),
     });
+    this.resolver.setTranscriptService(
+      new TranscriptService(this.asr, () => this.mediaToolPaths().ytdlpPath ?? null),
+    );
     this.imageGen = new ImageGenerationService({
       models: this.models,
       media: this.media,

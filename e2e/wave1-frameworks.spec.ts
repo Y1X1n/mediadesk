@@ -5,7 +5,7 @@ test('文案框架库：8 套内置框架 → 填真实事实 → 带入创作�
   await authenticate(context);
   await page.goto('/', { waitUntil: 'networkidle' });
   await expect(page.getByTestId('page-frameworks')).toBeVisible();
-  await expect(page.locator('.framework-card')).toHaveCount(8);
+  await expect(page.locator('.framework-card', { hasText: '内置' })).toHaveCount(8);
   await expect(page.getByTestId('framework-builtin-pain-reversal-v1')).toContainText(
     '反差痛点 + 单案例实操法',
   );

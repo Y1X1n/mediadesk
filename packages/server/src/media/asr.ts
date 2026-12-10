@@ -199,6 +199,87 @@ export class AsrService {
     }
   }
 
+  /** 直接转写本地音视频文件（供 CDP 解析器 yt-dlp 音频链路复用），不落媒体资产表。 */
+  async transcribeFile(
+    filePath: string,
+    originalName: string,
+    durationMs: number | null = null,
+    signal?: AbortSignal,
+  ): Promise<AsrResult> {
+    const settings = this.deps.getSettings();
+    const tools = this.deps.getToolPaths();
+    const apiKey =
+      settings.mode === 'deepseek'
+        ? await this.deps.getApiKey('deepseek')
+        : ((await this.deps.getApiKey('asr-whisper')) ?? (await this.deps.getApiKey('openai')));
+    if (apiKey === undefined || apiKey.trim().length === 0) {
+      throw new MediaDeskError(
+        'ERR_PROVIDER_AUTH',
+        settings.mode === 'deepseek'
+          ? '语音转写需要 DeepSeek API Key，请先在设置页配置 DeepSeek。'
+          : '语音转写需要 Whisper 兼容接口的 API Key，请先在设置页配置语音转写密钥。',
+      );
+    }
+    const tempDir = await mkdtemp(join(tmpdir(), 'mediadesk-asr-file-'));
+    try {
+      let uploadPath = filePath;
+      const sourceExtension = extname(filePath).toLowerCase();
+      if (['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v'].includes(sourceExtension)) {
+        if (tools.ffmpegPath === null) {
+          throw new MediaDeskError(
+            'ERR_UNSUPPORTED',
+            '视频语音转写需要本机 ffmpeg 抽取音轨；未检测到 ffmpeg。',
+          );
+        }
+        const extracted = join(tempDir, 'extracted.wav');
+        await extractAudioToWav(tools.ffmpegPath, filePath, extracted, signal);
+        uploadPath = extracted;
+      }
+      if (settings.mode === 'deepseek') {
+        const extension = extname(uploadPath).toLowerCase();
+        const bytes = await readFile(uploadPath);
+        if (
+          (extension !== '.wav' && extension !== '.ogg' && extension !== '.opus') ||
+          bytes.byteLength > DEEPSEEK_MAX_BYTES
+        ) {
+          if (tools.ffmpegPath === null) {
+            throw new MediaDeskError(
+              'ERR_UNSUPPORTED',
+              'DeepSeek 语音转写仅接受 ≤8MB 的 WAV/Ogg 且 ≤120 秒；当前文件需要 ffmpeg 转换。',
+            );
+          }
+          const converted = join(tempDir, 'deepseek-input.wav');
+          await extractAudioToWav(tools.ffmpegPath, uploadPath, converted, signal);
+          uploadPath = converted;
+          const convertedBytes = await readFile(uploadPath);
+          if (convertedBytes.byteLength > DEEPSEEK_MAX_BYTES) {
+            throw new MediaDeskError(
+              'ERR_FILE_TOO_LARGE',
+              'DeepSeek 语音转写单次上限 8MB/120 秒，当前音频过长；请先切分音频。',
+            );
+          }
+        }
+      }
+      if (
+        settings.mode === 'deepseek' &&
+        durationMs !== null &&
+        durationMs > DEEPSEEK_MAX_SECONDS * 1000
+      ) {
+        throw new MediaDeskError(
+          'ERR_FILE_TOO_LARGE',
+          'DeepSeek 语音转写单次上限 120 秒，请先切成短音频再转写。',
+        );
+      }
+      const outcome =
+        settings.mode === 'deepseek'
+          ? await this.transcribeDeepseek(uploadPath, apiKey, durationMs, signal)
+          : await this.transcribeWhisper(uploadPath, originalName, apiKey, settings, signal);
+      return { ...outcome, provider: settings.mode };
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  }
+
   private async readJsonResponse<T>(response: Response, label: string): Promise<T> {
     const text = await response.text();
     if (text.trim().length === 0) {
