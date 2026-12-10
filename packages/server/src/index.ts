@@ -562,6 +562,12 @@ export class MediaDeskEngine {
       compliance: this.compliance,
       viral: this.viral,
       cards: this.cards,
+      frameworks: this.frameworks,
+      creators: this.creators,
+      benchmark: this.benchmark,
+      research: this.research,
+      hotspot: this.hotspot,
+      maitian: this.maitian,
     };
     this.copilot = new CopilotService({
       db: this.db,

@@ -3,6 +3,7 @@ import { assertSafeUrl } from '../infra/ssrf.js';
 import { logger } from '../infra/logger.js';
 import type { ChromiumCdpDriver } from '../browser/cdp-driver.js';
 import type { DeepseekSearchItem, DeepseekTools } from '../integrations/deepseek-tools.js';
+import { fetchPageWithChromium, type FetchedPage } from './fetch-page.js';
 
 export type SearchBackend = 'searxng' | 'chromium' | 'deepseek';
 export type ChromiumSearchEngine = 'bing' | 'duckduckgo' | 'sogou_wechat';
@@ -214,6 +215,10 @@ export class ResearchService {
 
   config(): ResearchConfig {
     return this.deps.getConfig();
+  }
+
+  fetchPage(url: string): Promise<FetchedPage> {
+    return fetchPageWithChromium(this.deps.cdp(), url);
   }
 
   async search(input: {

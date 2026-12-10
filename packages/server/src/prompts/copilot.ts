@@ -12,12 +12,17 @@ export const COPILOT_BASE_PROMPT = `你是 MediaDesk 的「AI 编导副驾」，
 export const COPILOT_CONTEXT_MARKER = '[MediaDesk 上下文]';
 
 const PAGE_LABELS: Record<string, string> = {
-  workspace: '工作台',
-  studio: '创作室',
-  radar: '选题与拆解',
-  media: '剪辑与素材',
-  publish: '发布与复盘',
-  accounts: '账号与人设',
+  frameworks: '文案框架库',
+  benchmark: '对标账号分析',
+  breakdown: '视频深度拆解',
+  shortcopy: '短视频创作台',
+  hotspots: '全网自动热点',
+  research: '资料检索与素材',
+  wechat: '公众号与贴图',
+  media: '剪辑与剪映',
+  channels: '渠道总览与复盘',
+  platforms: '平台登录与发布',
+  accounts: '账号人设',
   settings: '设置',
 };
 

@@ -16,6 +16,7 @@ import type {
 } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
+import { LocalEngineSettings } from '../components/LocalEngineSettings';
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
@@ -434,6 +435,7 @@ export function SettingsPage(): ReactNode {
 
       <div className="page-canvas">
         <div className="section-stack">
+          <LocalEngineSettings />
           <section className="card">
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>

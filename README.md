@@ -1,129 +1,115 @@
-# MediaDesk v5.1
+# MediaDesk v6.0
 
-以 `pi` 1.8.0 为真实 AI 大脑的**纯 Electron 桌面创作工作台**：从选题雷达、对标拆解、口播写稿、5 维爆款打分，到 3:4 贴图、公众号排版、视频发布预检与多平台导出，再到真实数据复盘与本地 MCP 接入。
+去 Electron 的**本地编导工作台**：纯 Node 本地服务 + React 19 工作台 + 本机 Chrome/Edge 的 `--app` 独立桌面窗口，底层用 Node 内置 `WebSocket` 直连 Chromium CDP（零 `puppeteer` / `playwright` 运行时依赖、零原生 C++ 编译依赖）。
+
+核心优先业务：**编导文案框架库**（8 套实战结构 + 拆解沉淀 + 填真实事实由 `pi` 生成 3 版脚本）与**对标账号全链路抓取及多账号横向对比分析**（专用 Chromium 低频保守采集 + 量化矩阵 + AI 赛道蓝海报告）。
 
 全仓只有两个包：
 
 | 包 | 职责 |
 | :--- | :--- |
-| `packages/engine` | 纯 Node/TS 引擎：`pi-ai` / `pi-agent-core` 模型与副驾、`node:sqlite` 索引、透明项目文件夹、选题/拆解/文案/贴图/媒体/发布能力、本地 MCP Server |
-| `packages/desktop` | Electron 45 + React 19：安全沙箱主进程、preload 强类型 IPC、v5 浅色工作台 UI、流式 AI 副驾 |
+| `packages/server` | 纯 Node ≥22.5 本地引擎：`node:sqlite` Migration v1–v5、`pi` 1.8.0（API Key + OAuth）、Chromium CDP 驱动、HTTP/SSE 本地鉴权、`LocalSecretVault` AES-256-GCM、8 章拆解、文案框架、对标矩阵、资料抓取、8 源热点、麦田 7 平台管家与发布工程导出、本地 MCP |
+| `packages/web` | React 19 + Vite + Tailwind v4：10 个编导核心页 + 账号人设 / 设置，浅色精雕 UI、SSE 流式副驾、人工接管横幅 |
 
-> 旧 v3.x 代码保留在 `legacy-v3` 标签；工作树与最终交付不包含 CLI、`pi-extension` 或碎片化包。
+> v5 Electron 版本保留在 `legacy-v5-electron` 标签；v6 分支为 `refactor/v6-chromium-director`。旧 v3.x 在 `legacy-v3`。
 
 ## 环境要求
 
-- Node.js ≥ 22.19（开发机验证于 Node 24 / pnpm 12）
+- Node.js ≥ 22.5（开发机验证于 Node 24.11 / pnpm 12.26）
 - pnpm 12
-- Windows 10/11（当前验收平台）；macOS / Linux 未做安装包验收
+- 本机 Chrome / Edge / Chromium 任一（用于独立桌面窗与专用采集实例；未安装时服务仍可启动，仅 CDP 采集不可用）
 
-FFmpeg / ffprobe、剪映专业版草稿目录与外部 MCP 客户端均为**可选**：
-- 未检测到 FFmpeg 时，仍可导入媒体、手动编辑字幕、生成纯 JSON 剪映草稿；检测到后自动读取精确时长/分辨率，并支持首帧双封面与音频转写；
-- 未配置剪映目录时仍可导出完整草稿文件夹，由你手动复制；
-- MCP Server 默认关闭，启用后仅监听 `127.0.0.1`。
+FFmpeg / ffprobe、yt-dlp、剪映专业版草稿目录、SearXNG、飞书 Webhook 均为**可选**：
+- 无 FFmpeg：仍可导入媒体、手动字幕、导出剪映草稿；无法首帧生成封面或 `faststart` 修复；
+- 无 yt-dlp：分享链接解析仍走 Chromium 真实 DOM；逐字稿需手动导入音视频做 ASR；
+- 无 SearXNG：资料搜索自动降级到 Chromium 搜索页 / DeepSeek Search；
+- 未配置飞书：复盘仍生成并落库，只是不推送卡片。
 
 ## 快速开始
 
 ```bash
 pnpm install
-pnpm dev                     # Electron 开发模式（自动启动主进程与前端）
+pnpm build
+pnpm start            # 启动本地服务 + Chrome/Edge --app 独立桌面窗
 ```
 
-首次打开后进入「设置」页：
-1. 在厂商卡片填入任一 API Key（DeepSeek / Gemini / OpenRouter / OpenAI / Anthropic，或自行添加 OpenAI 兼容端点）；
-2. 点击「测试连接」确认可用；
-3. 在「默认模型分配」里选择主力对话模型（其余可跟随默认）。
+Windows 也可双击 `scripts/start-mediadesk.bat`。
 
-之后可直接新建项目写稿，或让 AI 副驾（`Ctrl+L`）流式生成并真实调用工具落盘。
+启动器行为：
+1. 拉起 `packages/server/dist/main.js`，默认监听 `127.0.0.1:8790`；端口占用自动顺延到 `8799`；
+2. 轮询 `/api/health` 就绪；
+3. 用本机 Chrome/Edge 执行 `--app=http://127.0.0.1:<port>/?token=...` 打开无地址栏窗口；
+4. 桌面窗 profile（`~/.mediadesk/chrome-app-profile`）与采集 profile（`~/.mediadesk/chrome-profile`）完全隔离；
+5. 终端只打印访问地址，**不打印 webToken**。
 
-## 常用命令
+首次访问通过 `?token=` 自动换取 `HttpOnly SameSite=Lax` Cookie；之后无需手动带口令。
 
-```bash
-pnpm typecheck               # 全仓类型检查
-pnpm lint                    # ESLint（含 as any / @ts-ignore 等禁令）
-pnpm test                    # Vitest：引擎、迁移、MCP、安全与导出单测
-pnpm build                   # 编译 engine + 打包 desktop 三进程
-pnpm e2e:desktop             # 全量 Playwright Electron E2E
-pnpm format:check            # Prettier 检查
-powershell -File scripts/gate-v5.ps1   # v5.0 第 13.1 节完整门禁
-```
+## 安全与合规
 
-安装目录包（不生成安装器）：
+- 服务默认只监听 `127.0.0.1`，未认证 `/api/*` 一律 `401`；`X-MediaDesk-Token` 或 `md_session` Cookie 使用常量时间比较。
+- `LocalSecretVault`：AES-256-GCM + 每条随机 12 字节 IV；主密钥独立存放 `~/.mediadesk/.vault.key`（`0600`）；所有 API Key / 飞书 Webhook 加密保存在 `vault.enc.json`，**绝不写 SQLite 明文、绝不写日志、绝不回传明文**。
+- 所有外部 URL（Chromium 跳转、HTTP、RSS、热榜、Webhook）先过 `assertSafeUrl`；拦截私网/回环/IPv6 内网与 IPv4-mapped IPv6。
+- **绝不绕过登录/验证码**：专用 Chromium 遇到登录页、扫码、滑块、风控页立即抛 `NeedsHumanActionError`，前端顶部 `HumanActionBanner` 让用户本人处理；系统不会自动点击或破解。
+- 国内平台发布只准备 `publish.json` 工程与合规导出包，**不静默代发**。
+- 所有 CDP 采集走全局串行队列 + 平台冷却（默认 2500ms）+ 单次作品上限（默认 30，最高 100）。
 
-```bash
-pnpm --filter @mediadesk/desktop dist:dir
-node packages/desktop/scripts/verify-packaged.mjs
-```
+## 功能地图（12 页）
 
-产物在 `packages/desktop/release/win-unpacked/`。
-
-## v5 页面
-
-| 分组 | 页面 | 能力 |
+| 分组 | 页面 | 关键能力 |
 | :--- | :--- | :--- |
-| 数据中心 | 数据总览 | 渠道聚合 KPI、趋势、渠道矩阵、近期创作与发布动态 |
-| 数据中心 | 超爆选题 | 8 栏目素材雷达、分享口令解析、低粉爆款筛选、CSV 导出 |
-| 数据中心 | 热门资讯 | 5 路公开 RSS/Atom、收藏、转选题、去写稿 |
-| 数据中心 | 账号数据 | 7 平台渠道账号、CSV/Excel 快照导入、趋势与 AI 诊断 |
-| 拆解中心 | 选题与拆解 | 参考库导入、单条/批量拆解、角度库与一键建项目 |
-| 拆解中心 | 视频深度拆解 | 8 章节报告、5 色比例尺、钩子筛选、产品重写、评论洞察 |
-| 拆解中心 | 跟踪对标博主 | 博主 CRUD、作品 CSV、中位数与 2× 爆款柱图、同步 |
-| 文案中心 | 项目工作台 | 看板/列表双视图、阶段切换、项目透明文件夹 |
-| 文案中心 | 创作室 | Markdown 自动保存、版本比对、3 版流式生成、去 AI 味、提词稿/拍摄清单 |
-| 文案中心 | 我的选题 | 分组管理、拆解/评论双维筛选、加入分组 |
-| 文案中心 | 短视频文案 | 5 步合规画布、精确区间高亮、5 维雷达、镜像提词器 |
-| 文案中心 | 公众号文案 | 5 套主题安全预览、复制富文本 / ZIP / 官方 API 推草稿 |
-| 文案中心 | 贴图制作 | 5 套 3:4 模板、AI 拆卡、1080×1440 离屏 PNG 真导出 |
-| 制作与发布 | 剪辑与素材 | 媒体导入、ASR 字幕、封面生成、AI 剪辑导演、剪映草稿 |
-| 制作与发布 | 发布与复盘 | 视频 ffprobe 预检 + 首帧竖横封面、6 平台导出包、发布记录与复盘回写 |
-| 底座 | 账号与人设 | 多账号 CRUD、`profile.md` 同步与私有语料 |
-| 底座 | 设置 | 模型与密钥、DeepSeek/ASR/解析服务、本地工具、MCP Server、工作区 |
+| 编导核心 | 文案框架库 | 8 套内置实战结构、CRUD/复制、从 8 章拆解一键沉淀、填真实事实由 `pi` 生成 3 版脚本 |
+| 编导核心 | 对标账号分析 | CDP 抓公开主页、B 站公开 API、作品集合/概览/2× 爆款率、多号横向矩阵与 AI 蓝海报告 |
+| 编导核心 | 视频深度拆解 | 口令/链接 CDP + ASR、8 章节报告、5 色节奏尺、一键沉淀框架 |
+| 编导核心 | 短视频创作台 | 5 步画布：套框架/真实事实 → 改写去 AI 味 → 合规高亮 → 5 维雷达 → 定稿/提词器/分镜 |
+| 热点与选题 | 全网自动热点 | 抖音/B站/微博/知乎/百度/36氪/GitHub/HN + 自定义 RSS，去重/排名变化/关键词打分/AI 借势 |
+| 热点与选题 | 资料检索与素材 | SearXNG / Chromium 搜索 / DeepSeek Search、Readability 正文、1–5 条批量抓全文入库、选题分组 |
+| 多模态图文 | 公众号与贴图 | 5 套公众号主题与微信官方草稿、3:4 小绿书 5 套模板、CDP 导出真 `1080×1440` PNG |
+| 多模态图文 | 剪辑与剪映 | 素材导入、ASR/字幕、封面生图、AI 剪辑导演、剪映专业版草稿导出 |
+| 渠道复盘 | 渠道总览与复盘 | 全渠道粉丝/7-14-30 趋势、7 平台登录矩阵、1/3/7 天同龄复盘与周报 |
+| 渠道复盘 | 平台登录与发布 | 7 平台免 OAuth 登录体检、弹专用 Chrome 扫码登录、粉丝/作品采集、`publish.json` + `faststart` 检查修复、飞书 |
+| 底座 | 账号人设 | 账号模式/角色/受众/语气/口头禅/禁忌词/profile.md |
+| 底座 | 设置 | 模型 Key/OAuth、自定义端点、专用 Chrome/CDP、搜索后端、ASR/FFmpeg/yt-dlp、MCP |
 
-## 本地 MCP Server
+`Ctrl+L` 打开右侧 AI 编导副驾（SSE 流式，工具调用可视化）。
 
-设置页底部「本地 MCP Server（可选）」：
-1. 勾选启用并保存，首次启用自动生成 48 位随机 Token（经 `safeStorage` 加密落盘）；
-2. 点「复制客户端 JSON」把含明文 Token 的配置写入本机剪贴板（不会通过渲染层返回明文）；
-3. 点「重置 Token」立即让旧 Token 失效。
+## 常用脚本
 
-安全边界：只监听 `127.0.0.1`，仅接受 `POST /mcp`，所有请求使用 `crypto.timingSafeEqual` 校验 Bearer Token；无 Token/错误 Token 一律 401。支持 `initialize`、`tools/list`、`tools/call`。
+```bash
+pnpm dev              # build + 启动器
+pnpm build            # tsc server + vite web
+pnpm typecheck        # 两个包类型检查
+pnpm lint             # ESLint（0 any / 0 ts-ignore / 0 shell:true / 0 execSync）
+pnpm test             # Vitest 单测（包内）
+pnpm exec playwright test   # 12 条真实浏览器 E2E
+pnpm format:check
+powershell -File scripts/gate-v6.ps1   # 第 12.1 节反作弊总门禁
+```
 
-8 个真实工具：`list_references`、`resolve_link`、`list_topics`、`get_breakdown`、`list_projects`、`read_script`、`save_draft_version`、`create_card_deck`。全部读写工作区真实数据，草稿只写入 `versions/` 或新建贴图，不覆盖主稿。
+## 目录速览
 
-## OAuth 2.0 与 7 渠道账号
+```text
+packages/server/src/
+  browser/      chromium 探测、CDP 驱动、1080×1440 卡片截图
+  frameworks/   文案框架 schema + 8 套内置 + CRUD/沉淀/3 版生成
+  benchmark/    公开主页采集、DOM 解析、量化矩阵、AI 蓝海报告
+  resolver/     CDP 分享链接解析 + yt-dlp/ASR 逐字稿
+  research/     Readability、多引擎搜索、真实 DOM 抓取
+  hotspot/      8 源适配器、解析器、调度器、赛道打分、AI 选题
+  maitian/      7 平台体检/采集/同龄复盘/飞书/publish.json+faststart
+  http/         领域 REST 路由（每文件 ≤260 行）与 SSE
+packages/web/src/
+  pages/        12 个页面（编导优先）
+  components/   Layout/CopilotDrawer/HumanActionBanner/FrameworkComposer…
+```
 
-首页「7 渠道矩阵」的卡片直接打开 `ChannelConnectModal`：
+## 证据与验收
 
-- **YouTube / X / 抖音开放平台 / B站开放平台**：标准 OAuth 2.0 + PKCE（`S256`）授权，仅监听 `127.0.0.1` 临时端口；`state` 防 CSRF；授权完成后自动拉取真实账号名、头像、粉丝/播放/订阅数据并写入今日快照。
-- **B站**：无需 OAuth，填数字 UID 或 `space.bilibili.com/<mid>` 即可通过官方公开 `api.bilibili.com/x/web-interface/card` 同步昵称、头像、粉丝与获赞。
-- **微信公众号**：AppID / AppSecret 一键校验并同步总粉丝；凭据仅经 safeStorage 加密保存。
-- **小红书 / 视频号**：诚实说明官方未向个人桌面开放 OAuth 读数接口，支持主页链接、手动建档、CSV/Excel 与官方后台联动。
-- OAuth token 只存 `safeStorage` 凭据层，绝不写 SQLite 明文；到期前 5 分钟支持自动刷新。
-- 每个渠道可关联一个「账号与人设」，首页、账号数据页与账号人设页三处状态一致。
+- 单测：`packages/server/test/`（vault、CDP 协议/回环/人工接管/串行队列、HTTP 鉴权、框架、对标、Readability、搜索、热点、publish schema、faststart、同龄复盘、飞书脱敏等）。
+- E2E：`e2e/`；`docs/evidence/v6.0/` 下 12 页 `1440×900` 截图与外壳截图。
+- CDP 真实导出的 `1080×1440` PNG 由 `Page.captureScreenshot` 生成并在测试中校验 PNG 签名与 IHDR 宽高。
 
-官方后台窗口允许 Google/B站/抖音/小红书/微信官方 SSO 登录域名跳转，但仍保持 `webviewTag:false` 且不调用 `executeJavaScript`。`portal:sessionStatus` 只检查 `persist:creator-portals` 分区 Cookie 是否存在，向界面返回纯布尔值，不读取或回传 Cookie 内容。
+## 说明
 
-模型层接入 `pi-ai` 原生 OAuth：支持 OAuth 的厂商卡片显示「OAuth 订阅登录」，凭据类型为 `oauth` 时按 `OAuth 已授权` 展示，可一键退出。
-
-## 数据与安全
-
-- **索引**：`<workspace>/mediadesk.db`，使用 Electron 内置 `node:sqlite`（打包产物已实启动验证），Migration v2 含 9 张 v5 新表，幂等迁移。
-- **透明文件层**：项目落在 `projects/<日期>_<短ID>_<标题>/`，包含 `script.md`、`versions/`、`teleprompter.md`、`shot_list.md`、`media/`、`edit_plan.json`、`exports/`。
-- **密钥**：API Key、公众号 AppSecret、解析 Token 与 MCP Token 仅经 Electron `safeStorage` 加密后保存；主进程只返回遮罩。日志统一脱敏。
-- **防覆盖**：AI 生成内容先写 `versions/`，用户点击「应用到主稿」才覆盖；保存主稿带 `expectedUpdatedAt` 冲突检测。
-- **抓取防护**：仅 http/https；拦截私网、回环、链路本地与 IPv4-mapped IPv6；重定向逐跳复检。
-- **渲染隔离**：`contextIsolation` / `sandbox` / 无 Node 集成；官方后台独立窗口开启 `webviewTag:false` 且禁止 `executeJavaScript`。
-
-## 验证与证据
-
-- 单元测试：SQLite Migration v3、原子写与版本防覆盖、路径穿越、SSRF、密钥脱敏、Agent 工具循环、MCP 401/initialize/tools list/call、Token 轮换、PKCE/state/OAuth loopback、B站公开主页同步、首帧双封面、CSV 空指标、ASR、SRT、剪映草稿、XSS 净化、公众号 token 重试、复盘回写等。
-- Playwright Electron E2E：58 项覆盖 v4 回归 + v5.0 五波主流程与 17 页全量走查；v5.1 新增 7 项 OAuth/渠道弹窗/会话状态专项；截图位于 `docs/evidence/v5.0/final/` 与 `docs/evidence/v5.1/`。
-- 打包实测：`docs/evidence/v5.0/final/packaged-launch.json`（`node:sqlite`、safeStorage、1080×1440 PNG 全部通过）。
-- 真实 DeepSeek 冒烟结果：`docs/evidence/v5.0/wave3/real-smoke.json`（连接、8 章节、产品重写、评论分析；证据只含遮罩 Key）。
-- 架构与执行规范见 `docs/REFACTOR_SPEC_v5.0.md`。
-
-## 已知边界
-
-- 抖音/小红书真实数据依赖可选 TikHub 或自定义合规解析服务；未配置时只做官方可得信息与诚实 partial 提示。
-- 公众号推草稿与 YouTube 数据同步需要真实账号凭据，当前仅完成协议与错误路径验证，未用生产账号发布。
-- 外部 MCP 客户端（Claude Desktop / Cursor 等）需手动粘贴客户端 JSON；本仓库已完成协议级连通与鉴权测试，未逐一验收第三方客户端版本。
+- 本仓库不包含任何真实 API Key、账号 Cookie、平台私钥或抓取缓存。
+- 缺失指标一律存 `NULL` 并显示 `—`，不填 `0`；没有登录/权限时返回结构化 `needs_human_action`。
+- 平台公开页面结构变化会导致采集失败：系统只标记该源/该平台 `last_error`，其余功能继续可用；可改用 CSV 补录或手动编辑档案。

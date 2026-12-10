@@ -4124,3 +4124,55 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== v6.0 公众号与贴图 ===== */
+.wechat-cards-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 10px 24px 0;
+  border-bottom: 1px solid var(--md-line);
+  background: var(--md-canvas);
+}
+.wechat-cards-tabs button {
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 9px 9px 0 0;
+  font-size: 12.5px;
+  color: var(--md-muted);
+  background: transparent;
+}
+.wechat-cards-tabs button.is-active {
+  color: var(--md-ink);
+  background: var(--md-surface);
+  border-color: var(--md-line);
+  font-weight: 600;
+}
+.search-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 10px;
+}
+.search-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  background: var(--md-surface-2);
+  font-size: 12px;
+}
+.search-order-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--md-spark-soft);
+  color: var(--md-spark);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}

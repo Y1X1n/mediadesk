@@ -86,7 +86,7 @@ test('8 源热点页：源切换、赛道高匹配筛选、收藏与一键开写
   await expect(page.getByTestId(`hotspot-bookmark-${id}`)).toContainText('取消收藏');
 
   await page.screenshot({
-    path: 'docs/evidence/v6.0/07-hotspot-1440x900.png',
+    path: 'docs/evidence/v6.0/06-hotspots-1440x900.png',
     fullPage: false,
   });
 

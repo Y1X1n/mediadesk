@@ -115,7 +115,7 @@ test('渠道总览 Bento：全渠道粉丝、7/14/30 趋势、7 平台矩阵与�
   await expect(page.getByTestId('page-channels')).toContainText('已推送飞书');
   await expect(page.getByTestId('review-generate-1')).toBeEnabled();
   await page.screenshot({
-    path: 'docs/evidence/v6.0/08-channels-1440x900.png',
+    path: 'docs/evidence/v6.0/09-channels-1440x900.png',
     fullPage: false,
   });
 });
@@ -132,7 +132,7 @@ test('平台登录与发布：7 平台状态、本人作品表与发布工程区
   await expect(page.getByTestId('maitian-publish-export')).toContainText('导出 publish.json 工程');
   await expect(page.getByTestId('maitian-doctor')).toBeEnabled();
   await page.screenshot({
-    path: 'docs/evidence/v6.0/09-platforms-1440x900.png',
+    path: 'docs/evidence/v6.0/10-platforms-1440x900.png',
     fullPage: false,
   });
 });

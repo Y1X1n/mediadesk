@@ -13,7 +13,7 @@ import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
 import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
 import { ShortVideoCopyPage } from './pages/ShortVideoCopyPage';
 import { MediaEditPage } from './pages/MediaEditPage';
-import { PublishPage } from './pages/PublishPage';
+import { WechatCardsPage } from './pages/WechatCardsPage';
 import { AccountsPage } from './pages/AccountsPage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -30,7 +30,7 @@ function Shell(): ReactNode {
       {page === 'benchmark' ? <TrackedCreatorsPage /> : null}
       {page === 'breakdown' ? <VideoBreakdownPage /> : null}
       {page === 'shortcopy' ? <ShortVideoCopyPage /> : null}
-      {page === 'wechat' ? <PublishPage mode="wechat" /> : null}
+      {page === 'wechat' ? <WechatCardsPage /> : null}
       {page === 'media' ? <MediaEditPage /> : null}
       {page === 'accounts' ? <AccountsPage /> : null}
       {page === 'settings' ? <SettingsPage /> : null}

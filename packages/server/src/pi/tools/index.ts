@@ -46,8 +46,20 @@ import type { DeepReportService } from '../../deconstruct/deep-report-service.js
 import type { ComplianceService } from '../../writing/compliance.js';
 import type { ViralScoreService } from '../../writing/viral-score.js';
 import type { CardsService } from '../../cards/service.js';
+import {
+  createCompareCreatorsTool,
+  createFetchWebPageTool,
+  createGenerateFromFrameworkTool,
+  createListFrameworksTool,
+  createListHotspotsTool,
+  createListTrackedCreatorsTool,
+  createMaitianDoctorTool,
+  createRefreshHotspotsTool,
+  createSearchWebTool,
+  type V6ToolServices,
+} from './v6-tools.js';
 
-export interface ToolServices {
+export interface ToolServices extends V6ToolServices {
   workspace: Workspace;
   projects: ProjectsService;
   accounts: AccountsService;
@@ -305,6 +317,15 @@ export function createCopilotTools(services: ToolServices) {
     createScanComplianceTool(services),
     createScoreViralTool(services),
     createCreateCardDeckTool(services),
+    createListFrameworksTool(services),
+    createGenerateFromFrameworkTool(services),
+    createListTrackedCreatorsTool(services),
+    createCompareCreatorsTool(services),
+    createSearchWebTool(services),
+    createFetchWebPageTool(services),
+    createListHotspotsTool(services),
+    createRefreshHotspotsTool(services),
+    createMaitianDoctorTool(services),
   ] as const;
 }
 

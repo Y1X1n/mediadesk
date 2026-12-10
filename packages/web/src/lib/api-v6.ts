@@ -29,6 +29,40 @@ import type {
 import { apiGet, apiPost, apiRequest } from './api';
 
 export const apiV6 = {
+  settings: {
+    info: () => apiGet<import('../shared/types').AppInfoDto>('/api/info'),
+    browserConfig: () =>
+      apiPost<{ browserPath: string | null; port: number; minIntervalMs: number }>(
+        '/api/settings/browserConfig',
+      ),
+    saveBrowserConfig: (input: {
+      browserPath?: string | null;
+      port?: number;
+      minIntervalMs?: number;
+    }) =>
+      apiPost<{ browserPath: string | null; port: number; minIntervalMs: number }>(
+        '/api/settings/saveBrowserConfig',
+        input,
+      ),
+    browserStatus: () =>
+      apiGet<{
+        available: boolean;
+        running: boolean;
+        browserPath: string | null;
+        candidates: Array<{ name: string; path: string; brand: string }>;
+        port: number;
+        profileDir: string;
+        webSocketDebuggerUrl: string | null;
+        browserVersion: string | null;
+        error: string | null;
+      }>('/api/browser/status'),
+    launchBrowser: (foreground = false) => apiPost('/api/browser/launch', { foreground }),
+    detectTools: () =>
+      apiPost<import('../shared/types').MediaToolsStatusDto>('/api/system/detect-tools'),
+    researchConfig: () => apiGet<ResearchConfigDto>('/api/research/config'),
+    saveResearchConfig: (input: ResearchConfigDto) =>
+      apiPost<ResearchConfigDto>('/api/settings/saveResearchConfig', input),
+  },
   projects: {
     attachFramework: (
       id: string,

@@ -57,7 +57,7 @@ test('8 章拆解报告一键沉淀为文案框架', async ({ page, context }) =
   await page.getByText(`E2E 拆解沉淀 ${suffix}`).click();
   await expect(page.getByTestId('breakdown-stages')).toBeVisible();
   await page.screenshot({
-    path: 'docs/evidence/v6.0/06-breakdown-1440x900.png',
+    path: 'docs/evidence/v6.0/03-breakdown-1440x900.png',
     fullPage: false,
   });
   await page.getByTestId('sediment-framework').click();

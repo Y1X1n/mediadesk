@@ -230,10 +230,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
         setMediaAssets([]);
       }
       await loadRecords();
+      if (activeProject === null || activeProject.charCount === 0) {
+        setRendered(null);
+        return;
+      }
       await renderWechat(themeId);
     })();
     // 项目切换时重建上下文；主题变化由独立 effect 处理。
-  }, [activeProjectId, loadRecords]);
+  }, [activeProject, activeProjectId, loadRecords]);
 
   useEffect(() => {
     if (activeProjectId !== null && rendered !== null) {

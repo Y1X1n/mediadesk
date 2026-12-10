@@ -32,7 +32,7 @@ test('文案框架库：8 套内置框架 → 填真实事实 → 带入创作�
   await expect(page.locator('.framework-context')).toContainText('已填真实事实 3 项');
   await expect(page.getByTestId('shortcopy-framework')).toBeEnabled();
   await page.screenshot({
-    path: 'docs/evidence/v6.0/04-shortcopy-framework-1440x900.png',
+    path: 'docs/evidence/v6.0/04-shortcopy-1440x900.png',
     fullPage: false,
   });
 });
