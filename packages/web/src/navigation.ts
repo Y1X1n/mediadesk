@@ -18,6 +18,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     key: 'director',
     label: '编导核心',
     entries: [
+      { key: 'frameworks', label: '文案框架库', icon: 'folder' },
       { key: 'benchmark', label: '对标账号分析', icon: 'users' },
       { key: 'breakdown', label: '视频深度拆解', icon: 'film' },
       { key: 'shortcopy', label: '短视频创作台', icon: 'pen' },

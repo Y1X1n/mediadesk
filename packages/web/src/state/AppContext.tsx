@@ -63,7 +63,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const toast = useToast();
-  const [page, setPage] = useState<PageKey>('channels');
+  const [page, setPage] = useState<PageKey>('frameworks');
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalogDto | null>(null);

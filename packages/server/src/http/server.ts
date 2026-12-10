@@ -10,6 +10,8 @@ import type { AppContext } from './context.js';
 import { appInfo } from './handlers/settings.js';
 import { createLegacyHandlers, type LegacyHandler } from './handlers/index.js';
 import { abortVariant, generateVariantsStream } from './handlers/creation.js';
+import { handleFrameworkRoutes } from './frameworks-routes.js';
+import { handleBenchmarkRoutes } from './benchmark-routes.js';
 import {
   isAuthorized,
   readFormData,
@@ -227,6 +229,14 @@ async function handleRequest(
     const body = await readJsonBody(req);
     const urlValue = typeof body['url'] === 'string' ? body['url'] : '';
     sendOk(res, await ctx.cdp.openVisibleTab(urlValue));
+    return;
+  }
+
+  if (await handleBenchmarkRoutes(ctx, req, res, url)) {
+    return;
+  }
+
+  if (await handleFrameworkRoutes(ctx, req, res, url)) {
     return;
   }
 

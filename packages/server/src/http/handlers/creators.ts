@@ -23,7 +23,7 @@ export function createCreatorHandlers(ctx: AppContext): Map<string, LegacyHandle
     );
   });
   handlers.set('creators.addFromUrl', async (payload) =>
-    ctx.engine.creators.addFromUrl(readString(asRecord(payload), 'url')),
+    ctx.engine.benchmark.addFromUrl(readString(asRecord(payload), 'url')),
   );
   handlers.set('creators.addManual', async (payload) => {
     const record = asRecord(payload);

@@ -141,6 +141,7 @@ export class MediaDeskServer {
       minIntervalMs: browserSettings.minIntervalMs,
       allowLaunch: process.env['MEDIADESK_ALLOW_BROWSER_LAUNCH'] !== '0',
     });
+    engine.attachBrowser(cdp);
     const uploadsDir = join(homeDir, 'uploads');
     await ensurePrivateDir(uploadsDir);
     logger.info('MediaDesk v6 核心已初始化', {

@@ -14,11 +14,13 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { api, errorMessage, unwrap } from '../lib/api';
+import { apiV6 } from '../lib/api-v6';
 
 type StageFilter = 'all' | 'hook' | 'cta';
 
 export function VideoBreakdownPage(): ReactNode {
-  const { refreshProjects, openStudio, pendingBreakdownRefId, setPendingBreakdownRefId } = useApp();
+  const { refreshProjects, openStudio, pendingBreakdownRefId, setPendingBreakdownRefId, setPage } =
+    useApp();
   const toast = useToast();
   const [reports, setReports] = useState<BreakdownSummaryDto[]>([]);
   const [reference, setReference] = useState<ReferenceDto | null>(null);
@@ -181,6 +183,20 @@ export function VideoBreakdownPage(): ReactNode {
       );
       setReport(next as DeepBreakdownReportDto);
       toast.notify('已按你的产品重写新逐字稿。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sedimentFramework = async (): Promise<void> => {
+    if (reference === null) return;
+    setBusy('sediment');
+    try {
+      const framework = await unwrap(apiV6.frameworks.fromBreakdown(reference.id));
+      toast.notify(`已沉淀框架「${framework.name}」，可在框架库继续编辑。`, 'success');
+      setPage('frameworks');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -565,6 +581,17 @@ export function VideoBreakdownPage(): ReactNode {
                       <div className="text-xs muted">{step.functionNote}</div>
                     </div>
                   ))}
+                  <div className="row" style={{ marginTop: 10 }}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="sediment-framework"
+                      disabled={busy === 'sediment'}
+                      onClick={() => void sedimentFramework()}
+                    >
+                      {busy === 'sediment' ? '沉淀中…' : '一键沉淀为文案框架'}
+                    </Button>
+                  </div>
                 </section>
 
                 <section className="report-section">

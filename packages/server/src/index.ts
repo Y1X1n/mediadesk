@@ -23,6 +23,9 @@ import { DISCOVER_COLUMNS } from './radar/discover.js';
 import { LinkResolverService } from './resolver/service.js';
 import { NewsService } from './news/service.js';
 import { CreatorsService } from './creators/service.js';
+import { FrameworksService } from './frameworks/service.js';
+import { BenchmarkService } from './benchmark/service.js';
+import type { ChromiumCdpDriver } from './browser/cdp-driver.js';
 import { DeepReportService } from './deconstruct/deep-report-service.js';
 import { TopicsService } from './topics/service.js';
 import { ComplianceService } from './writing/compliance.js';
@@ -145,6 +148,15 @@ export * from './infra/tool-detect.js';
 export * from './browser/chrome-detect.js';
 export * from './browser/cdp-driver.js';
 export * from './browser/card-renderer.js';
+export * from './frameworks/schema.js';
+export * from './frameworks/builtins.js';
+export * from './frameworks/service.js';
+export * from './benchmark/types.js';
+export * from './benchmark/parse.js';
+export * from './benchmark/compute.js';
+export * from './benchmark/report.js';
+export * from './benchmark/collectors.js';
+export * from './benchmark/service.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -304,6 +316,9 @@ export class MediaDeskEngine {
   readonly resolver: LinkResolverService;
   readonly news: NewsService;
   readonly creators: CreatorsService;
+  readonly frameworks: FrameworksService;
+  readonly benchmark: BenchmarkService;
+  private browserDriver: ChromiumCdpDriver | null = null;
   readonly deepReport: DeepReportService;
   readonly topics: TopicsService;
   readonly compliance: ComplianceService;
@@ -394,6 +409,22 @@ export class MediaDeskEngine {
         };
       },
     });
+    this.frameworks = new FrameworksService(
+      this.db,
+      this.projects,
+      this.accounts,
+      this.models,
+      this.radar,
+    );
+    this.benchmark = new BenchmarkService(
+      this.db,
+      this.creators,
+      this.accounts,
+      this.frameworks,
+      this.models,
+      () => this.requireBrowserDriver(),
+      () => this.models.getProviderKey(PROVIDER_YOUTUBE),
+    );
     this.asr = new AsrService({
       media: this.media,
       getSettings: () => this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS),
@@ -470,8 +501,23 @@ export class MediaDeskEngine {
     });
   }
 
+  attachBrowser(driver: ChromiumCdpDriver): void {
+    this.browserDriver = driver;
+  }
+
+  private requireBrowserDriver(): ChromiumCdpDriver {
+    if (this.browserDriver === null) {
+      throw new MediaDeskError(
+        'ERR_UNSUPPORTED',
+        '专用 Chromium CDP 驱动尚未挂载，请通过本地服务启动以启用对标采集。',
+      );
+    }
+    return this.browserDriver;
+  }
+
   async init(): Promise<void> {
     await this.workspace.ensureLayout();
+    this.frameworks.ensureBuiltins();
     await this.autodetectTools();
     const mcpConfig = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
     if (mcpConfig.enabled) {

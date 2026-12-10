@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import type { ComplianceHitDto, ProjectDto, ViralScoreDto } from '../shared/types';
+import type {
+  ComplianceHitDto,
+  CopyFrameworkDto,
+  ProjectDto,
+  ViralScoreDto,
+} from '../shared/types';
 import { STAGE_LABELS, formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
@@ -9,6 +14,8 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { TeleprompterModal } from '../components/TeleprompterModal';
 import { useToast } from '../components/ui/Toast';
 import { api, errorMessage, unwrap } from '../lib/api';
+import { apiV6 } from '../lib/api-v6';
+import { FrameworkComposer } from '../components/FrameworkComposer';
 
 const STEPS = [
   { key: 'input', label: '输入' },
@@ -72,7 +79,7 @@ function Radar({ score }: { score: ViralScoreDto }): ReactNode {
 }
 
 export function ShortVideoCopyPage(): ReactNode {
-  const { projects, refreshProjects, setPage, setActiveProjectId } = useApp();
+  const { projects, refreshProjects, setPage, setActiveProjectId, activeProjectId } = useApp();
   const toast = useToast();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [project, setProject] = useState<ProjectDto | null>(null);
@@ -86,6 +93,8 @@ export function ShortVideoCopyPage(): ReactNode {
   const [showPrompter, setShowPrompter] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [view, setView] = useState<'cards' | 'table'>('cards');
+  const [frameworks, setFrameworks] = useState<CopyFrameworkDto[]>([]);
+  const [showComposer, setShowComposer] = useState(false);
 
   const loadProject = useCallback(
     async (id: string) => {
@@ -99,6 +108,7 @@ export function ShortVideoCopyPage(): ReactNode {
         setUpdatedAt(script.updatedAt);
         setProject(projects.find((item) => item.id === id) ?? null);
         setSelectedId(id);
+        setActiveProjectId(id);
         setStep(state.step);
         setViral(state.viralScore);
         setHits([]);
@@ -115,7 +125,7 @@ export function ShortVideoCopyPage(): ReactNode {
         setBusy(null);
       }
     },
-    [projects, toast],
+    [projects, toast, setActiveProjectId],
   );
 
   const createProject = async (): Promise<void> => {
@@ -135,10 +145,21 @@ export function ShortVideoCopyPage(): ReactNode {
   };
 
   useEffect(() => {
-    if (selectedId === null && projects[0] !== undefined) {
-      void loadProject(projects[0].id);
+    void (async () => {
+      try {
+        setFrameworks(await unwrap(apiV6.frameworks.list()));
+      } catch {
+        setFrameworks([]);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    const target = activeProjectId ?? (selectedId === null ? projects[0]?.id : null);
+    if (target !== null && target !== undefined && target !== selectedId) {
+      void loadProject(target);
     }
-  }, [projects, selectedId, loadProject]);
+  }, [activeProjectId, projects, selectedId, loadProject]);
 
   const save = async (nextStep?: (typeof STEPS)[number]['key']): Promise<boolean> => {
     if (project === null) return false;
@@ -304,6 +325,11 @@ export function ShortVideoCopyPage(): ReactNode {
     setPage(target);
   };
 
+  const currentFramework =
+    project?.frameworkId === null || project?.frameworkId === undefined
+      ? null
+      : (frameworks.find((item) => item.id === project.frameworkId) ?? null);
+
   return (
     <div
       data-testid="page-shortcopy"
@@ -424,6 +450,28 @@ export function ShortVideoCopyPage(): ReactNode {
 
               {step === 'input' || step === 'rewrite' ? (
                 <div className="compliance-layout">
+                  {project === null ? null : (
+                    <div className="framework-context">
+                      {currentFramework === null ? (
+                        <span className="text-xs muted">尚未选择文案框架</span>
+                      ) : (
+                        <>
+                          <span className="badge is-success">框架：{currentFramework.name}</span>
+                          <span className="text-xs muted">
+                            已填真实事实 {Object.keys(project.factInputs ?? {}).length} 项
+                          </span>
+                        </>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        data-testid="shortcopy-framework"
+                        onClick={() => setShowComposer(true)}
+                      >
+                        {currentFramework === null ? '从文案框架起草 →' : '换框架 / 补事实重写 →'}
+                      </Button>
+                    </div>
+                  )}
                   <div className="field">
                     <label className="field-label">口播文案</label>
                     <textarea
@@ -609,6 +657,25 @@ export function ShortVideoCopyPage(): ReactNode {
       </div>
       {showPrompter && prep !== null ? (
         <TeleprompterModal text={prep.teleprompter} onClose={() => setShowPrompter(false)} />
+      ) : null}
+      {showComposer && project !== null ? (
+        <FrameworkComposer
+          frameworks={frameworks}
+          projectId={project.id}
+          projectTitle={project.title}
+          {...(project.frameworkId === null || project.frameworkId === undefined
+            ? {}
+            : { initialFrameworkId: project.frameworkId })}
+          {...(project.factInputs === undefined ? {} : { initialFacts: project.factInputs })}
+          onClose={() => setShowComposer(false)}
+          onDone={(projectId) => {
+            setShowComposer(false);
+            void (async () => {
+              await refreshProjects();
+              await loadProject(projectId);
+            })();
+          }}
+        />
       ) : null}
     </div>
   );

@@ -82,6 +82,33 @@ interface WorkRow {
 
 export type CreatorMetric = 'views' | 'likes' | 'collects' | 'comments';
 
+export interface CollectedProfileLike {
+  platform: string;
+  uid: string | null;
+  name: string;
+  profileUrl: string;
+  avatarUrl: string | null;
+  bio: string;
+  ipLocation: string | null;
+  followers: number | null;
+  totalLikes: number | null;
+  totalWorks: number | null;
+}
+
+export interface CollectedWorkLike {
+  platformItemId: string | null;
+  title: string;
+  url: string | null;
+  coverUrl: string | null;
+  publishedAt: string | null;
+  durationSec: number | null;
+  views: number | null;
+  likes: number | null;
+  collects: number | null;
+  shares: number | null;
+  comments: number | null;
+}
+
 export interface CreatorOverview {
   metric: CreatorMetric;
   sampleSize: number;
@@ -330,6 +357,67 @@ export class CreatorsService {
       totalLikes: input.totalLikes ?? null,
       totalWorks: input.totalWorks ?? null,
     });
+  }
+
+  /** 用 CDP/公开 API 采集到的真实主页资料创建或更新对标号。 */
+  upsertFromCollected(profile: CollectedProfileLike): Creator {
+    if (profile.name.trim().length === 0) {
+      throw new MediaDeskError('ERR_INVALID_ARGUMENT', '采集到的博主昵称为空，无法入库。');
+    }
+    return this.upsertCreator({
+      platform: profile.platform,
+      uid: profile.uid,
+      name: profile.name.trim(),
+      profileUrl: profile.profileUrl,
+      avatarUrl: profile.avatarUrl,
+      bio: profile.bio,
+      ipLocation: profile.ipLocation,
+      tags: [],
+      followers: profile.followers,
+      totalLikes: profile.totalLikes,
+      totalWorks: profile.totalWorks,
+    });
+  }
+
+  applyCollectedProfile(id: string, profile: CollectedProfileLike): Creator {
+    const current = this.getCreator(id);
+    this.db
+      .prepare(
+        `UPDATE tracked_creators SET name = ?, uid = ?, profile_url = ?, avatar_url = ?, bio = ?,
+          ip_location = ?, followers = ?, total_likes = ?, total_works = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        profile.name.trim().length > 0 ? profile.name.trim() : current.name,
+        profile.uid ?? current.uid,
+        profile.profileUrl.length > 0 ? profile.profileUrl : current.profileUrl,
+        profile.avatarUrl ?? current.avatarUrl,
+        profile.bio.length > 0 ? profile.bio : current.bio,
+        profile.ipLocation ?? current.ipLocation,
+        profile.followers ?? current.followers,
+        profile.totalLikes ?? current.totalLikes,
+        profile.totalWorks ?? current.totalWorks,
+        nowIso(),
+        id,
+      );
+    return this.getCreator(id);
+  }
+
+  insertCollectedWorks(
+    creatorId: string,
+    works: CollectedWorkLike[],
+  ): { synced: number; inserted: number } {
+    this.getCreator(creatorId);
+    let inserted = 0;
+    for (const work of works) {
+      if (this.insertWork(creatorId, work)) {
+        inserted += 1;
+      }
+    }
+    this.db
+      .prepare('UPDATE tracked_creators SET last_synced_at = ?, updated_at = ? WHERE id = ?')
+      .run(nowIso(), nowIso(), creatorId);
+    return { synced: works.length, inserted };
   }
 
   private upsertCreator(input: {

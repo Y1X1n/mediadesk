@@ -24,8 +24,8 @@ test('应用外壳：1440×900 渲染无错、零溢出、4 组导航', async ({
   await page.goto(`/?token=${encodeURIComponent(secret)}`, { waitUntil: 'networkidle' });
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId('shell-sidebar')).toBeVisible();
-  await expect(page.getByTestId('shell-breadcrumb')).toContainText('渠道总览与复盘');
-  await expect(page.locator('[data-testid^="nav-"]')).toHaveCount(10);
+  await expect(page.getByTestId('shell-breadcrumb')).toContainText('文案框架库');
+  await expect(page.locator('[data-testid^="nav-"]')).toHaveCount(11);
   await expect(page.locator('.nav-group-title')).toHaveCount(4);
   const overflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

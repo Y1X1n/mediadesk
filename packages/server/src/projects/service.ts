@@ -346,6 +346,17 @@ export class ProjectsService {
     return version;
   }
 
+  /** 直接写入主稿但不额外生成历史版本（调用方已显式保存版本时使用）。 */
+  async setScriptContent(id: string, content: string): Promise<void> {
+    const project = this.get(id);
+    await this.workspace.writeProjectFile(project.folderRelPath, 'script.md', content);
+    const updatedAt =
+      (await this.workspace.fileUpdatedAt(project.folderRelPath, 'script.md')) ?? nowIso();
+    this.db
+      .prepare('UPDATE projects SET script_updated_at = ?, updated_at = ? WHERE id = ?')
+      .run(updatedAt, nowIso(), id);
+  }
+
   listVersions(id: string): ScriptVersionFile[] {
     this.get(id);
     const rows = this.db

@@ -4,6 +4,7 @@ import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
 import { CopilotDrawer } from './components/CopilotDrawer';
 import { HumanActionBanner } from './components/HumanActionBanner';
+import { FrameworksPage } from './pages/FrameworksPage';
 import { HomeOverviewPage } from './pages/HomeOverviewPage';
 import { DiscoverMaterialsPage } from './pages/DiscoverMaterialsPage';
 import { HotNewsPage } from './pages/HotNewsPage';
@@ -20,6 +21,7 @@ function Shell(): ReactNode {
   const main = (
     <>
       <HumanActionBanner />
+      {page === 'frameworks' ? <FrameworksPage /> : null}
       {page === 'channels' ? <HomeOverviewPage /> : null}
       {page === 'research' ? <DiscoverMaterialsPage /> : null}
       {page === 'hotspots' ? <HotNewsPage /> : null}

@@ -48,6 +48,8 @@ export interface ProjectDto {
   sourceRefId: string | null;
   sourceAngleId: string | null;
   tags: string[];
+  frameworkId?: string | null;
+  factInputs?: Record<string, string>;
   scriptUpdatedAt: string | null;
   charCount: number;
   createdAt: string;
@@ -1524,4 +1526,130 @@ export function formatDateTime(iso: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}`;
+}
+
+export type FrameworkCategoryDto =
+  | 'pain_reversal'
+  | 'case_demo'
+  | 'checklist'
+  | 'story_empathy'
+  | 'opinion_debate'
+  | 'store_local'
+  | 'compare_review'
+  | 'long_article';
+
+export interface FrameworkSlotDto {
+  stepNo: number;
+  name: string;
+  pct: number;
+  roleTag: 'hook' | 'pain' | 'proof' | 'method' | 'turn' | 'cta';
+  formula: string;
+  writingTips: string;
+  exampleSnippet: string;
+}
+
+export interface RequiredFactDto {
+  key: string;
+  label: string;
+  placeholder: string;
+  required: boolean;
+}
+
+export interface CopyFrameworkDto {
+  id: string;
+  name: string;
+  category: FrameworkCategoryDto;
+  summary: string;
+  platformFit: string[];
+  targetDurationSec: number;
+  slots: FrameworkSlotDto[];
+  requiredFacts: RequiredFactDto[];
+  constraints: string[];
+  isBuiltin: boolean;
+  sourceRefId: string | null;
+  usageCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FrameworkDraftDto {
+  name: string;
+  category: FrameworkCategoryDto;
+  summary: string;
+  platformFit: string[];
+  targetDurationSec: number;
+  slots: FrameworkSlotDto[];
+  requiredFacts: RequiredFactDto[];
+  constraints: string[];
+}
+
+export interface FrameworkGenerateResultDto {
+  framework: CopyFrameworkDto;
+  project: ProjectDto;
+  versions: Array<{ relPath: string; label: string; charCount: number }>;
+  script: string;
+}
+
+export interface CreatorMatrixRowDto {
+  creatorId: string;
+  name: string;
+  platform: string;
+  followers: number | null;
+  sampleSize: number;
+  monthlyCount: number | null;
+  medianLikes: number | null;
+  hitCount: number;
+  hitRate: number | null;
+  commentLikeRatio: number | null;
+  topHitTitle: string | null;
+}
+
+export interface ComparisonMatrixDto {
+  rows: CreatorMatrixRowDto[];
+  best: {
+    followers: string | null;
+    sampleSize: string | null;
+    monthlyCount: string | null;
+    medianLikes: string | null;
+    hitRate: string | null;
+    commentLikeRatio: string | null;
+  };
+}
+
+export interface ComparisonReportDto {
+  commonPatterns: string[];
+  eachCreatorEdge: Array<{
+    creatorId: string;
+    name: string;
+    moat: string;
+    copyable: string[];
+    notCopyable: string[];
+  }>;
+  blueOceanGaps: Array<{ gap: string; evidence: string; angle: string }>;
+  actionableTopics: Array<{
+    title: string;
+    angle: string;
+    whyItWorks: string;
+    frameworkId: string;
+    factHints: string[];
+  }>;
+}
+
+export interface CompareResultDto {
+  comparisonId: string;
+  title: string;
+  matrix: ComparisonMatrixDto;
+  report: ComparisonReportDto;
+  accountId: string | null;
+  createdAt: string;
+}
+
+export interface ComparisonSummaryDto {
+  id: string;
+  title: string;
+  creatorIds: string[];
+  accountId: string | null;
+  matrix: ComparisonMatrixDto;
+  report: ComparisonReportDto;
+  createdAt: string;
 }

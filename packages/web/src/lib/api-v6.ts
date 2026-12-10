@@ -1,0 +1,98 @@
+import type {
+  CompareResultDto,
+  ComparisonMatrixDto,
+  ComparisonSummaryDto,
+  CopyFrameworkDto,
+  FrameworkDraftDto,
+  FrameworkGenerateResultDto,
+  IpcResult,
+} from '../shared/types';
+import { apiGet, apiPost, apiRequest } from './api';
+
+export const apiV6 = {
+  projects: {
+    attachFramework: (
+      id: string,
+      frameworkId: string | null,
+      factInputs?: Record<string, string>,
+    ) =>
+      apiPost<import('../shared/types').ProjectDto>('/api/projects/attachFramework', {
+        id,
+        frameworkId,
+        factInputs,
+      }),
+  },
+  frameworks: {
+    list: (filter: { category?: string; platform?: string; keyword?: string } = {}) => {
+      const params = new URLSearchParams();
+      if (filter.category !== undefined && filter.category.length > 0) {
+        params.set('category', filter.category);
+      }
+      if (filter.platform !== undefined && filter.platform.length > 0) {
+        params.set('platform', filter.platform);
+      }
+      if (filter.keyword !== undefined && filter.keyword.trim().length > 0) {
+        params.set('keyword', filter.keyword.trim());
+      }
+      const query = params.toString();
+      return apiGet<CopyFrameworkDto[]>(`/api/frameworks${query.length > 0 ? `?${query}` : ''}`);
+    },
+    get: (id: string) => apiGet<CopyFrameworkDto>(`/api/frameworks/${encodeURIComponent(id)}`),
+    create: (input: FrameworkDraftDto) => apiPost<CopyFrameworkDto>('/api/frameworks', input),
+    update: (id: string, input: Partial<FrameworkDraftDto>) =>
+      apiRequest(`/api/frameworks/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }) as Promise<IpcResult<CopyFrameworkDto>>,
+    delete: (id: string) =>
+      apiRequest(`/api/frameworks/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }) as Promise<IpcResult<{ deleted: boolean }>>,
+    duplicate: (id: string) =>
+      apiPost<CopyFrameworkDto>(`/api/frameworks/${encodeURIComponent(id)}/duplicate`),
+    fromBreakdown: (referenceId: string) =>
+      apiPost<CopyFrameworkDto>(
+        `/api/frameworks/from-breakdown/${encodeURIComponent(referenceId)}`,
+      ),
+    generate: (
+      id: string,
+      input: { projectId: string; facts: Record<string, string>; accountId?: string | null },
+    ) =>
+      apiPost<FrameworkGenerateResultDto>(
+        `/api/frameworks/${encodeURIComponent(id)}/generate-script`,
+        input,
+      ),
+  },
+  creators: {
+    resolveAdd: (url: string) =>
+      apiPost<{ creator: import('../shared/types').CreatorDto; syncError: string | null }>(
+        '/api/creators/resolve-add',
+        { url },
+      ),
+    syncCdp: (id: string) =>
+      apiPost<{
+        creator: import('../shared/types').CreatorDto;
+        synced: number;
+        inserted: number;
+        source: 'bilibili-api' | 'chromium' | 'youtube-api';
+      }>(`/api/creators/${encodeURIComponent(id)}/sync-cdp`),
+    overview: (id: string, metric?: string) => {
+      const query = metric === undefined ? '' : `?metric=${encodeURIComponent(metric)}`;
+      return apiGet<{
+        creator: import('../shared/types').CreatorDto;
+        works: import('../shared/types').CreatorWorkDto[];
+        overview: import('../shared/types').CreatorOverviewDto;
+      }>(`/api/creators/${encodeURIComponent(id)}/overview${query}`);
+    },
+  },
+  benchmark: {
+    matrix: (creatorIds: string[]) =>
+      apiPost<ComparisonMatrixDto>('/api/benchmark/matrix', { creatorIds }),
+    compare: (creatorIds: string[], accountId?: string | null) =>
+      apiPost<CompareResultDto>('/api/benchmark/compare', {
+        creatorIds,
+        ...(accountId === undefined || accountId === null ? {} : { accountId }),
+      }),
+    comparisons: () => apiGet<ComparisonSummaryDto[]>('/api/benchmark/comparisons'),
+  },
+};
