@@ -1,0 +1,199 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"strings"
+
+	"mediadesk-go/internal/store"
+)
+
+type Reference struct {
+	ID              string  `json:"id"`
+	Source          string  `json:"source"`
+	SourceItemID    *string `json:"sourceItemId"`
+	URL             *string `json:"url"`
+	Title           string  `json:"title"`
+	Author          string  `json:"author"`
+	PublishedAt     *string `json:"publishedAt"`
+	ObservedAt      string  `json:"observedAt"`
+	Views           *int64  `json:"views"`
+	Likes           *int64  `json:"likes"`
+	Comments        *int64  `json:"comments"`
+	Shares          *int64  `json:"shares"`
+	Fans            *int64  `json:"fans"`
+	ContentText     string  `json:"contentText"`
+	IsStarred       bool    `json:"isStarred"`
+	Deconstruct     any     `json:"deconstruct"`
+	Platform        string  `json:"platform"`
+	Category        string  `json:"category"`
+	CoverURL        *string `json:"coverUrl"`
+	DurationSec     *int64  `json:"durationSec"`
+	Collects        *int64  `json:"collects"`
+	Status          string  `json:"status"`
+	Transcript      *string `json:"transcript"`
+	DeepBreakdown   any     `json:"deepBreakdown"`
+	CommentAnalysis any     `json:"commentAnalysis"`
+	CreatedAt       string  `json:"createdAt"`
+	UpdatedAt       string  `json:"updatedAt"`
+}
+
+const referenceSelect = `id, source, source_item_id, url, title, author, published_at, observed_at,
+	views, likes, comments, shares, fans, content_text, is_starred, deconstruct_json,
+	platform, category, cover_url, duration_sec, collects, status,
+	comment_analysis_json, deep_breakdown_json, created_at, updated_at`
+
+func parseJSONOrNull(raw sql.NullString) any {
+	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return nil
+	}
+	var v any
+	if json.Unmarshal([]byte(raw.String), &v) != nil {
+		return nil
+	}
+	return v
+}
+
+func normalizeRefSource(source string) string {
+	switch source {
+	case "csv", "json", "deepseek_search", "url_fetch", "manual", "news", "laowangba":
+		return source
+	default:
+		return "manual"
+	}
+}
+
+func scanReference(row interface{ Scan(dest ...any) error }) (Reference, error) {
+	var r Reference
+	var sourceItemID, url, publishedAt, coverURL sql.NullString
+	var views, likes, comments, shares, fans, durationSec, collects sql.NullInt64
+	var starred int
+	var deconstructRaw, commentRaw, deepRaw sql.NullString
+	err := row.Scan(&r.ID, &r.Source, &sourceItemID, &url, &r.Title, &r.Author, &publishedAt,
+		&r.ObservedAt, &views, &likes, &comments, &shares, &fans, &r.ContentText, &starred,
+		&deconstructRaw, &r.Platform, &r.Category, &coverURL, &durationSec, &collects,
+		&r.Status, &commentRaw, &deepRaw, &r.CreatedAt, &r.UpdatedAt)
+	if err != nil {
+		return r, err
+	}
+	r.Source = normalizeRefSource(r.Source)
+	r.SourceItemID = scanNullableString(sourceItemID)
+	r.URL = scanNullableString(url)
+	r.PublishedAt = scanNullableString(publishedAt)
+	r.CoverURL = scanNullableString(coverURL)
+	r.Views = scanNullableInt(views)
+	r.Likes = scanNullableInt(likes)
+	r.Comments = scanNullableInt(comments)
+	r.Shares = scanNullableInt(shares)
+	r.Fans = scanNullableInt(fans)
+	r.DurationSec = scanNullableInt(durationSec)
+	r.Collects = scanNullableInt(collects)
+	r.IsStarred = starred != 0
+	r.Deconstruct = parseJSONOrNull(deconstructRaw)
+	r.CommentAnalysis = parseJSONOrNull(commentRaw)
+	r.DeepBreakdown = parseJSONOrNull(deepRaw)
+	if r.Platform == "" {
+		r.Platform = "web"
+	}
+	if r.Category == "" {
+		r.Category = "待分类"
+	}
+	if r.Status == "" {
+		r.Status = "active"
+	}
+	transcript := r.ContentText
+	r.Transcript = &transcript
+	return r, nil
+}
+
+func (s *Server) getReference(id string) (Reference, error) {
+	return scanReference(s.Store.DB.QueryRow(
+		`SELECT `+referenceSelect+` FROM references_items WHERE id = ?`, id))
+}
+
+func (s *Server) listAllReferences() ([]Reference, error) {
+	rows, err := s.Store.DB.Query(
+		`SELECT ` + referenceSelect + ` FROM references_items ORDER BY created_at DESC LIMIT 2000`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Reference{}
+	for rows.Next() {
+		r, err := scanReference(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+type parsedRef struct {
+	Source       string
+	SourceItemID *string
+	URL          *string
+	Title        string
+	Author       string
+	PublishedAt  *string
+	Views        *int64
+	Likes        *int64
+	Comments     *int64
+	Shares       *int64
+	Fans         *int64
+	Collects     *int64
+	ContentText  string
+	Platform     string
+	Category     string
+	CoverURL     *string
+	DurationSec  *int64
+}
+
+// upsertParsedRef inserts or updates by (source, source_item_id) when the
+// source item id is present; returns true when a new row was inserted.
+func (s *Server) upsertParsedRef(p parsedRef) (Reference, bool, error) {
+	now := store.NowISO()
+	if p.SourceItemID != nil && *p.SourceItemID != "" {
+		var existingID string
+		err := s.Store.DB.QueryRow(
+			`SELECT id FROM references_items WHERE source = ? AND source_item_id = ?`,
+			p.Source, *p.SourceItemID).Scan(&existingID)
+		if err == nil {
+			_, err = s.Store.DB.Exec(
+				`UPDATE references_items SET url = ?, title = ?, author = ?, published_at = ?,
+				 views = ?, likes = ?, comments = ?, shares = ?, fans = ?, collects = ?,
+				 content_text = ?, platform = ?, category = ?, cover_url = ?, duration_sec = ?, updated_at = ?
+				 WHERE id = ?`,
+				p.URL, p.Title, p.Author, p.PublishedAt, p.Views, p.Likes, p.Comments, p.Shares,
+				p.Fans, p.Collects, p.ContentText, p.Platform, p.Category, p.CoverURL, p.DurationSec, now, existingID)
+			if err != nil {
+				return Reference{}, false, err
+			}
+			ref, err := s.getReference(existingID)
+			return ref, false, err
+		}
+	}
+	id := newUUID()
+	platform := p.Platform
+	if platform == "" {
+		platform = "web"
+	}
+	category := p.Category
+	if category == "" {
+		category = "待分类"
+	}
+	_, err := s.Store.DB.Exec(
+		`INSERT INTO references_items (id, account_id, source, source_item_id, url, title, author,
+		 published_at, observed_at, views, likes, comments, shares, fans, content_text, is_starred,
+		 deconstruct_json, created_at, updated_at, platform, category, cover_url, duration_sec,
+		 collects, status, comment_analysis_json, deep_breakdown_json)
+		 VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, NULL)`,
+		id, p.Source, p.SourceItemID, p.URL, p.Title, p.Author, p.PublishedAt, now,
+		p.Views, p.Likes, p.Comments, p.Shares, p.Fans, p.ContentText, now, now,
+		platform, category, p.CoverURL, p.DurationSec, p.Collects)
+	if err != nil {
+		return Reference{}, false, err
+	}
+	ref, err := s.getReference(id)
+	return ref, true, err
+}
