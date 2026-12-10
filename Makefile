@@ -1,4 +1,4 @@
-.PHONY: check frontend go-check build test
+.PHONY: check frontend go-check build test package
 
 check: frontend go-check
 
@@ -14,3 +14,6 @@ build: frontend
 
 test:
 	go test ./...
+
+package:
+	./scripts/package-macos.sh

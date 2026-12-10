@@ -1,12 +1,15 @@
-// MediaDesk Go — single-binary desktop app (Wails shell + embedded frontend).
+// MediaDesk Go — single-binary desktop app (embedded frontend).
 // Modes:
 //
-//	(default)   native window via Wails WebView
+//	(default)   dedicated Chrome --app window over the loopback HTTP service
+//	--wails     native window via Wails WebView (fallback shell)
 //	--serve     headless HTTP server on loopback (development / smoke tests)
 package main
 
 import (
+	"context"
 	"embed"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -14,9 +17,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -78,7 +83,11 @@ func rootHandler(apiHandler http.Handler) (http.Handler, error) {
 
 func main() {
 	serveAddr := flag.String("serve", "", "serve HTTP on loopback address (e.g. 127.0.0.1:17654) instead of opening a window")
+	chromeFlag := flag.Bool("chrome", false, "open the dedicated Chrome --app window (default GUI mode)")
+	wailsFlag := flag.Bool("wails", false, "force the native Wails window instead of Chrome --app")
+	portFlag := flag.Int("port", 0, "preferred loopback port for Chrome mode (default 17654 or $MEDIADESK_PORT)")
 	flag.Parse()
+	_ = *chromeFlag
 
 	st, err := store.Open(defaultWorkspace())
 	if err != nil {
@@ -144,6 +153,16 @@ func main() {
 		log.Fatal(http.ListenAndServe(*serveAddr, handler))
 	}
 
+	if !*wailsFlag {
+		if runChromeMode(handler, userData, *portFlag, func() {
+			mcpMgr.Close()
+			collectorSvc.Close()
+		}) {
+			return
+		}
+		log.Printf("Chrome 模式不可用，回退原生窗口")
+	}
+
 	app := application.New(application.Options{
 		Name:        "MediaDesk",
 		Description: "MediaDesk creator workstation (Go)",
@@ -167,4 +186,139 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// ---------- Chrome --app shell (release route: dedicated Chrome window) ----------
+
+func preferredChromePort(flagPort int) int {
+	if flagPort > 0 {
+		return flagPort
+	}
+	if v := os.Getenv("MEDIADESK_PORT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 17654
+}
+
+func probeHealthy(port int) bool {
+	client := &http.Client{Timeout: 600 * time.Millisecond}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var env struct {
+		OK bool `json:"ok"`
+	}
+	return json.NewDecoder(resp.Body).Decode(&env) == nil && env.OK
+}
+
+func findChromeBrowser() string {
+	if v := strings.TrimSpace(os.Getenv("MEDIADESK_CHROME_EXEC")); v != "" {
+		return v
+	}
+	if found := collectors.FindChromeExecutable(); found != "" {
+		return found
+	}
+	candidates := []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		"/usr/bin/google-chrome",
+		"/usr/bin/chromium",
+		"/usr/bin/chromium-browser",
+		"/usr/bin/microsoft-edge",
+	}
+	for _, candidate := range candidates {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func launchChromeWindow(browser, url, userData string) (*exec.Cmd, error) {
+	args := []string{
+		"--app=" + url,
+		"--user-data-dir=" + filepath.Join(userData, "chrome-app-profile"),
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--window-size=1440,900",
+		"--disable-features=Translate",
+		"--disable-sync",
+	}
+	cmd := exec.Command(browser, args...)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return cmd, nil
+}
+
+// runChromeMode serves the embedded frontend on loopback and opens it in a
+// dedicated Chrome --app window. Returns false only when no browser is
+// available, in which case the caller falls back to the Wails window.
+func runChromeMode(handler http.Handler, userData string, flagPort int, cleanup func()) bool {
+	preferred := preferredChromePort(flagPort)
+	browser := findChromeBrowser()
+	if browser == "" {
+		log.Printf("未检测到 Chrome / Edge / Chromium（可用 MEDIADESK_CHROME_EXEC 指定）")
+		return false
+	}
+	// Already running: just open another window against the live service.
+	if probeHealthy(preferred) {
+		url := fmt.Sprintf("http://127.0.0.1:%d/", preferred)
+		log.Printf("MediaDesk 服务已在运行，打开新窗口：%s", url)
+		cmd, err := launchChromeWindow(browser, url, userData)
+		if err != nil {
+			log.Printf("打开 Chrome 窗口失败：%v", err)
+			return false
+		}
+		_ = cmd.Wait()
+		return true
+	}
+	var listener net.Listener
+	var err error
+	for port := preferred; port < preferred+10; port++ {
+		listener, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			break
+		}
+	}
+	if listener == nil {
+		listener, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			log.Printf("监听回环端口失败：%v", err)
+			return false
+		}
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	server := &http.Server{Handler: handler}
+	go func() {
+		if serveErr := server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
+			log.Printf("HTTP 服务退出：%v", serveErr)
+		}
+	}()
+	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	log.Printf("MediaDesk 已启动：%s（专用 Chrome 独立窗口，profile=%s）", url, filepath.Join(userData, "chrome-app-profile"))
+	cmd, err := launchChromeWindow(browser, url, userData)
+	if err != nil {
+		log.Printf("打开 Chrome 窗口失败：%v", err)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+		return false
+	}
+	_ = cmd.Wait()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
+	if cleanup != nil {
+		cleanup()
+	}
+	return true
 }

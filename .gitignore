@@ -3,6 +3,7 @@ frontend/dist/*
 !frontend/dist/.gitkeep
 dist/
 mediadesk-go
+build/
 *.db-wal
 *.db-shm
 .DS_Store
