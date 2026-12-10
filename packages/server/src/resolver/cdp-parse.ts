@@ -1,4 +1,4 @@
-import type { ResolvedContentItem, ResolverPlatform, ShareMetrics } from './share.js';
+import { numberOrNull, type ResolvedContentItem, type ResolverPlatform, type ShareMetrics } from './share.js';
 
 export interface CdpItemRaw {
   pageUrl: string;
@@ -12,6 +12,7 @@ export interface CdpItemRaw {
   durationText: string;
   transcriptText: string;
   comments: string[];
+  extra?: Record<string, string>;
 }
 
 export interface ItemSelectorConfig {
@@ -128,23 +129,121 @@ export function buildItemScript(platform: string): string {
     }
     if (comments.length >= 30) break;
   }
-  const title = pickText(cfg.title) || document.title;
-  const description = pickText(cfg.description);
-  const metricsText = pickText(cfg.metrics) || textOf(document.body).slice(0, 5000);
-  const transcriptText = pickText(cfg.transcript);
-  const cover = pickAttr(cfg.cover, 'content') || pickAttr(cfg.cover, 'poster') || pickAttr(cfg.cover, 'src');
+
+  // 平台精确数据源：优先读官方注入的 window 数据，再退回 DOM。
+  let title = pickText(cfg.title) || document.title;
+  let author = pickText(cfg.author);
+  let avatar = pickAttr(cfg.avatar, 'src');
+  let cover = pickAttr(cfg.cover, 'content') || pickAttr(cfg.cover, 'poster') || pickAttr(cfg.cover, 'src');
+  let description = pickText(cfg.description);
+  let publishedText = pickText(cfg.published);
+  let metricsText = pickText(cfg.metrics) || textOf(document.body).slice(0, 5000);
+  let transcriptText = pickText(cfg.transcript);
+  let durationText = pickText(['.duration', '[class*="duration"]', 'meta[property="og:video:duration"]']);
+  const extra = {};
+
+  try {
+    if (platform === 'douyin') {
+      const desc = document.querySelector('[data-e2e="video-desc"]');
+      if (desc) title = textOf(desc) || title;
+      const digg = document.querySelector('[data-e2e="video-player-digg"]');
+      const comment = document.querySelector('[data-e2e="feed-comment-icon"]');
+      const collect = document.querySelector('[data-e2e="video-player-collect"]');
+      const share = document.querySelector('[data-e2e="video-player-share"]');
+      const parts = [];
+      if (digg) parts.push('点赞 ' + textOf(digg));
+      if (comment) parts.push('评论 ' + textOf(comment));
+      if (collect) parts.push('收藏 ' + textOf(collect));
+      if (share) parts.push('分享 ' + textOf(share));
+      if (parts.length > 0) metricsText = parts.join(' ');
+      const renderScript = document.querySelector('script#RENDER_DATA');
+      if (renderScript) {
+        try {
+          const data = JSON.parse(decodeURIComponent(renderScript.textContent || '{}'));
+          const aweme = data && data.aweme && data.aweme.detail ? data.aweme.detail : null;
+          if (aweme) {
+            if (!title && aweme.desc) title = String(aweme.desc);
+            if (!author && aweme.author && aweme.author.nickname) author = String(aweme.author.nickname);
+            if (!avatar && aweme.author && aweme.author.avatar_thumb && aweme.author.avatar_thumb.url_list && aweme.author.avatar_thumb.url_list[0]) avatar = aweme.author.avatar_thumb.url_list[0];
+            const stat = aweme.statistics || {};
+            const statParts = [];
+            if (stat.digg_count !== undefined) statParts.push('点赞 ' + stat.digg_count);
+            if (stat.comment_count !== undefined) statParts.push('评论 ' + stat.comment_count);
+            if (stat.collect_count !== undefined) statParts.push('收藏 ' + stat.collect_count);
+            if (stat.share_count !== undefined) statParts.push('分享 ' + stat.share_count);
+            if (stat.play_count !== undefined) statParts.push('播放 ' + stat.play_count);
+            if (statParts.length > 0) metricsText = statParts.join(' ');
+          }
+        } catch (e) { /* ignore */ }
+      }
+    } else if (platform === 'xiaohongshu') {
+      const state = window.__INITIAL_STATE__;
+      const noteMap = state && state.note && state.note.noteDetailMap ? state.note.noteDetailMap : null;
+      if (noteMap) {
+        const keys = Object.keys(noteMap);
+        const first = keys.length > 0 ? noteMap[keys[0]] : null;
+        const note = first && first.note ? first.note : null;
+        if (note) {
+          if (note.title) title = String(note.title);
+          if (note.desc) description = String(note.desc);
+          if (note.user && note.user.nickname) author = String(note.user.nickname);
+          if (note.user && note.user.avatar) avatar = String(note.user.avatar);
+          const inter = note.interactInfo || {};
+          const parts = [];
+          if (inter.likedCount !== undefined) parts.push('点赞 ' + inter.likedCount);
+          if (inter.collectedCount !== undefined) parts.push('收藏 ' + inter.collectedCount);
+          if (inter.commentCount !== undefined) parts.push('评论 ' + inter.commentCount);
+          if (inter.shareCount !== undefined) parts.push('分享 ' + inter.shareCount);
+          if (parts.length > 0) metricsText = parts.join(' ');
+          if (note.imageList && note.imageList[0] && note.imageList[0].urlDefault) cover = String(note.imageList[0].urlDefault);
+          if (note.time) publishedText = new Date(Number(note.time)).toISOString().slice(0, 10);
+          if (note.desc) transcriptText = String(note.desc);
+        }
+      }
+    } else if (platform === 'youtube') {
+      const player = window.ytInitialPlayerResponse;
+      const initial = window.ytInitialData;
+      if (player && player.videoDetails) {
+        const details = player.videoDetails;
+        if (details.title) title = String(details.title);
+        if (details.author) author = String(details.author);
+        if (details.lengthSeconds) durationText = String(details.lengthSeconds);
+        if (details.shortDescription) description = String(details.shortDescription);
+        if (player.captions && player.captions.playerCaptionsTracklistRenderer) {
+          const tracks = player.captions.playerCaptionsTracklistRenderer.captionTracks || [];
+          if (tracks.length > 0 && tracks[0].baseUrl) extra['captionUrl'] = String(tracks[0].baseUrl);
+        }
+      }
+      if (initial) {
+        const json = JSON.stringify(initial);
+        const views = json.match(/"viewCount":\\{"simpleText":"([^"]+)"/) || json.match(/"viewCount":"(\\d+)"/);
+        if (views && views[1]) extra['views'] = views[1];
+        const likes = json.match(/"likeCount":"(\\d+)"/);
+        if (likes && likes[1]) extra['likes'] = likes[1];
+      }
+    }
+  } catch (e) { /* ignore */ }
+
+  if (durationText && /^\\d+$/.test(durationText)) {
+    const total = Number(durationText);
+    const mm = Math.floor(total / 60);
+    const ss = total % 60;
+    durationText = mm + ':' + String(ss).padStart(2, '0');
+  }
+
   return {
     pageUrl: location.href,
     title,
-    author: pickText(cfg.author),
-    authorAvatar: pickAttr(cfg.avatar, 'src'),
+    author,
+    authorAvatar: avatar,
     coverUrl: cover,
     description,
-    publishedText: pickText(cfg.published),
+    publishedText,
     metricsText,
-    durationText: pickText(['.duration', '[class*="duration"]', 'meta[property="og:video:duration"]']),
+    durationText,
     transcriptText,
     comments,
+    extra,
   };
 })()`;
 }
@@ -203,9 +302,13 @@ export function normalizeCdpItem(
   hintTitle: string,
 ): ResolvedContentItem {
   const canonicalUrl = raw.pageUrl.length > 0 ? raw.pageUrl : fallbackUrl;
+  const extra = raw.extra ?? {};
   const metrics: ShareMetrics = {
-    views: labelNumber(raw.metricsText, ['播放', '观看', '播放量', 'views']),
-    likes: labelNumber(raw.metricsText, ['点赞', '赞', 'likes']),
+    views:
+      labelNumber(raw.metricsText, ['播放', '观看', '播放量', 'views']) ??
+      numberOrNull(extra['views']),
+    likes:
+      labelNumber(raw.metricsText, ['点赞', '赞', 'likes']) ?? numberOrNull(extra['likes']),
     collects: labelNumber(raw.metricsText, ['收藏', 'collects']),
     comments: labelNumber(raw.metricsText, ['评论', 'comments']),
     shares: labelNumber(raw.metricsText, ['分享', '转发', 'shares']),

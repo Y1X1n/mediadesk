@@ -1,12 +1,13 @@
 import { MediaDeskError } from '../infra/errors.js';
-import { assertSafeUrl } from '../infra/ssrf.js';
+import { assertSafeUrl, safeFetchText } from '../infra/ssrf.js';
 import { logger } from '../infra/logger.js';
 import type { ChromiumCdpDriver } from '../browser/cdp-driver.js';
 import type { DeepseekSearchItem, DeepseekTools } from '../integrations/deepseek-tools.js';
+import { extractReadableContent } from './readability.js';
 import { fetchPageWithChromium, type FetchedPage } from './fetch-page.js';
 
 export type SearchBackend = 'searxng' | 'chromium' | 'deepseek';
-export type ChromiumSearchEngine = 'bing' | 'duckduckgo' | 'sogou_wechat';
+export type ChromiumSearchEngine = 'bing' | 'baidu' | 'sogou_wechat' | 'duckduckgo';
 
 export interface SearchResultItem {
   title: string;
@@ -36,23 +37,34 @@ export interface ResearchConfig {
   chromiumEngine: ChromiumSearchEngine;
 }
 
+/** v6.1：默认自研 Chromium 优先，SearXNG 仅作可选自托管备选。 */
 export const DEFAULT_RESEARCH_CONFIG: ResearchConfig = {
   searxngBaseUrl: '',
-  order: ['searxng', 'chromium', 'deepseek'],
+  order: ['chromium', 'searxng'],
   chromiumEngine: 'bing',
 };
 
 const SEARCH_URLS: Record<ChromiumSearchEngine, (query: string) => string> = {
-  bing: (query) => `https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-CN`,
-  duckduckgo: (query) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
+  bing: (query) => `https://cn.bing.com/search?q=${encodeURIComponent(query)}&setlang=zh-CN`,
+  baidu: (query) => `https://www.baidu.com/s?wd=${encodeURIComponent(query)}`,
   sogou_wechat: (query) =>
     `https://weixin.sogou.com/weixin?type=2&query=${encodeURIComponent(query)}`,
+  duckduckgo: (query) => `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`,
 };
 
 const RESULT_SELECTORS: Record<ChromiumSearchEngine, { container: string }> = {
   bing: { container: 'li.b_algo' },
-  duckduckgo: { container: '.result' },
+  baidu: { container: '.result, .c-container' },
   sogou_wechat: { container: '.news-list li' },
+  duckduckgo: { container: '.result' },
+};
+
+/** 首选引擎 0 条或被风控时自动顺延的备选顺序。 */
+const ENGINE_FALLBACK_ORDER: Record<ChromiumSearchEngine, ChromiumSearchEngine[]> = {
+  bing: ['bing', 'baidu', 'sogou_wechat'],
+  baidu: ['baidu', 'bing', 'sogou_wechat'],
+  sogou_wechat: ['sogou_wechat', 'bing', 'baidu'],
+  duckduckgo: ['duckduckgo', 'bing', 'baidu'],
 };
 
 function clampCount(count: number): number {
@@ -128,7 +140,7 @@ export async function searchSearxng(
     .filter((item) => item.url.length > 0);
 }
 
-export async function searchChromium(
+async function searchOneEngine(
   cdp: ChromiumCdpDriver,
   engine: ChromiumSearchEngine,
   query: string,
@@ -141,9 +153,10 @@ export async function searchChromium(
     url,
     async (tab) => {
       await cdp.detectHumanGate(tab, 'search');
-      await tab.waitFor(
-        `document.querySelectorAll(${JSON.stringify(selector)}).length > 0`,
-        12_000,
+      // 等结果列表节点真实出现（最多 8s），不再硬等 800ms。
+      await tab.waitForValue<number>(
+        `document.querySelectorAll(${JSON.stringify(selector)}).length`,
+        { timeoutMs: 8000, intervalMs: 400, accept: (value) => typeof value === 'number' && value > 0 },
       );
       const raw = await tab.evaluate<
         Array<{ title: string; url: string; snippet: string; source: string }>
@@ -160,21 +173,26 @@ export async function searchChromium(
         };
         const anchorSelectors = engine === 'bing'
           ? ['h2 a', 'a']
-          : engine === 'duckduckgo'
-            ? ['.result__a', 'a.result__a']
-            : ['h3 a', 'a'];
+          : engine === 'baidu'
+            ? ['h3 a', 'a[href^="http"]']
+            : engine === 'duckduckgo'
+              ? ['.result__a', 'a.result__a']
+              : ['h3 a', 'a'];
         const snippetSelectors = engine === 'bing'
           ? ['.b_caption p', '.b_snippet', 'p']
-          : engine === 'duckduckgo'
-            ? ['.result__snippet', '.result__body']
-            : ['.txt-info', '.news-txt', 'p'];
+          : engine === 'baidu'
+            ? ['.c-abstract', '[class*="content-right"]', 'p']
+            : engine === 'duckduckgo'
+              ? ['.result__snippet', '.result__body']
+              : ['.txt-info', '.news-txt', 'p'];
         const results = [];
         for (const node of Array.from(document.querySelectorAll(container))) {
           const anchor = anchorSelectors.map((selector) => node.querySelector(selector)).find(Boolean);
           if (!anchor) continue;
           const title = textOf(anchor) || anchor.getAttribute('aria-label') || '';
           const href = anchor.href || '';
-          if (!title || !href) continue;
+          if (!title || !href || !/^https?:/.test(href)) continue;
+          if (engine === 'baidu' && /baidu\\.com\\/link\\?url=/.test(href)) continue;
           results.push({ title, url: href, snippet: pick(node, snippetSelectors), source: engine });
           if (results.length >= 20) break;
         }
@@ -185,7 +203,41 @@ export async function searchChromium(
         rank: index + 1,
       }));
     },
-    { rateLimitKey: `search:${engine}`, waitMs: 800, timeoutMs: 35_000 },
+    { rateLimitKey: `search:${engine}`, initialWaitMs: 400, timeoutMs: 35_000 },
+  );
+}
+
+/**
+ * Chromium 搜索：首选引擎失败/0 条时自动顺延备选引擎（bing → baidu → 搜狗微信）。
+ */
+export async function searchChromium(
+  cdp: ChromiumCdpDriver,
+  engine: ChromiumSearchEngine,
+  query: string,
+  count: number,
+): Promise<SearchResultItem[]> {
+  const order = ENGINE_FALLBACK_ORDER[engine] ?? [engine];
+  const errors: string[] = [];
+  for (const candidate of order) {
+    try {
+      const items = await searchOneEngine(cdp, candidate, query, count);
+      if (items.length > 0) {
+        return items;
+      }
+      errors.push(`${candidate}: 返回 0 条`);
+    } catch (error) {
+      if (error instanceof MediaDeskError && error.code === 'ERR_NEEDS_HUMAN_ACTION') {
+        throw error;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      errors.push(`${candidate}: ${message}`);
+      logger.info('Chromium 搜索引擎失败，切换下一个', { engine: candidate, message });
+    }
+  }
+  throw new MediaDeskError(
+    'ERR_PROVIDER_REQUEST',
+    '所有 Chromium 搜索页均未返回结果。',
+    errors.join('；'),
   );
 }
 
@@ -277,3 +329,5 @@ export class ResearchService {
     );
   }
 }
+
+export { extractReadableContent, safeFetchText };

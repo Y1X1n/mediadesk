@@ -1,9 +1,12 @@
 import { MediaDeskError } from '../infra/errors.js';
 import type { TranscriptService } from './transcript.js';
 import type { ChromiumCdpDriver } from '../browser/cdp-driver.js';
+import { collectCreator } from '../benchmark/collectors.js';
 import { buildItemScript, normalizeCdpItem, type CdpItemRaw } from './cdp-parse.js';
 import {
   canonicalizeItemUrl,
+  extractBilibiliId,
+  numberOrNull,
   platformOfHost,
   type ParsedShareInput,
   type ResolvedContentItem,
@@ -84,8 +87,60 @@ export class CdpResolverService implements ResolverLike {
     }
   }
 
+  /**
+   * v6.1 自研博主解析：B站优先官方公开接口，抖音/小红书/YouTube 统一复用
+   * benchmark 专用 Chromium 采集器（sourceLayer: chromium），绝不回退第三方解析。
+   */
   async resolveCreator(rawInput: string): Promise<ResolvedCreatorProfile> {
-    return this.base.resolveCreator(rawInput);
+    const parsed = this.base.parseShareText(rawInput);
+    if (parsed.url === null) {
+      return this.base.resolveCreator(rawInput);
+    }
+    const finalUrl = parsed.url;
+    let platform: ResolverPlatform = parsed.platform;
+    try {
+      const host = new URL(finalUrl).hostname;
+      const fromHost = platformOfHost(host);
+      if (fromHost !== 'web') {
+        platform = fromHost;
+      }
+    } catch {
+      // 保留口令阶段识别的平台。
+    }
+
+    if (platform === 'bilibili') {
+      const official = await this.base.resolveCreator(rawInput);
+      if (official.status === 'ok') {
+        return official;
+      }
+    }
+
+    const collected = await collectCreator({
+      platform,
+      profileUrl: finalUrl,
+      cdp: this.getCdp(),
+    });
+    return {
+      platform: (collected.profile.platform === 'xiaohongshu'
+        ? 'xiaohongshu'
+        : collected.profile.platform) as ResolverPlatform,
+      kind: 'creator',
+      canonicalUrl: collected.profile.profileUrl,
+      uid: collected.profile.uid,
+      name: collected.profile.name,
+      avatarUrl: collected.profile.avatarUrl,
+      bio: collected.profile.bio,
+      ipLocation: collected.profile.ipLocation,
+      tags: [],
+      metrics: {
+        followers: collected.profile.followers,
+        totalLikes: collected.profile.totalLikes,
+        totalWorks: collected.profile.totalWorks,
+      },
+      status: 'ok',
+      missingHints: [],
+      sourceLayer: 'chromium',
+    };
   }
 
   private async enrichTranscript(
@@ -130,8 +185,15 @@ export class CdpResolverService implements ResolverLike {
       parsed.url,
       async (tab) => {
         await cdp.detectHumanGate(tab, platform);
-        await tab.waitFor('document.readyState === "complete"', 15_000);
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        // 用 waitForValue 等真实数据节点，替代裸 waitMs 硬赌 SPA 水合。
+        await tab.waitForValue<boolean>(
+          `(() => {
+            const ready = document.readyState === 'complete';
+            const text = document.body ? document.body.innerText.trim().length : 0;
+            return ready && text > 120;
+          })()`,
+          { timeoutMs: 15_000, intervalMs: 500, accept: (value) => value === true },
+        );
         const raw = await tab.evaluate<CdpItemRaw>(buildItemScript(platform));
         const canonicalUrl = canonicalizeItemUrl(
           platform,
@@ -141,7 +203,14 @@ export class CdpResolverService implements ResolverLike {
         void options;
         return normalizeCdpItem(raw, platform, canonicalUrl, parsed.hintTitle);
       },
-      { rateLimitKey: platform, waitMs: 1000, timeoutMs: 45_000 },
+      { rateLimitKey: platform, initialWaitMs: 800, timeoutMs: 45_000 },
     );
   }
 }
+
+/** B站博主主页 uid 提取（供外部诊断使用）。 */
+export function bilibiliMidOf(url: string): string | null {
+  return /space\.bilibili\.com\/(\d+)/.exec(url)?.[1] ?? null;
+}
+
+export { numberOrNull, extractBilibiliId };

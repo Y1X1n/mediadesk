@@ -8,58 +8,84 @@ export interface FetchedPage extends ExtractedPage {
   fetchedBy: 'chromium' | 'http_fallback';
 }
 
+const MIN_CONTENT_LENGTH = 120;
+
 /**
- * 先用专用 Chromium 真实渲染等待主内容稳定，再跑 Readability；
- * 未安装/临时不可用时诚实降级到安全 HTTP 并标注 fetchedBy，绝不静默返回空字符串。
+ * 一层：安全直连 HTTP + Readability。
+ * 二层：HTTP 401/403/503 或正文 < 120 字符（典型 SPA 壳/知乎/小红书/微信动态页）时，
+ * 若专用 Chromium 可用则后台真实渲染后重新提取 article / main / #js_content / body。
  */
 export async function fetchPageWithChromium(
   cdp: ChromiumCdpDriver,
   rawUrl: string,
 ): Promise<FetchedPage> {
   const url = await assertSafeUrl(rawUrl);
+  const target = url.toString();
+
+  let httpError: string | null = null;
+  let httpPage: FetchedPage | null = null;
   try {
-    const page = await cdp.withTab(
-      url.toString(),
+    const fetched = await safeFetchText(target, { maxBytes: 3_000_000 });
+    const extracted = extractReadableContent(fetched.text, fetched.url || target);
+    if (extracted.contentMarkdown.trim().length >= MIN_CONTENT_LENGTH) {
+      return { ...extracted, fetchedBy: 'http_fallback' };
+    }
+    httpPage = { ...extracted, fetchedBy: 'http_fallback' };
+  } catch (error) {
+    httpError = error instanceof Error ? error.message : String(error);
+    logger.info('HTTP 直连抓取失败，尝试专用 Chromium 渲染兜底', { url: url.hostname, httpError });
+  }
+
+  try {
+    const rendered = await cdp.withTab(
+      target,
       async (tab) => {
         await cdp.detectHumanGate(tab, 'web');
-        await tab.waitFor('document.readyState === "complete"', 12_000);
-        const stable = await tab.waitFor(
-          '(document.body && document.body.innerText.trim().length > 120)',
-          8_000,
+        await tab.waitForValue<boolean>(
+          `(() => {
+            const ready = document.readyState === 'complete';
+            const text = document.body ? document.body.innerText.trim().length : 0;
+            return ready && text > ${MIN_CONTENT_LENGTH};
+          })()`,
+          { timeoutMs: 12_000, intervalMs: 500, accept: (value) => value === true },
         );
-        if (!stable) {
-          logger.info('Chromium 正文稳定等待超时，继续读取当前 DOM', { url: url.hostname });
-        }
-        await new Promise((resolve) => setTimeout(resolve, 600));
         const html = await tab.evaluate<string>(
-          '(document.documentElement ? document.documentElement.outerHTML : "")',
+          `(() => {
+            const main =
+              document.querySelector('article') ||
+              document.querySelector('main') ||
+              document.querySelector('#js_content') ||
+              document.querySelector('.rich_media_content') ||
+              document.body;
+            const outer = document.documentElement ? document.documentElement.outerHTML : '';
+            return main && main !== document.body ? main.outerHTML + outer : outer;
+          })()`,
         );
         const currentUrl = await tab.currentUrl();
         const extracted = extractReadableContent(html, currentUrl);
-        if (extracted.contentMarkdown.trim().length < 80) {
+        if (extracted.contentMarkdown.trim().length < MIN_CONTENT_LENGTH) {
           throw new MediaDeskError(
             'ERR_PROVIDER_REQUEST',
-            'Chromium 渲染后正文仍为空（可能需要登录或页面未加载）。',
+            'Chromium 渲染后正文仍不足（可能需要登录或页面未加载）。',
           );
         }
         return { ...extracted, fetchedBy: 'chromium' as const };
       },
-      { rateLimitKey: `research:${url.hostname}`, waitMs: 800, timeoutMs: 35_000 },
+      { rateLimitKey: `research:${url.hostname}`, initialWaitMs: 600, timeoutMs: 35_000 },
     );
-    return page;
+    return rendered;
   } catch (error) {
     if (error instanceof MediaDeskError && error.code === 'ERR_NEEDS_HUMAN_ACTION') {
       throw error;
     }
-    const fetched = await safeFetchText(url.toString(), { maxBytes: 3_000_000 });
-    const extracted = extractReadableContent(fetched.text, fetched.url || url.toString());
-    if (extracted.contentMarkdown.trim().length === 0) {
-      throw new MediaDeskError(
-        'ERR_PROVIDER_REQUEST',
-        `HTTP 降级也未提取到正文：${error instanceof Error ? error.message : String(error)}`,
-        '可打开专用 Chromium 完成登录/验证后重试。',
-      );
+    const renderError = error instanceof Error ? error.message : String(error);
+    if (httpPage !== null) {
+      return httpPage;
     }
-    return { ...extracted, fetchedBy: 'http_fallback' };
+    throw new MediaDeskError(
+      'ERR_PROVIDER_REQUEST',
+      `HTTP 与 Chromium 均未提取到正文：${renderError}`,
+      httpError === null ? '可打开专用 Chromium 完成登录/验证后重试。' : `HTTP 错误：${httpError}`,
+    );
   }
 }

@@ -71,7 +71,15 @@ export interface DouyinRawProfile {
   bio: string;
   avatarUrl: string | null;
   statsText: string;
+  renderFollowers?: number | null;
+  renderLikes?: number | null;
   works: DouyinRawWork[];
+}
+
+/** YouTube 公开频道页 window.ytInitialData 原始 JSON 字符串。 */
+export interface YoutubeInitialDataRaw {
+  pageUrl: string;
+  initialData: string;
 }
 
 export interface XhsRawWork {
@@ -88,6 +96,8 @@ export interface XhsRawProfile {
   bio: string;
   avatarUrl: string | null;
   statsText: string;
+  stateFans?: number | null;
+  stateLiked?: number | null;
   works: XhsRawWork[];
 }
 

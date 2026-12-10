@@ -1602,7 +1602,7 @@ export interface ComparisonSummaryDto {
 }
 
 export type SearchBackendDto = 'searxng' | 'chromium' | 'deepseek';
-export type ChromiumSearchEngineDto = 'bing' | 'duckduckgo' | 'sogou_wechat';
+export type ChromiumSearchEngineDto = 'bing' | 'baidu' | 'sogou_wechat' | 'duckduckgo';
 
 export interface SearchResultItemDto {
   title: string;

@@ -1,14 +1,14 @@
 import { MediaDeskError } from '../infra/errors.js';
 import { safeFetch } from '../infra/ssrf.js';
-import type { ChromiumCdpDriver, CdpTab } from '../browser/cdp-driver.js';
+import type { ChromiumCdpDriver } from '../browser/cdp-driver.js';
+import { followRedirects } from '../resolver/redirect.js';
 import {
   parseBilibiliCardJson,
   parseBilibiliSpaceRaw,
   parseBilibiliWorksJson,
   parseDouyinRaw,
   parseXhsRaw,
-  parseYoutubeSearchIds,
-  parseYoutubeVideosJson,
+  parseYoutubeInitialData,
 } from './parse.js';
 import type {
   BilibiliSpaceRawProfile,
@@ -17,6 +17,7 @@ import type {
   CollectorResult,
   DouyinRawProfile,
   XhsRawProfile,
+  YoutubeInitialDataRaw,
 } from './types.js';
 
 const MAX_ITEMS = 30;
@@ -27,16 +28,35 @@ const BROWSER_HEADERS = {
   Accept: 'application/json, text/plain, */*',
 };
 
+const SHORT_LINK_HOSTS = new Set(['v.douyin.com', 'xhslink.com', 'b23.tv', 'youtu.be']);
+
 export interface CollectInput {
   platform: string;
   uid?: string | null;
   profileUrl: string;
   cdp: ChromiumCdpDriver;
-  getYoutubeApiKey?: () => Promise<string | undefined>;
 }
 
 function limitWorks(works: CollectedWork[], maxItems: number): CollectedWork[] {
   return works.filter((work) => work.title.trim().length > 0).slice(0, Math.min(100, maxItems));
+}
+
+/** 入口统一还原 v.douyin.com / xhslink.com / b23.tv / youtu.be 短链，拿到真实主页 URL。 */
+export async function expandShortLink(rawUrl: string): Promise<string> {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    if (!SHORT_LINK_HOSTS.has(host)) {
+      return rawUrl;
+    }
+  } catch {
+    return rawUrl;
+  }
+  try {
+    const redirect = await followRedirects(rawUrl, { fetchImpl: fetch });
+    return redirect.finalUrl;
+  } catch {
+    return rawUrl;
+  }
 }
 
 async function fetchJson(url: string, headers: Record<string, string>): Promise<unknown> {
@@ -54,10 +74,11 @@ export async function collectBilibili(
   input: CollectInput,
   maxItems = MAX_ITEMS,
 ): Promise<CollectorResult> {
+  const profileUrl = await expandShortLink(input.profileUrl);
   const uid =
     input.uid ??
-    /space\.bilibili\.com\/(\d+)/.exec(input.profileUrl)?.[1] ??
-    /mid=(\d+)/.exec(input.profileUrl)?.[1] ??
+    /space\.bilibili\.com\/(\d+)/.exec(profileUrl)?.[1] ??
+    /mid=(\d+)/.exec(profileUrl)?.[1] ??
     null;
   if (uid === null) {
     throw new MediaDeskError('ERR_INVALID_ARGUMENT', 'B 站对标号缺少 UID，无法采集。');
@@ -79,7 +100,7 @@ export async function collectBilibili(
       works = [];
     }
     if (works.length === 0) {
-      const space = await collectBilibiliSpaceViaChromium(input, maxItems);
+      const space = await collectBilibiliSpaceViaChromium({ ...input, profileUrl }, maxItems);
       works = space.works;
     }
     return { profile, works: limitWorks(works, maxItems), source: 'bilibili-api' };
@@ -87,7 +108,7 @@ export async function collectBilibili(
     if (error instanceof MediaDeskError && error.code === 'ERR_NEEDS_HUMAN_ACTION') {
       throw error;
     }
-    return collectBilibiliSpaceViaChromium(input, maxItems);
+    return collectBilibiliSpaceViaChromium({ ...input, profileUrl }, maxItems);
   }
 }
 
@@ -102,7 +123,11 @@ async function collectBilibiliSpaceViaChromium(
     profileUrl,
     async (tab) => {
       await input.cdp.detectHumanGate(tab, 'bilibili');
-      await tab.waitFor('document.querySelectorAll(\'a[href*="/video/BV"]\').length > 0', 12_000);
+      await tab.waitForValue<number>(`document.querySelectorAll('a[href*="/video/BV"]').length`, {
+        timeoutMs: 12_000,
+        intervalMs: 800,
+        accept: (value) => typeof value === 'number' && value > 0,
+      });
       const raw = await tab.evaluate<BilibiliSpaceRawProfile>(BILIBILI_SPACE_SCRIPT);
       const parsed = parseBilibiliSpaceRaw(raw);
       const works = limitWorks(parsed.works, maxItems);
@@ -112,7 +137,7 @@ async function collectBilibiliSpaceViaChromium(
         source: 'chromium',
       };
     },
-    { rateLimitKey: 'bilibili', waitMs: 1200, timeoutMs: 45_000 },
+    { rateLimitKey: 'bilibili', initialWaitMs: 1200, timeoutMs: 45_000 },
   );
 }
 
@@ -120,11 +145,15 @@ export async function collectDouyin(
   input: CollectInput,
   maxItems = MAX_ITEMS,
 ): Promise<CollectorResult> {
+  const profileUrl = await expandShortLink(input.profileUrl);
   return input.cdp.withTab(
-    input.profileUrl,
+    profileUrl,
     async (tab) => {
       await input.cdp.detectHumanGate(tab, 'douyin');
-      await tab.waitFor('document.querySelectorAll(\'a[href*="/video/"]\').length > 0', 12_000);
+      await tab.waitForValue<number>(
+        `document.querySelectorAll('[data-e2e="user-post-item"], a[href*="/video/"]').length`,
+        { timeoutMs: 15_000, intervalMs: 1000, accept: (value) => typeof value === 'number' && value > 0 },
+      );
       for (let i = 0; i < 3; i += 1) {
         await tab.scrollContainer();
         await new Promise((resolve) => setTimeout(resolve, 900));
@@ -132,12 +161,12 @@ export async function collectDouyin(
       const raw = await tab.evaluate<DouyinRawProfile>(DOUYIN_SCRIPT);
       const parsed = parseDouyinRaw(raw);
       return {
-        profile: { ...parsed.profile, profileUrl: raw.pageUrl || input.profileUrl },
+        profile: { ...parsed.profile, profileUrl: raw.pageUrl || profileUrl },
         works: limitWorks(parsed.works, maxItems),
         source: 'chromium',
       };
     },
-    { rateLimitKey: 'douyin', waitMs: 1500, timeoutMs: 60_000 },
+    { rateLimitKey: 'douyin', initialWaitMs: 1500, timeoutMs: 60_000 },
   );
 }
 
@@ -145,13 +174,14 @@ export async function collectXiaohongshu(
   input: CollectInput,
   maxItems = MAX_ITEMS,
 ): Promise<CollectorResult> {
+  const profileUrl = await expandShortLink(input.profileUrl);
   return input.cdp.withTab(
-    input.profileUrl,
+    profileUrl,
     async (tab) => {
       await input.cdp.detectHumanGate(tab, 'xiaohongshu');
-      await tab.waitFor(
-        'document.querySelectorAll(\'a[href*="/explore/"], a[href*="/discovery/item/"]\').length > 0',
-        12_000,
+      await tab.waitForValue<number>(
+        `document.querySelectorAll('a[href*="/explore/"], a[href*="/discovery/item/"]').length`,
+        { timeoutMs: 15_000, intervalMs: 1000, accept: (value) => typeof value === 'number' && value > 0 },
       );
       for (let i = 0; i < 2; i += 1) {
         await tab.scrollContainer();
@@ -160,12 +190,12 @@ export async function collectXiaohongshu(
       const raw = await tab.evaluate<XhsRawProfile>(XHS_SCRIPT);
       const parsed = parseXhsRaw(raw);
       return {
-        profile: { ...parsed.profile, profileUrl: raw.pageUrl || input.profileUrl },
+        profile: { ...parsed.profile, profileUrl: raw.pageUrl || profileUrl },
         works: limitWorks(parsed.works, maxItems),
         source: 'chromium',
       };
     },
-    { rateLimitKey: 'xiaohongshu', waitMs: 1500, timeoutMs: 60_000 },
+    { rateLimitKey: 'xiaohongshu', initialWaitMs: 1500, timeoutMs: 60_000 },
   );
 }
 
@@ -173,81 +203,61 @@ export async function collectYoutube(
   input: CollectInput,
   maxItems = MAX_ITEMS,
 ): Promise<CollectorResult> {
-  const key = await input.getYoutubeApiKey?.();
-  const channelId = input.uid ?? /channel\/([^/?#]+)/.exec(input.profileUrl)?.[1] ?? null;
-  if (key !== undefined && key.trim().length > 0 && channelId !== null) {
-    const search = await fetchJson(
-      `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${encodeURIComponent(channelId)}&order=date&maxResults=30&type=video&key=${encodeURIComponent(key)}`,
-      { Accept: 'application/json' },
-    );
-    const ids = parseYoutubeSearchIds(search).slice(0, maxItems);
-    if (ids.length > 0) {
-      const videos = await fetchJson(
-        `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics,contentDetails&id=${encodeURIComponent(ids.join(','))}&key=${encodeURIComponent(key)}`,
-        { Accept: 'application/json' },
-      );
-      const parsed = parseYoutubeVideosJson(videos);
-      return {
-        profile: {
-          platform: 'youtube',
-          uid: channelId,
-          name: parsed.name.length > 0 ? parsed.name : input.profileUrl,
-          profileUrl: `https://www.youtube.com/channel/${channelId}`,
-          avatarUrl: null,
-          bio: '',
-          ipLocation: null,
-          followers: null,
-          totalLikes: null,
-          totalWorks: parsed.works.length,
-        },
-        works: limitWorks(parsed.works, maxItems),
-        source: 'youtube-api',
-      };
-    }
-  }
+  const profileUrl = await expandShortLink(input.profileUrl);
+  const videosUrl = /\/videos(?:[?#]|$)/.test(profileUrl)
+    ? profileUrl
+    : `${profileUrl.replace(/\/+$/, '')}/videos`;
   return input.cdp.withTab(
-    input.profileUrl.endsWith('/videos') ? input.profileUrl : `${input.profileUrl}/videos`,
+    videosUrl,
     async (tab) => {
       await input.cdp.detectHumanGate(tab, 'youtube');
-      await tab.waitFor('document.querySelectorAll(\'a[href*="/watch?v="]\').length > 0', 15_000);
+      const raw = await tab.waitForValue<YoutubeInitialDataRaw>(
+        `(() => {
+          const data = window.ytInitialData;
+          if (!data) return null;
+          return { pageUrl: location.href, initialData: JSON.stringify(data).slice(0, 3_000_000) };
+        })()`,
+        {
+          timeoutMs: 20_000,
+          intervalMs: 1000,
+          accept: (value) => value !== null && typeof value.initialData === 'string' && value.initialData.length > 200,
+        },
+      );
+      if (raw === null) {
+        throw new MediaDeskError(
+          'ERR_PROVIDER_REQUEST',
+          '20 秒内未读取到 YouTube ytInitialData（频道页可能未加载完成）。',
+        );
+      }
       for (let i = 0; i < 2; i += 1) {
         await tab.scrollContainer();
         await new Promise((resolve) => setTimeout(resolve, 900));
       }
-      const raw = await tab.evaluate<YoutubeRawProfile>(YOUTUBE_SCRIPT);
+      const enriched = await tab.evaluate<YoutubeInitialDataRaw>(
+        `(() => {
+          const data = window.ytInitialData;
+          return { pageUrl: location.href, initialData: data ? JSON.stringify(data) : '' };
+        })()`,
+      );
+      const parsed = parseYoutubeInitialData(enriched.initialData);
       return {
         profile: {
           platform: 'youtube',
-          uid: channelId,
-          name: raw.nickname.trim().length > 0 ? raw.nickname.trim() : raw.pageUrl,
-          profileUrl: raw.pageUrl || input.profileUrl,
-          avatarUrl: raw.avatarUrl,
-          bio: raw.bio.trim(),
+          uid: parsed.channelId ?? input.uid ?? null,
+          name: parsed.name.length > 0 ? parsed.name : enriched.pageUrl,
+          profileUrl: parsed.channelId === null ? enriched.pageUrl : `https://www.youtube.com/channel/${parsed.channelId}`,
+          avatarUrl: parsed.avatarUrl,
+          bio: parsed.bio,
           ipLocation: null,
-          followers: null,
+          followers: parsed.subscribers,
           totalLikes: null,
-          totalWorks: raw.works.length,
+          totalWorks: parsed.works.length,
         },
-        works: limitWorks(
-          raw.works.map((work) => ({
-            platformItemId: /[?&]v=([^&]+)/.exec(work.url)?.[1] ?? null,
-            title: work.title,
-            url: work.url,
-            coverUrl: work.coverUrl,
-            publishedAt: null,
-            durationSec: null,
-            views: null,
-            likes: null,
-            collects: null,
-            shares: null,
-            comments: null,
-          })),
-          maxItems,
-        ),
+        works: limitWorks(parsed.works, maxItems),
         source: 'chromium',
       };
     },
-    { rateLimitKey: 'youtube', waitMs: 1500, timeoutMs: 60_000 },
+    { rateLimitKey: 'youtube', initialWaitMs: 1500, timeoutMs: 60_000 },
   );
 }
 
@@ -273,14 +283,10 @@ export async function collectCreator(
   }
 }
 
-interface YoutubeRawProfile {
-  pageUrl: string;
-  nickname: string;
-  bio: string;
-  avatarUrl: string | null;
-  works: Array<{ url: string; title: string; coverUrl: string | null }>;
-}
-
+/**
+ * 抖音：卡片点赞是「心形图标 + 裸数字」，没有「赞」字。
+ * 优先读 [data-e2e="user-post-item"] 内的 span/statistics 数字，再兜底 RENDER_DATA。
+ */
 const DOUYIN_SCRIPT = `(() => {
   const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
   const q = (selector) => document.querySelector(selector);
@@ -289,25 +295,62 @@ const DOUYIN_SCRIPT = `(() => {
   const bio = txt(q('[data-e2e="user-desc"]')) || txt(q('.user-desc')) || '';
   const stats = txt(q('[data-e2e="user-info"]')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
   const avatarEl = q('[data-e2e="user-avatar"] img') || q('.avatar img') || q('img');
+  const numberFromNode = (node) => {
+    const spans = Array.from(node.querySelectorAll('span'));
+    for (const span of spans) {
+      const value = txt(span);
+      if (/^[\\d.,]+\\s*[万亿wW]?$/.test(value)) return value;
+    }
+    const raw = txt(node);
+    const bare = raw.match(/(?:^|\\s)([\\d.,]+\\s*[万亿wW]?)(?:\\s|$)/);
+    return bare ? bare[1] : '';
+  };
   const seen = new Set();
   const works = [];
   for (const anchor of all('a[href*="/video/"]')) {
     const href = anchor.href;
     if (!href || seen.has(href)) continue;
     seen.add(href);
-    const card = anchor.closest('li') || anchor.closest('[data-e2e="user-post-item"]') || anchor.parentElement;
+    const card = anchor.closest('[data-e2e="user-post-item"]') || anchor.closest('li') || anchor.parentElement;
     const cardText = txt(card);
     const title = (txt(anchor).split('\\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\\n').map((line) => line.trim()).filter(Boolean)[0] || '');
     if (!title) continue;
-    const likeMatch = cardText.match(/([\\d.,]+\\s*[万亿wW]?)\\s*(?:点赞|赞)/);
+    const likeNode = card ? card.querySelector('[data-e2e*="like"], [class*="like"], [class*="digg"]') : null;
+    const likesText = likeNode ? numberFromNode(likeNode) : numberFromNode(card || anchor);
     const dateMatch = cardText.match(/(\\d+\\s*(?:分钟|小时|天|周)前|昨天|前天|\\d{1,2}月\\d{1,2}日)/);
     const img = anchor.querySelector('img') || (card && card.querySelector('img'));
-    works.push({ url: href, title, likesText: likeMatch ? likeMatch[1] : '', coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
+    works.push({ url: href, title, likesText, coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
     if (works.length >= 60) break;
   }
-  return { pageUrl: location.href, nickname, bio, avatarUrl: avatarEl ? avatarEl.src : null, statsText: stats, works };
+  let renderFollowers = null;
+  let renderLikes = null;
+  try {
+    const script = document.querySelector('script#RENDER_DATA');
+    if (script) {
+      const data = JSON.parse(decodeURIComponent(script.textContent || '{}'));
+      const user = data && data.app && data.app.user ? data.app.user : null;
+      if (user) {
+        renderFollowers = user.followerCount ?? null;
+        renderLikes = user.totalFavorited ?? null;
+      }
+    }
+  } catch (e) { /* ignore */ }
+  return {
+    pageUrl: location.href,
+    nickname,
+    bio,
+    avatarUrl: avatarEl ? avatarEl.src : null,
+    statsText: stats,
+    renderFollowers,
+    renderLikes,
+    works
+  };
 })()`;
 
+/**
+ * 小红书：优先读 window.__INITIAL_STATE__.user（精确粉丝/获赞与收藏/笔记），
+ * DOM 兜底点赞从 .like-wrapper .count / .count 读取，不依赖卡片里不存在的「赞」字。
+ */
 const XHS_SCRIPT = `(() => {
   const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
   const q = (selector) => document.querySelector(selector);
@@ -316,6 +359,20 @@ const XHS_SCRIPT = `(() => {
   const bio = txt(q('.user-desc')) || txt(q('.user-bio')) || '';
   const stats = txt(q('.user-interactions')) || txt(q('.user-info')) || txt(document.body).slice(0, 800);
   const avatarEl = q('.avatar img') || q('.user-avatar img') || q('img');
+  let stateUser = null;
+  try {
+    const state = window.__INITIAL_STATE__;
+    if (state && state.user) {
+      stateUser = {
+        nickname: state.user.nickname || state.user.nickName || '',
+        avatarUrl: state.user.image || state.user.avatar || null,
+        bio: state.user.desc || '',
+        fans: state.user.fans ?? null,
+        liked: state.user.liked ?? state.user.likedCount ?? null,
+        notes: state.user.notes ?? null
+      };
+    }
+  } catch (e) { stateUser = null; }
   const seen = new Set();
   const works = [];
   for (const anchor of all('a[href*="/explore/"], a[href*="/discovery/item/"]')) {
@@ -326,13 +383,26 @@ const XHS_SCRIPT = `(() => {
     const cardText = txt(card);
     const title = (txt(anchor).split('\\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\\n').map((line) => line.trim()).filter(Boolean)[0] || (anchor.querySelector('img') ? anchor.querySelector('img').alt : ''));
     if (!title) continue;
-    const likeMatch = cardText.match(/([\\d.,]+\\s*[万亿wW]?)\\s*(?:赞|点赞)/);
+    const likeNode = card ? (card.querySelector('.like-wrapper .count') || card.querySelector('.count') || card.querySelector('[class*="like"]')) : null;
+    const likeText = likeNode ? txt(likeNode) : '';
+    const likesText = /^[\\d.,]+\\s*[万亿wW]?$/.test(likeText)
+      ? likeText
+      : (cardText.match(/([\\d.,]+\\s*[万亿wW]?)/) || [])[1] || '';
     const dateMatch = cardText.match(/(\\d+\\s*(?:分钟|小时|天|周)前|昨天|前天|\\d{1,2}-\\d{1,2})/);
     const img = anchor.querySelector('img') || (card && card.querySelector('img'));
-    works.push({ url: href, title, likesText: likeMatch ? likeMatch[1] : '', coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
+    works.push({ url: href, title, likesText, coverUrl: img ? img.src : null, publishedText: dateMatch ? dateMatch[1] : '' });
     if (works.length >= 60) break;
   }
-  return { pageUrl: location.href, nickname, bio, avatarUrl: avatarEl ? avatarEl.src : null, statsText: stats, works };
+  return {
+    pageUrl: location.href,
+    nickname: (stateUser && stateUser.nickname) || nickname,
+    bio: (stateUser && stateUser.bio) || bio,
+    avatarUrl: (stateUser && stateUser.avatarUrl) || (avatarEl ? avatarEl.src : null),
+    statsText: stats,
+    stateFans: stateUser ? stateUser.fans : null,
+    stateLiked: stateUser ? stateUser.liked : null,
+    works
+  };
 })()`;
 
 const BILIBILI_SPACE_SCRIPT = `(() => {
@@ -365,27 +435,4 @@ const BILIBILI_SPACE_SCRIPT = `(() => {
   return { pageUrl: location.href, nickname, bio, avatarUrl: avatarEl ? avatarEl.src : null, statsText: stats, works };
 })()`;
 
-const YOUTUBE_SCRIPT = `(() => {
-  const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
-  const q = (selector) => document.querySelector(selector);
-  const all = (selector) => Array.from(document.querySelectorAll(selector));
-  const nickname = txt(q('yt-page-header h1')) || txt(q('h1')) || document.title.replace(/\\s*-\\s*YouTube.*$/, '');
-  const bio = txt(q('#description')) || '';
-  const avatarEl = q('#avatar img') || q('yt-page-header img') || q('img');
-  const seen = new Set();
-  const works = [];
-  for (const anchor of all('a[href*="/watch?v="]')) {
-    const href = anchor.href;
-    if (!href || seen.has(href)) continue;
-    seen.add(href);
-    const title = txt(anchor) || (anchor.getAttribute('title') || '');
-    if (!title) continue;
-    const card = anchor.closest('ytd-rich-item-renderer') || anchor.closest('ytd-grid-video-renderer') || anchor.parentElement;
-    const img = anchor.querySelector('img') || (card && card.querySelector('img'));
-    works.push({ url: href, title, coverUrl: img ? (img.src || img.getAttribute('data-thumb') || null) : null });
-    if (works.length >= 60) break;
-  }
-  return { pageUrl: location.href, nickname, bio, avatarUrl: avatarEl ? avatarEl.src : null, works };
-})()`;
-
-export type { CdpTab, CollectedProfile };
+export type { CollectedProfile };

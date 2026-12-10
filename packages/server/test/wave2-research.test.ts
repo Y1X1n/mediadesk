@@ -38,7 +38,10 @@ function fakeTab(raw: CdpItemRaw): CdpTab {
     id: 'tab-test',
     sessionId: 'session-test',
     evaluate: async <T>(): Promise<T> => raw as T,
+    evaluateSafe: async <T>(): Promise<T | null> => raw as unknown as T,
     waitFor: async () => true,
+    waitForValue: async <T>(): Promise<T | null> => true as unknown as T,
+    navigate: async () => undefined,
     scrollContainer: async () => undefined,
     captureScreenshot: async () => Buffer.alloc(0),
     currentUrl: async () => raw.pageUrl,
@@ -65,7 +68,7 @@ function baseOf(): ResolverLike {
       metrics: { followers: null, totalLikes: null, totalWorks: null },
       status: 'partial',
       missingHints: [],
-      sourceLayer: 'none',
+      sourceLayer: 'html_meta',
     }),
   };
 }

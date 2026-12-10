@@ -135,8 +135,8 @@ export function parseDouyinRaw(raw: DouyinRawProfile): {
       avatarUrl: raw.avatarUrl,
       bio: raw.bio.trim(),
       ipLocation: /IP属地[:：]\s*([^\s]+)/.exec(raw.statsText)?.[1] ?? null,
-      followers: labelNumber(raw.statsText, '粉丝'),
-      totalLikes: labelNumber(raw.statsText, '获赞'),
+      followers: raw.renderFollowers ?? labelNumber(raw.statsText, '粉丝'),
+      totalLikes: raw.renderLikes ?? labelNumber(raw.statsText, '获赞'),
       totalWorks: null,
     },
     works: raw.works.slice(0, 30).map((work) => ({
@@ -169,8 +169,11 @@ export function parseXhsRaw(raw: XhsRawProfile): {
       avatarUrl: raw.avatarUrl,
       bio: raw.bio.trim(),
       ipLocation: /IP属地[:：]\s*([^\s]+)/.exec(raw.statsText)?.[1] ?? null,
-      followers: labelNumber(raw.statsText, '粉丝'),
-      totalLikes: labelNumber(raw.statsText, '获赞与收藏') ?? labelNumber(raw.statsText, '获赞'),
+      followers: raw.stateFans ?? labelNumber(raw.statsText, '粉丝'),
+      totalLikes:
+        raw.stateLiked ??
+        labelNumber(raw.statsText, '获赞与收藏') ??
+        labelNumber(raw.statsText, '获赞'),
       totalWorks: null,
     },
     works: raw.works.slice(0, 30).map((work) => ({
@@ -336,4 +339,141 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+interface YoutubeInitialDataShape {
+  header?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  contents?: unknown;
+}
+
+function textRuns(value: unknown): string {
+  if (typeof value !== 'object' || value === null) {
+    return '';
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record['simpleText'] === 'string') {
+    return record['simpleText'].trim();
+  }
+  const runs = Array.isArray(record['runs']) ? record['runs'] : [];
+  return runs
+    .map((run) =>
+      typeof run === 'object' && run !== null && typeof (run as Record<string, unknown>)['text'] === 'string'
+        ? String((run as Record<string, unknown>)['text'])
+        : '',
+    )
+    .join('')
+    .trim();
+}
+
+function deepFind(value: unknown, predicate: (record: Record<string, unknown>) => boolean, depth = 0): Record<string, unknown> | null {
+  if (depth > 12 || typeof value !== 'object' || value === null) {
+    return null;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = deepFind(item, predicate, depth + 1);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (predicate(record)) {
+    return record;
+  }
+  for (const child of Object.values(record)) {
+    const found = deepFind(child, predicate, depth + 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/**
+ * 零 API Key：从 YouTube 频道页 window.ytInitialData 提取订阅数、简介、频道 ID 与近 30 条视频。
+ */
+export function parseYoutubeInitialData(initialDataJson: string): {
+  channelId: string | null;
+  name: string;
+  avatarUrl: string | null;
+  bio: string;
+  subscribers: number | null;
+  works: CollectedWork[];
+} {
+  let root: YoutubeInitialDataShape;
+  try {
+    root = JSON.parse(initialDataJson) as YoutubeInitialDataShape;
+  } catch {
+    return { channelId: null, name: '', avatarUrl: null, bio: '', subscribers: null, works: [] };
+  }
+  const metadata = asRecord(root.metadata);
+  const metadataRenderer = asRecord(metadata['channelMetadataRenderer']);
+  const name = textRuns(metadataRenderer['title']) || (typeof metadataRenderer['title'] === 'string' ? String(metadataRenderer['title']) : '');
+  const bio = textRuns(metadataRenderer['description']) || (typeof metadataRenderer['description'] === 'string' ? String(metadataRenderer['description']) : '');
+  const avatar = asRecord(metadataRenderer['avatar']);
+  const thumbnails = Array.isArray(avatar['thumbnails']) ? avatar['thumbnails'] : [];
+  const lastThumb = thumbnails[thumbnails.length - 1];
+  const avatarUrl =
+    typeof lastThumb === 'object' && lastThumb !== null && typeof (lastThumb as Record<string, unknown>)['url'] === 'string'
+      ? String((lastThumb as Record<string, unknown>)['url'])
+      : null;
+  const channelUrl = typeof metadataRenderer['channelUrl'] === 'string' ? String(metadataRenderer['channelUrl']) : '';
+  const channelId = /channel\/([A-Za-z0-9_-]+)/.exec(channelUrl)?.[1] ?? null;
+
+  const subscriberText = textRuns(
+    deepFind(root, (record) => typeof record['content'] === 'string' && /subscribers|位订阅者/.test(String(record['content']))) ?? {},
+  );
+  const subscriberMatch = /([\d.,]+\s*[万KM]?)\s*(?:subscribers|位订阅者)/i.exec(subscriberText);
+  const subscribers = subscriberMatch?.[1] === undefined ? null : parseCompactNumber(subscriberMatch[1]);
+
+  const works: CollectedWork[] = [];
+  const seen = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (typeof value !== 'object' || value === null) {
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    const renderer = record['richItemRenderer'];
+    if (typeof renderer === 'object' && renderer !== null) {
+      const videoRenderer = asRecord(asRecord(renderer)['content'])['videoRenderer'];
+      if (typeof videoRenderer === 'object' && videoRenderer !== null) {
+        const video = asRecord(videoRenderer);
+        const videoId = typeof video['videoId'] === 'string' ? video['videoId'] : '';
+        const title = textRuns(video['title']);
+        if (videoId.length > 0 && title.length > 0 && !seen.has(videoId)) {
+          seen.add(videoId);
+          const thumb = asRecord(video['thumbnail']);
+          const thumbList = Array.isArray(thumb['thumbnails']) ? thumb['thumbnails'] : [];
+          const last = thumbList[thumbList.length - 1];
+          works.push({
+            platformItemId: videoId,
+            title,
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+            coverUrl:
+              typeof last === 'object' && last !== null && typeof (last as Record<string, unknown>)['url'] === 'string'
+                ? String((last as Record<string, unknown>)['url'])
+                : null,
+            publishedAt:
+              typeof video['publishedTimeText'] === 'string'
+                ? parseRelativeDate(String(video['publishedTimeText']))
+                : null,
+            durationSec: null,
+            views: parseCompactNumber(textRuns(video['viewCountText'])),
+            likes: null,
+            collects: null,
+            shares: null,
+            comments: null,
+          });
+        }
+      }
+    }
+    for (const child of Object.values(record)) {
+      visit(child);
+    }
+  };
+  visit(root);
+  return { channelId, name, avatarUrl, bio, subscribers, works: works.slice(0, 30) };
 }

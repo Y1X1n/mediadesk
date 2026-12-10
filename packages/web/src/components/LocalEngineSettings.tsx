@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import type { ResearchConfigDto, SearchBackendDto } from '../shared/types';
+import type {
+  ChromiumSearchEngineDto,
+  ResearchConfigDto,
+  SearchBackendDto,
+} from '../shared/types';
 import { apiV6 } from '../lib/api-v6';
 import { errorMessage, unwrap } from '../lib/api';
 import { useToast } from './ui/Toast';
@@ -31,8 +35,8 @@ export function LocalEngineSettings(): ReactNode {
   const [status, setStatus] = useState<BrowserStatusView | null>(null);
   const [research, setResearch] = useState<ResearchConfigDto | null>(null);
   const [searxngUrl, setSearxngUrl] = useState('');
-  const [order, setOrder] = useState<SearchBackendDto[]>(['searxng', 'chromium', 'deepseek']);
-  const [engine, setEngine] = useState<'bing' | 'duckduckgo' | 'sogou_wechat'>('bing');
+  const [order, setOrder] = useState<SearchBackendDto[]>(['chromium', 'searxng']);
+  const [engine, setEngine] = useState<ChromiumSearchEngineDto>('bing');
   const [tools, setTools] = useState<string[]>([]);
   const [workspaceRoot, setWorkspaceRoot] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -299,11 +303,12 @@ export function LocalEngineSettings(): ReactNode {
           <select
             className="select"
             value={engine}
-            onChange={(e) => setEngine(e.target.value as 'bing' | 'duckduckgo' | 'sogou_wechat')}
+            onChange={(e) => setEngine(e.target.value as ChromiumSearchEngineDto)}
           >
-            <option value="bing">Bing</option>
-            <option value="duckduckgo">DuckDuckGo HTML</option>
+            <option value="bing">Bing（默认，失败自动切百度）</option>
+            <option value="baidu">百度</option>
             <option value="sogou_wechat">搜狗微信搜索</option>
+            <option value="duckduckgo">DuckDuckGo HTML</option>
           </select>
         </div>
         <div className="row">

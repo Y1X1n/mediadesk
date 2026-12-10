@@ -210,7 +210,12 @@ export function createSettingsHandlers(ctx: AppContext): Map<string, LegacyHandl
       throw new MediaDeskError('ERR_INVALID_ARGUMENT', '搜索后端顺序不能为空。');
     }
     const engine = readOptionalString(record, 'chromiumEngine') ?? 'bing';
-    if (engine !== 'bing' && engine !== 'duckduckgo' && engine !== 'sogou_wechat') {
+    if (
+      engine !== 'bing' &&
+      engine !== 'baidu' &&
+      engine !== 'sogou_wechat' &&
+      engine !== 'duckduckgo'
+    ) {
       throw new MediaDeskError('ERR_INVALID_ARGUMENT', `未知 Chromium 搜索页：${engine}`);
     }
     const config = {
