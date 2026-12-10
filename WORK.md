@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 12 完成：Chrome 模式发布壳 + ad-hoc 打包；正式 Developer ID 公证与自动更新待用户证书就绪）
+- **当前活动里程碑**：无（里程碑 14 完成：麦田式 zip 分发 + launchd 一键安装；不做 Apple 证书/公证/.app）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -29,7 +29,8 @@
 - [x] 里程碑 11：benchmark 页面接口采集层 Go 化（上游 `benchmark/collectors.ts`+`parse.ts` 移植）：短链还原；B站公开接口（card+arc/search，信封错误码判失败）优先、空作品走空间页 CDP 兜底且失败上抛；抖音/小红书主页脚本采集（RENDER_DATA/`__INITIAL_STATE__` 精确粉丝优先、图标裸数字点赞）；YouTube 频道页 ytInitialData 深解析（零 API Key，订阅数/简介/频道 ID/近 30 条）；统一纯解析器（紧凑数字/相对日期/时长）；`creators.syncWorks` 全平台接线（YouTube 有 Key 走官方 API、无 Key 走 CDP）、`addFromUrl` 尽力采集落库；creator_works 补落 cover_url/duration_sec（COALESCE 不覆盖存量）（2026-12-10 验收通过）
 - [x] 里程碑 12：Chrome 模式发布壳（用户决策：走 Chrome --app 路线，不借用 Google 证书）：默认启动改为回环服务 + 专用 profile 的 Chrome `--app` 独立窗口（健康探活复用已运行实例、端口 17654 起顺延、`MEDIADESK_CHROME_EXEC` 可覆盖浏览器路径），找不到浏览器回退 Wails 原生窗（`--wails`），`--serve` 无头模式不变；`scripts/package-macos.sh`/`make package` 组装 .app（ad-hoc 签名+运行时加固）并生成 DMG（2026-12-10 验收通过）
 - [x] 里程碑 13：不用 Apple 证书分发（用户决策）：打包去除隔离属性、DMG 附 `fix-quarantine.command`（一键解除 quarantine 并重封 ad-hoc 签名，实测清除隔离且验签仍通过）与 `README-INSTALL.txt`；正式 Developer ID 公证明确不做，自动更新后置（2026-12-10 验收通过）
+- [x] 里程碑 14：改走麦田式分发（用户决策，取代 12/13 的 .app/DMG 路线）：`make package` 产 zip 包（单二进制+`install.sh`+双击启动器+说明，无签名无 .app）；`install.sh` 一键装到 ~/mediadesk、注册 launchd 守护（com.mediadesk.daemon，开机自启/异常重启/daemon.log）、探活后打开仪表盘，`--uninstall` 可逆卸载；启动器自清隔离属性直开专用 Chrome 窗（2026-12-10 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）
-- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过；二进制 25M；Chrome 模式桩浏览器冒烟（专用 profile 的 --app 参数正确、窗口期间 /api/health 正常、窗口关闭进程退出）；`make package` 实测产出 build/MediaDesk.dmg（14M，ad-hoc 签名 codesign verify 通过）；残留：正式 Developer ID 签名+公证待用户提供 Apple 开发者证书，自动更新后置；订阅 OAuth 与 AI 剪辑计划按用户要求暂缓
+- 结果：exit 0；tsc+vite 构建通过；go vet/test 全过；真实 launchd 冒烟（临时 label/端口/工作区安装→健康检查与仪表盘正常→`--uninstall` 停服并清 plist 已验证，临时配置已还原）；`make package` 产出 build/MediaDesk-5.2.0-mac.zip（13M，内容：二进制/install.sh/启动器/README）；残留：自动更新后置（麦田式安装本身即更新手段：重跑 install.sh 覆盖二进制）；订阅 OAuth 与 AI 剪辑计划按用户要求暂缓

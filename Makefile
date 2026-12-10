@@ -16,4 +16,4 @@ test:
 	go test ./...
 
 package:
-	./scripts/package-macos.sh
+	./scripts/package-zip.sh
