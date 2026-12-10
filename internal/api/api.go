@@ -13,13 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
 )
 
@@ -28,6 +28,8 @@ type Server struct {
 	Secrets     *store.Secrets
 	UserDataDir string
 	Version     string
+	Collector   *collectors.Service
+	Analytics   *analytics.Service
 }
 
 type callRequest struct {
@@ -520,6 +522,12 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleCreatorsImportWorksCsv(w, args)
 	case "portal.bridgeInfo":
 		s.handleBridgeInfo(w)
+	case "portal.open":
+		s.handlePortalOpen(w, args)
+	case "portal.sessionStatus":
+		s.handlePortalSessionStatus(w)
+	case "portal.collect":
+		s.handlePortalCollect(w, args)
 	default:
 		unsupported(w, method)
 	}
@@ -868,39 +876,12 @@ func (s *Server) handleOpenWorkspace(w http.ResponseWriter) {
 }
 
 func (s *Server) handleBridgeInfo(w http.ResponseWriter) {
-	cfg, err := ensureBridgeConfig(s.UserDataDir)
+	cfg, err := collectors.EnsureBridgeConfig(s.UserDataDir)
 	if err != nil {
 		writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	writeOK(w, cfg)
-}
-
-type bridgeCfg struct {
-	Port  int    `json:"port"`
-	Token string `json:"token"`
-}
-
-func ensureBridgeConfig(userDataDir string) (map[string]any, error) {
-	path := filepath.Join(userDataDir, "bridge.json")
-	data, err := os.ReadFile(path)
-	if err == nil {
-		var cfg bridgeCfg
-		if json.Unmarshal(data, &cfg) == nil && len(cfg.Token) >= 32 && cfg.Port != 0 {
-			return map[string]any{"port": cfg.Port, "token": cfg.Token}, nil
-		}
-	}
-	b := make([]byte, 24)
-	_, _ = rand.Read(b)
-	cfg := bridgeCfg{Port: 39271, Token: hex.EncodeToString(b)}
-	payload, _ := json.Marshal(cfg)
-	if err := os.MkdirAll(userDataDir, 0o755); err != nil {
-		return nil, err
-	}
-	if err := os.WriteFile(path, payload, 0o600); err != nil {
-		return nil, err
-	}
-	return map[string]any{"port": cfg.Port, "token": cfg.Token}, nil
+	writeOK(w, map[string]any{"port": cfg.Port, "token": cfg.Token})
 }
 
 // ---------- accounts ----------

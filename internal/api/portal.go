@@ -1,0 +1,213 @@
+package api
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"os/exec"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/collectors"
+)
+
+func (s *Server) collectorOrErr(w http.ResponseWriter) bool {
+	if s.Collector == nil {
+		writeErr(w, "ERR_UNSUPPORTED", "采集服务未初始化。")
+		return false
+	}
+	return true
+}
+
+var douyinProfileRe = regexp.MustCompile(`^https://www\.douyin\.com/user/[\w-]+/?(\?[^#]*)?$`)
+
+type resolvedTarget struct {
+	target collectors.Target
+	xReady bool
+	id     string
+}
+
+// resolvePortalTarget resolves a channel/creator from the request object.
+func (s *Server) resolvePortalTarget(obj map[string]any) (resolvedTarget, string) {
+	id := strField(obj, "id")
+	benchmark := obj["benchmark"] == true
+	if benchmark {
+		var platform, profileURL string
+		var profile sql.NullString
+		err := s.Store.DB.QueryRow(
+			`SELECT platform, profile_url FROM tracked_creators WHERE id = ?`, id).
+			Scan(&platform, &profile)
+		if err != nil {
+			return resolvedTarget{}, "对标博主不存在。"
+		}
+		if profile.Valid {
+			profileURL = profile.String
+		}
+		if !douyinProfileRe.MatchString(profileURL) {
+			return resolvedTarget{}, "请使用该博主的完整抖音主页链接添加对标账号。"
+		}
+		u, _ := parseURL(profileURL)
+		return resolvedTarget{
+			target: collectors.Target{
+				Kind: "creator", ID: id, Platform: platform, Mode: "benchmark",
+				URL: profileURL, ExpectedPath: u.Path, Origin: u.Scheme + "://" + u.Host,
+			},
+			id: id,
+		}, ""
+	}
+	var platform string
+	var profileURL, platformUID sql.NullString
+	err := s.Store.DB.QueryRow(
+		`SELECT platform, profile_url, platform_uid FROM channel_accounts WHERE id = ?`, id).
+		Scan(&platform, &profileURL, &platformUID)
+	if err != nil {
+		return resolvedTarget{}, "渠道账号不存在。"
+	}
+	url := collectors.PlatformURLs[platform]
+	if url == "" {
+		return resolvedTarget{}, "该平台暂不支持作品采集（支持抖音、视频号、小红书、B站、YouTube 与 X 粉丝）。"
+	}
+	u, _ := parseURL(url)
+	xReady := (profileURL.Valid && profileURL.String != "") || (platformUID.Valid && platformUID.String != "")
+	return resolvedTarget{
+		target: collectors.Target{
+			Kind: "channel", ID: id, Platform: platform, Mode: platform,
+			URL: url, ExpectedPath: u.Path, Origin: u.Scheme + "://" + u.Host, XReady: xReady,
+		},
+		xReady: xReady,
+		id:     id,
+	}, ""
+}
+
+func parseURL(raw string) (parsedURL, error) {
+	// minimal URL split sufficient for origin/path derivation
+	schemeEnd := strings.Index(raw, "://")
+	if schemeEnd < 0 {
+		return parsedURL{Scheme: "https"}, nil
+	}
+	scheme := raw[:schemeEnd]
+	rest := raw[schemeEnd+3:]
+	hostEnd := strings.Index(rest, "/")
+	if hostEnd < 0 {
+		return parsedURL{Scheme: scheme, Host: rest, Path: "/"}, nil
+	}
+	return parsedURL{Scheme: scheme, Host: rest[:hostEnd], Path: rest[hostEnd:]}, nil
+}
+
+type parsedURL struct{ Scheme, Host, Path string }
+
+func (s *Server) handlePortalOpen(w http.ResponseWriter, args []json.RawMessage) {
+	if !s.collectorOrErr(w) {
+		return
+	}
+	platform := argString(args, 0)
+	if platform == "" {
+		platform = strField(argObject(args, 0), "platform")
+	}
+	url := collectors.PortalURLs[platform]
+	if url == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台："+platform)
+		return
+	}
+	if err := s.Collector.OpenPortal(context.Background(), platform, url); err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"opened": true, "platform": platform})
+}
+
+func (s *Server) handlePortalSessionStatus(w http.ResponseWriter) {
+	if !s.collectorOrErr(w) {
+		return
+	}
+	writeOK(w, s.Collector.PortalSessionStatus(context.Background()))
+}
+
+func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessage) {
+	if !s.collectorOrErr(w) {
+		return
+	}
+	obj := argObject(args, 0)
+	action := strField(obj, "action")
+	resolved, errMsg := s.resolvePortalTarget(obj)
+	if errMsg != "" {
+		writeErr(w, "ERR_NOT_FOUND", errMsg)
+		return
+	}
+	engine := resolved.target
+	switch action {
+	case "folder":
+		folder := s.Collector.FolderPath(s.Store.WorkspaceRoot, engine.Mode, engine.ID)
+		var cmdName string
+		var cmdArgs []string
+		switch runtime.GOOS {
+		case "darwin":
+			cmdName, cmdArgs = "open", []string{folder}
+		case "windows":
+			cmdName, cmdArgs = "explorer.exe", []string{folder}
+		default:
+			cmdName, cmdArgs = "xdg-open", []string{folder}
+		}
+		if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
+			writeErr(w, "ERR_IO", err.Error())
+			return
+		}
+		writeOK(w, map[string]any{"at": "", "rows": []any{}})
+	case "latest":
+		payload, err := s.Collector.LatestSnapshot(engine.Mode, engine.ID)
+		if err != nil {
+			writeErr(w, "ERR_IO", err.Error())
+			return
+		}
+		if payload == nil {
+			writeOK(w, map[string]any{"rows": []any{}, "at": ""})
+			return
+		}
+		writeOK(w, payload)
+	case "followers":
+		if engine.Kind != "channel" {
+			writeErr(w, "ERR_INVALID_ARGUMENT", "粉丝趋势只适用于自有渠道账号。")
+			return
+		}
+		if s.Analytics == nil {
+			writeErr(w, "ERR_UNSUPPORTED", "分析服务未初始化。")
+			return
+		}
+		daily, err := s.Analytics.ListFollowersDaily(engine.ID, 30)
+		if err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		works, _ := s.Analytics.ListChannelWorks(engine.ID, 10000)
+		writeOK(w, map[string]any{
+			"at": "", "rows": []any{}, "followersDaily": daily, "worksCount": len(works),
+		})
+	case "open":
+		if err := s.Collector.OpenTargetFor(context.Background(), engine); err != nil {
+			writeErr(w, "ERR_IO", err.Error())
+			return
+		}
+		writeOK(w, map[string]any{"rows": []any{}, "at": ""})
+	case "capture":
+		engine.XReady = resolved.xReady
+		result, err := s.Collector.Capture(context.Background(), engine)
+		if err != nil {
+			writeErr(w, "ERR_IO", err.Error())
+			return
+		}
+		rows := result.Rows
+		if rows == nil {
+			rows = []analytics.CollectedRow{}
+		}
+		writeOK(w, map[string]any{
+			"at": result.At, "rows": rows,
+			"followers":       result.Followers,
+			"followersResult": result.FollowersResult,
+		})
+	default:
+		writeErr(w, "ERR_INVALID_ARGUMENT", "未知的采集动作。")
+	}
+}

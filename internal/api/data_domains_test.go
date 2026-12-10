@@ -87,7 +87,15 @@ func TestProjectsScriptLifecycle(t *testing.T) {
 	if len(versions) == 0 {
 		t.Fatal("expected at least one version")
 	}
-	relPath, _ := versions[0]["relPath"].(string)
+	relPath := ""
+	for _, v := range versions {
+		if v["label"] == "AI改写" {
+			relPath, _ = v["relPath"].(string)
+		}
+	}
+	if relPath == "" {
+		t.Fatalf("AI改写 version not found: %v", versions)
+	}
 	env = call(t, handler, "script.applyVersion", id, map[string]any{"relPath": relPath})
 	_ = env
 	// positional form used by the bridge is (id, relPath)

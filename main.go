@@ -1,7 +1,8 @@
 // MediaDesk Go — single-binary desktop app (Wails shell + embedded frontend).
 // Modes:
-//   (default)   native window via Wails WebView
-//   --serve     headless HTTP server on loopback (development / smoke tests)
+//
+//	(default)   native window via Wails WebView
+//	--serve     headless HTTP server on loopback (development / smoke tests)
 package main
 
 import (
@@ -17,7 +18,9 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/api"
+	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
 )
 
@@ -80,12 +83,20 @@ func main() {
 	defer st.Close()
 
 	userData := defaultUserDataDir()
+	analyticsSvc := analytics.New(st)
+	collectorSvc := collectors.NewService(st, store.NewSecrets(userData), userData)
 	srv := &api.Server{
 		Store:       st,
 		Secrets:     store.NewSecrets(userData),
 		UserDataDir: userData,
 		Version:     appVersion,
+		Collector:   collectorSvc,
+		Analytics:   analyticsSvc,
 	}
+	if err := collectorSvc.StartBridge(); err != nil {
+		log.Printf("Chrome 桥服务启动失败: %v", err)
+	}
+	collectorSvc.StartScheduler()
 	handler, err := rootHandler(srv.Handler())
 	if err != nil {
 		log.Fatalf("初始化静态资源失败: %v", err)
@@ -102,6 +113,7 @@ func main() {
 		Assets:      application.AssetOptions{Handler: handler},
 		Mac:         application.MacOptions{ActivationPolicy: application.ActivationPolicyRegular},
 		OnShutdown: func() {
+			collectorSvc.Close()
 			_ = st.Close()
 		},
 	})
