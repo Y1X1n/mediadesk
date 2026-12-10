@@ -102,6 +102,58 @@ export interface FrameworkGenerateResultDto {
   versions: Array<{ relPath: string; label: string; charCount: number }>;
   script: string;
 }
+export interface CreatorMatrixRowDto {
+  creatorId: string;
+  name: string;
+  platform: string;
+  followers: number | null;
+  sampleSize: number;
+  monthlyCount: number | null;
+  medianLikes: number | null;
+  hitCount: number;
+  hitRate: number | null;
+  commentLikeRatio: number | null;
+  topHitTitle: string | null;
+}
+export interface ComparisonMatrixDto {
+  rows: CreatorMatrixRowDto[];
+  best: Record<string, string | null>;
+}
+export interface ComparisonReportDto {
+  commonPatterns: string[];
+  eachCreatorEdge: Array<{
+    creatorId: string;
+    name: string;
+    moat: string;
+    copyable: string[];
+    notCopyable: string[];
+  }>;
+  blueOceanGaps: Array<{ gap: string; evidence: string; angle: string }>;
+  actionableTopics: Array<{
+    title: string;
+    angle: string;
+    whyItWorks: string;
+    frameworkId: string;
+    factHints: string[];
+  }>;
+}
+export interface BenchmarkComparisonDto {
+  id: string;
+  title: string;
+  creatorIds: string[];
+  accountId: string | null;
+  matrix: ComparisonMatrixDto;
+  report: ComparisonReportDto;
+  createdAt: string;
+}
+export interface BenchmarkCompareResultDto {
+  comparisonId: string;
+  title: string;
+  matrix: ComparisonMatrixDto;
+  report: ComparisonReportDto;
+  accountId: string | null;
+  createdAt: string;
+}
 
 export interface CreateProjectDto {
   title: string;
@@ -1292,6 +1344,14 @@ export interface MediadeskApi {
       facts: Record<string, string>;
       accountId?: string | null;
     }): Promise<IpcResult<FrameworkGenerateResultDto>>;
+  };
+  benchmark: {
+    matrix(creatorIds: string[]): Promise<IpcResult<ComparisonMatrixDto>>;
+    compare(input: {
+      creatorIds: string[];
+      accountId?: string | null;
+    }): Promise<IpcResult<BenchmarkCompareResultDto>>;
+    comparisons(): Promise<IpcResult<BenchmarkComparisonDto[]>>;
   };
   portal: {
     collect(

@@ -1,7 +1,14 @@
 import { CollectionDialog } from '../components/CollectionDialog';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import type { CreatorDto, CreatorOverviewDto, CreatorWorkDto } from '../shared/types';
+import type {
+  BenchmarkComparisonDto,
+  ComparisonMatrixDto,
+  ComparisonReportDto,
+  CreatorDto,
+  CreatorOverviewDto,
+  CreatorWorkDto,
+} from '../shared/types';
 import { CHANNEL_PLATFORM_LABELS, formatDateTime } from '../shared/types';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
@@ -38,6 +45,11 @@ export function TrackedCreatorsPage(): ReactNode {
   const [manualName, setManualName] = useState('');
   const [manualPlatform, setManualPlatform] = useState('douyin');
   const [manualFollowers, setManualFollowers] = useState('');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareMatrix, setCompareMatrix] = useState<ComparisonMatrixDto | null>(null);
+  const [compareReport, setCompareReport] = useState<ComparisonReportDto | null>(null);
+  const [comparisons, setComparisons] = useState<BenchmarkComparisonDto[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -145,6 +157,42 @@ export function TrackedCreatorsPage(): ReactNode {
     }
   };
 
+  const toggleCompare = (creatorID: string): void => {
+    setCompareIds((prev) =>
+      prev.includes(creatorID) ? prev.filter((id) => id !== creatorID) : [...prev, creatorID],
+    );
+  };
+
+  const openCompare = async (): Promise<void> => {
+    setCompareOpen(true);
+    setCompareReport(null);
+    try {
+      const [matrix, history] = await Promise.all([
+        unwrap(window.mediadesk.benchmark.matrix(compareIds)),
+        unwrap(window.mediadesk.benchmark.comparisons()),
+      ]);
+      setCompareMatrix(matrix);
+      setComparisons(history);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const runCompare = async (): Promise<void> => {
+    setBusy('compare');
+    try {
+      const result = await unwrap(window.mediadesk.benchmark.compare({ creatorIds: compareIds }));
+      setCompareMatrix(result.matrix);
+      setCompareReport(result.report);
+      setComparisons(await unwrap(window.mediadesk.benchmark.comparisons()));
+      toast.notify('横向对比报告已生成并保存。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const overview = detail?.overview ?? null;
   const works = detail?.works ?? [];
   const maxBar = Math.max(1, ...works.map((w) => w[metric as 'views'] ?? 0));
@@ -174,6 +222,15 @@ export function TrackedCreatorsPage(): ReactNode {
           <>
             <Button variant="secondary" size="sm" onClick={() => setShowManual(true)}>
               手动添加
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="creators-compare"
+              disabled={compareIds.length < 2}
+              onClick={() => void openCompare()}
+            >
+              横向对比（{compareIds.length}/5）
             </Button>
             <Button
               variant="primary"
@@ -220,6 +277,13 @@ export function TrackedCreatorsPage(): ReactNode {
                 className={`creator-item${creator.id === selectedId ? ' is-active' : ''}`}
                 onClick={() => setSelectedId(creator.id)}
               >
+                <input
+                  type="checkbox"
+                  aria-label={`勾选 ${creator.name} 参与横向对比`}
+                  checked={compareIds.includes(creator.id)}
+                  onChange={() => toggleCompare(creator.id)}
+                  onClick={(event) => event.stopPropagation()}
+                />
                 <span className="creator-avatar">{creator.name.slice(0, 1)}</span>
                 <span className="creator-item-main">
                   <span className="creator-name">{creator.name}</span>
@@ -564,6 +628,114 @@ export function TrackedCreatorsPage(): ReactNode {
               onChange={(e) => setManualFollowers(e.target.value)}
             />
           </div>
+        </Modal>
+      ) : null}
+
+      {compareOpen ? (
+        <Modal
+          title="对标横向对比"
+          onClose={() => setCompareOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setCompareOpen(false)}>
+                关闭
+              </Button>
+              <Button variant="primary" disabled={busy === 'compare'} onClick={() => void runCompare()}>
+                {busy === 'compare' ? '生成中（调模型）…' : '生成 AI 对比报告'}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-xs muted">
+            左侧列表勾选 2–5 个博主参与对比。矩阵为确定性计算（缺失指标显示 —）；报告只用矩阵与真实标题判断。
+          </p>
+          {comparisons.length > 0 ? (
+            <div className="field">
+              <label className="field-label">历史对比报告</label>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {comparisons.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="chip"
+                    onClick={() => {
+                      setCompareMatrix(item.matrix);
+                      setCompareReport(item.report);
+                    }}
+                  >
+                    {item.title} · {item.createdAt.slice(0, 10)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {compareMatrix === null ? (
+            <p className="text-sm muted">矩阵加载中…</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>账号</th><th>粉丝</th><th>样本</th><th>近30天</th>
+                  <th>中位点赞</th><th>爆款数</th><th>爆款率</th><th>评赞比</th><th>最高作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {compareMatrix.rows.map((row) => (
+                  <tr key={row.creatorId}>
+                    <td>
+                      {row.name}
+                      {Object.values(compareMatrix.best).includes(row.creatorId) ? ' ★' : ''}
+                    </td>
+                    <td>{num(row.followers)}</td>
+                    <td>{row.sampleSize}</td>
+                    <td>{row.monthlyCount ?? '—'}</td>
+                    <td>{num(row.medianLikes)}</td>
+                    <td>{row.hitCount}</td>
+                    <td>{row.hitRate === null ? '—' : `${row.hitRate}%`}</td>
+                    <td>{row.commentLikeRatio === null ? '—' : `${row.commentLikeRatio}%`}</td>
+                    <td>{row.topHitTitle ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {compareReport ? (
+            <div>
+              <h3>共性爆款规律</h3>
+              <ul>
+                {compareReport.commonPatterns.map((pattern) => (
+                  <li key={pattern} className="text-sm">{pattern}</li>
+                ))}
+              </ul>
+              <h3>各号护城河</h3>
+              {compareReport.eachCreatorEdge.map((edge) => (
+                <div key={edge.creatorId} className="text-sm">
+                  <strong>{edge.name}</strong>：{edge.moat}
+                  <div className="text-xs muted">
+                    可抄：{edge.copyable.join('；')} · 不可抄：{edge.notCopyable.join('；')}
+                  </div>
+                </div>
+              ))}
+              <h3>蓝海空白</h3>
+              <ul>
+                {compareReport.blueOceanGaps.map((gap) => (
+                  <li key={gap.gap} className="text-sm">
+                    {gap.gap}（证据：{gap.evidence}；切口：{gap.angle}）
+                  </li>
+                ))}
+              </ul>
+              <h3>可直接开拍的选题（5 条）</h3>
+              {compareReport.actionableTopics.map((topic) => (
+                <div key={topic.title} className="text-sm">
+                  <strong>{topic.title}</strong> — {topic.angle}
+                  <div className="text-xs muted">
+                    为何成立：{topic.whyItWorks} · 框架：{topic.frameworkId} · 必补事实：
+                    {topic.factHints.join('、')}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </Modal>
       ) : null}
     </div>

@@ -32,4 +32,8 @@ var migrations = []migration{
 		version: 6,
 		sql:     "-- Migration v6: 文案框架库（上游 v6.1 copy_frameworks 同构 additive 表）+ projects 框架挂接列\nCREATE TABLE IF NOT EXISTS copy_frameworks (\n  id TEXT PRIMARY KEY,\n  name TEXT NOT NULL,\n  category TEXT NOT NULL,\n  summary TEXT NOT NULL DEFAULT '',\n  platform_fit_json TEXT NOT NULL DEFAULT '[]',\n  target_duration_sec INTEGER NOT NULL DEFAULT 60,\n  slots_json TEXT NOT NULL,\n  required_facts_json TEXT NOT NULL DEFAULT '[]',\n  constraints_json TEXT NOT NULL DEFAULT '[]',\n  is_builtin INTEGER NOT NULL DEFAULT 0,\n  source_ref_id TEXT REFERENCES references_items(id) ON DELETE SET NULL,\n  usage_count INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\nALTER TABLE projects ADD COLUMN framework_id TEXT REFERENCES copy_frameworks(id) ON DELETE SET NULL;\nALTER TABLE projects ADD COLUMN fact_inputs_json TEXT NOT NULL DEFAULT '{}';",
 	},
+	{
+		version: 7,
+		sql:     "-- Migration v7: 对标横向对比与单集复盘（上游 v6.1 benchmark_comparisons / episode_reviews 同构 additive 表）\nCREATE TABLE IF NOT EXISTS benchmark_comparisons (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  creator_ids_json TEXT NOT NULL,\n  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,\n  metrics_matrix_json TEXT NOT NULL,\n  ai_report_json TEXT NOT NULL,\n  created_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS episode_reviews (\n  id TEXT PRIMARY KEY,\n  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,\n  milestone_day INTEGER NOT NULL,\n  summary_json TEXT NOT NULL,\n  ai_insight_json TEXT,\n  notified_feishu INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n);",
+	},
 }

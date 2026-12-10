@@ -517,6 +517,12 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleFrameworkFromBreakdown(w, args)
 	case "frameworks.generate":
 		s.handleFrameworkGenerate(w, args)
+	case "benchmark.matrix":
+		s.handleBenchmarkMatrix(w, args)
+	case "benchmark.compare":
+		s.handleBenchmarkCompare(w, args)
+	case "benchmark.comparisons":
+		s.handleBenchmarkComparisons(w, args)
 	case "radar.list":
 		s.handleRadarList(w, args)
 	case "radar.get":
