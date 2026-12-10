@@ -1761,3 +1761,121 @@ export interface HotspotAnglesResultDto {
   hotspot: HotspotItemDto;
   angles: HotspotAngleDto[];
 }
+
+export type MaitianPlatformDto =
+  'bilibili' | 'douyin' | 'xhs' | 'channels' | 'wechat' | 'youtube' | 'x';
+
+export interface MaitianPlatformStateDto {
+  platform: MaitianPlatformDto;
+  label: string;
+  enabled: boolean;
+  loginStatus: 'logged_in' | 'logged_out' | 'unknown';
+  accountNickname: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface DoctorResultDto {
+  checkedAt: string;
+  browserAvailable: boolean;
+  items: Array<{
+    platform: MaitianPlatformDto;
+    label: string;
+    status: 'logged_in' | 'logged_out' | 'unknown';
+    nickname: string | null;
+    reason: string;
+  }>;
+}
+
+export interface FollowerCollectResultDto {
+  platform: MaitianPlatformDto;
+  label: string;
+  followers: number | null;
+  nickname: string | null;
+  error: string | null;
+  collectedAt: string;
+}
+
+export interface WorkCollectResultDto {
+  platform: MaitianPlatformDto;
+  label: string;
+  collected: number;
+  inserted: number;
+  error: string | null;
+}
+
+export interface MaitianWorkDto {
+  id: string;
+  platform: string;
+  platformItemId: string;
+  title: string;
+  url: string | null;
+  publishedAt: string | null;
+  views: number | null;
+  likes: number | null;
+  collects: number | null;
+  comments: number | null;
+  shares: number | null;
+  collectedAt: string;
+}
+
+export interface PlatformReviewSliceDto {
+  platform: string;
+  label: string;
+  views: number;
+  sharePct: number;
+  engagementRate: number | null;
+  deltaPct: number | null;
+}
+
+export interface EpisodeReviewSummaryDto {
+  milestoneDay: number;
+  generatedAt: string;
+  workCount: number;
+  totalViews: number;
+  platforms: PlatformReviewSliceDto[];
+  topWorks: Array<{ platform: string; title: string; views: number | null }>;
+  previousTotalViews: number | null;
+  deltaPct: number | null;
+}
+
+export interface EpisodeReviewDto {
+  id: string;
+  projectId: string | null;
+  milestoneDay: number;
+  summary: EpisodeReviewSummaryDto;
+  aiInsight: { conclusion: string; insights: string[]; actions: string[] } | null;
+  aiError?: string | null;
+  notifiedFeishu: boolean;
+  createdAt: string;
+}
+
+export interface FaststartCheckDto {
+  filePath: string;
+  isFaststart: boolean;
+  atomOrder: string[];
+  moovBeforeMdat: boolean;
+  fileBytes: number;
+}
+
+export interface PublishProjectExportDto {
+  dirRelPath: string;
+  absoluteDir: string;
+  files: string[];
+  warnings: string[];
+  publishJson: Record<string, unknown>;
+  faststart: FaststartCheckDto | null;
+  videoPath: string | null;
+}
+
+export interface FeishuInfoDto {
+  configured: boolean;
+  maskedWebhook: string;
+}
+
+export interface MaitianScheduleDto {
+  dailyCollect: boolean;
+  time: string;
+  autoReview: boolean;
+}

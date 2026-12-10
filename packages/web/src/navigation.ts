@@ -43,7 +43,10 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
   {
     key: 'channels',
     label: '渠道与复盘',
-    entries: [{ key: 'channels', label: '渠道总览与复盘', icon: 'chart' }],
+    entries: [
+      { key: 'channels', label: '渠道总览与复盘', icon: 'chart' },
+      { key: 'platforms', label: '平台登录与发布', icon: 'share' },
+    ],
   },
 ];
 

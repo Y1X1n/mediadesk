@@ -5,7 +5,8 @@ import { Layout } from './components/Layout';
 import { CopilotDrawer } from './components/CopilotDrawer';
 import { HumanActionBanner } from './components/HumanActionBanner';
 import { FrameworksPage } from './pages/FrameworksPage';
-import { HomeOverviewPage } from './pages/HomeOverviewPage';
+import { ChannelsOverviewPage } from './pages/ChannelsOverviewPage';
+import { PlatformLoginPage } from './pages/PlatformLoginPage';
 import { ResearchPage } from './pages/ResearchPage';
 import { HotspotPage } from './pages/HotspotPage';
 import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
@@ -22,7 +23,8 @@ function Shell(): ReactNode {
     <>
       <HumanActionBanner />
       {page === 'frameworks' ? <FrameworksPage /> : null}
-      {page === 'channels' ? <HomeOverviewPage /> : null}
+      {page === 'channels' ? <ChannelsOverviewPage /> : null}
+      {page === 'platforms' ? <PlatformLoginPage /> : null}
       {page === 'research' ? <ResearchPage /> : null}
       {page === 'hotspots' ? <HotspotPage /> : null}
       {page === 'benchmark' ? <TrackedCreatorsPage /> : null}

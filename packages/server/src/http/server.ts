@@ -14,6 +14,7 @@ import { handleFrameworkRoutes } from './frameworks-routes.js';
 import { handleBenchmarkRoutes } from './benchmark-routes.js';
 import { handleResearchRoutes } from './research-routes.js';
 import { handleHotspotRoutes } from './hotspot-routes.js';
+import { handleMaitianRoutes } from './maitian-routes.js';
 import {
   isAuthorized,
   readFormData,
@@ -231,6 +232,10 @@ async function handleRequest(
     const body = await readJsonBody(req);
     const urlValue = typeof body['url'] === 'string' ? body['url'] : '';
     sendOk(res, await ctx.cdp.openVisibleTab(urlValue));
+    return;
+  }
+
+  if (await handleMaitianRoutes(ctx, req, res, url)) {
     return;
   }
 

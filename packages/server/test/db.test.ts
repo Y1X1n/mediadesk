@@ -23,7 +23,7 @@ describe('SQLite 建表与迁移', () => {
   test('幂等迁移创建业务表并升级到 v4', () => {
     const first = runMigrations(db);
     expect(first.from).toBe(0);
-    expect(first.to).toBe(4);
+    expect(first.to).toBe(5);
 
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
@@ -55,6 +55,8 @@ describe('SQLite 建表与迁移', () => {
       'maitian_platform_states',
       'maitian_account_works',
       'episode_reviews',
+      'maitian_follower_history',
+      'maitian_work_snapshots',
       'channel_daily_snapshots',
       'schema_version',
     ]) {
@@ -62,8 +64,8 @@ describe('SQLite 建表与迁移', () => {
     }
 
     const second = runMigrations(db);
-    expect(second.from).toBe(4);
-    expect(second.to).toBe(4);
+    expect(second.from).toBe(5);
+    expect(second.to).toBe(5);
   });
 
   test('settings 表可读写 JSON', () => {

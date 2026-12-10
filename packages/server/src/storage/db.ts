@@ -452,6 +452,35 @@ ALTER TABLE projects ADD COLUMN framework_id TEXT REFERENCES copy_frameworks(id)
 ALTER TABLE projects ADD COLUMN fact_inputs_json TEXT NOT NULL DEFAULT '{}';
 `,
   },
+  {
+    version: 5,
+    sql: `
+-- Migration v5: 麦田本人粉丝历史与作品第 1/3/7 天同龄快照
+CREATE TABLE IF NOT EXISTS maitian_follower_history (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  stat_date TEXT NOT NULL,
+  followers INTEGER,
+  collected_at TEXT NOT NULL,
+  UNIQUE(platform, stat_date)
+);
+
+CREATE TABLE IF NOT EXISTS maitian_work_snapshots (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  platform_item_id TEXT NOT NULL,
+  captured_on TEXT NOT NULL,
+  days_since_publish INTEGER NOT NULL,
+  views INTEGER,
+  likes INTEGER,
+  collects INTEGER,
+  comments INTEGER,
+  shares INTEGER,
+  created_at TEXT NOT NULL,
+  UNIQUE(platform, platform_item_id, days_since_publish)
+);
+`,
+  },
 ];
 
 export function currentSchemaVersion(db: Db): number {

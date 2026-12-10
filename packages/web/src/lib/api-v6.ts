@@ -4,7 +4,16 @@ import type {
   HotspotConfigDto,
   HotspotItemDto,
   HotspotRefreshResultDto,
+  DoctorResultDto,
+  EpisodeReviewDto,
+  FeishuInfoDto,
+  FollowerCollectResultDto,
   HotspotSourceDto,
+  MaitianPlatformStateDto,
+  MaitianScheduleDto,
+  MaitianWorkDto,
+  PublishProjectExportDto,
+  WorkCollectResultDto,
   FetchedPageDto,
   ResearchConfigDto,
   SaveReferencesResultDto,
@@ -104,6 +113,75 @@ export const apiV6 = {
     config: () => apiGet<ResearchConfigDto>('/api/research/config'),
     saveConfig: (input: ResearchConfigDto) =>
       apiPost<ResearchConfigDto>('/api/settings/saveResearchConfig', input),
+  },
+  maitian: {
+    platforms: () => apiGet<MaitianPlatformStateDto[]>('/api/maitian/platforms'),
+    setEnabled: (platform: string, enabled: boolean) =>
+      apiRequest(`/api/maitian/platforms/${encodeURIComponent(platform)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+      }) as Promise<IpcResult<MaitianPlatformStateDto>>,
+    login: (platform: string) =>
+      apiPost<{ platform: string; tabId: string; url: string }>(
+        `/api/maitian/login/${encodeURIComponent(platform)}`,
+      ),
+    doctor: (platforms?: string[]) =>
+      apiPost<DoctorResultDto>('/api/maitian/doctor', {
+        ...(platforms === undefined ? {} : { platforms }),
+      }),
+    collectFollowers: (platforms?: string[]) =>
+      apiPost<FollowerCollectResultDto[]>('/api/maitian/collect/followers', {
+        ...(platforms === undefined ? {} : { platforms }),
+      }),
+    collectWorks: (platforms?: string[]) =>
+      apiPost<WorkCollectResultDto[]>('/api/maitian/collect/works', {
+        ...(platforms === undefined ? {} : { platforms }),
+      }),
+    works: () => apiGet<MaitianWorkDto[]>('/api/maitian/works'),
+    reviews: (projectId?: string | null) => {
+      const query =
+        projectId === undefined || projectId === null
+          ? ''
+          : `?projectId=${encodeURIComponent(projectId)}`;
+      return apiGet<EpisodeReviewDto[]>(`/api/maitian/reviews${query}`);
+    },
+    generateReview: (
+      milestoneDay: number,
+      input: { projectId?: string | null; notify?: boolean } = {},
+    ) =>
+      apiPost<EpisodeReviewDto>('/api/maitian/review/generate', {
+        milestoneDay,
+        ...(input.projectId === undefined || input.projectId === null
+          ? {}
+          : { projectId: input.projectId }),
+        notify: input.notify !== false,
+      }),
+    exportPublishProject: (
+      projectId: string,
+      input: { videoAssetId?: string; schedule?: string } = {},
+    ) =>
+      apiPost<PublishProjectExportDto>('/api/maitian/export-publish-project', {
+        projectId,
+        ...input,
+      }),
+    fixFaststart: (projectId: string, relPath: string) =>
+      apiPost<{ outputRelPath: string; faststart: import('../shared/types').FaststartCheckDto }>(
+        '/api/maitian/faststart/fix',
+        { projectId, relPath },
+      ),
+    feishuInfo: () => apiGet<FeishuInfoDto>('/api/maitian/feishu'),
+    saveFeishu: (webhook: string) =>
+      apiRequest('/api/maitian/feishu', {
+        method: 'PUT',
+        body: JSON.stringify({ webhook }),
+      }) as Promise<IpcResult<FeishuInfoDto>>,
+    testFeishu: () => apiPost<{ sent: boolean; message: string }>('/api/maitian/feishu/test'),
+    schedule: () => apiGet<MaitianScheduleDto>('/api/maitian/schedule'),
+    saveSchedule: (input: MaitianScheduleDto) =>
+      apiRequest('/api/maitian/schedule', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }) as Promise<IpcResult<MaitianScheduleDto>>,
   },
   hotspot: {
     sources: () => apiGet<HotspotSourceDto[]>('/api/hotspots/sources'),

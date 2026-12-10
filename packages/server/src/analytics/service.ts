@@ -545,8 +545,10 @@ export class AnalyticsService {
       );
     if (input.followers !== undefined && input.followers !== null) {
       this.deps.db
-        .prepare('UPDATE channel_accounts SET followers = ?, updated_at = ? WHERE id = ?')
-        .run(input.followers, now, input.channelAccountId);
+        .prepare(
+          'UPDATE channel_accounts SET followers = ?, last_synced_at = ?, updated_at = ? WHERE id = ?',
+        )
+        .run(input.followers, now, now, input.channelAccountId);
     }
     const row = this.deps.db
       .prepare(

@@ -3948,3 +3948,179 @@ a {
   justify-content: flex-end;
   max-width: 330px;
 }
+
+/* ===== v6.0 平台登录与发布 ===== */
+.maitian-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.maitian-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-lg);
+  box-shadow: var(--md-shadow-card);
+}
+.maitian-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.maitian-nickname {
+  font-size: 12px;
+  color: var(--md-ink-2);
+  min-height: 18px;
+}
+.maitian-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.maitian-side-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.maitian-panel {
+  padding: 14px 16px;
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-lg);
+  box-shadow: var(--md-shadow-card);
+}
+.maitian-export-result {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--md-radius-md);
+  background: var(--md-surface-2);
+}
+
+/* ===== v6.0 渠道总览 Bento ===== */
+.channel-bento {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+.channel-hero,
+.channel-trend,
+.channel-platforms,
+.channel-reviews {
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-lg);
+  box-shadow: var(--md-shadow-card);
+  padding: 16px 18px;
+}
+.channel-hero {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(145deg, #fff 0%, #f8fafc 100%);
+}
+.channel-hero-label {
+  font-size: 12px;
+  color: var(--md-muted);
+}
+.channel-hero-value {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--md-ink);
+}
+.channel-hero-actions {
+  margin-top: 6px;
+}
+.channel-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.channel-platforms {
+  grid-column: 1 / 3;
+}
+.channel-reviews {
+  grid-column: 1 / 3;
+}
+.channel-platform-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+.channel-platform-cell {
+  padding: 9px 10px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  background: var(--md-surface-2);
+}
+.channel-platform-followers {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  margin: 4px 0 1px;
+}
+.channel-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 10px;
+}
+.channel-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  background: var(--md-surface-2);
+}
+.channel-review-kpis {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--md-ink);
+  font-variant-numeric: tabular-nums;
+}
+.channel-review-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.channel-review-insight {
+  font-size: 12px;
+  color: var(--md-sub);
+}
+.channel-review-insight ul {
+  margin: 6px 0;
+  padding-left: 18px;
+  line-height: 1.65;
+}
+@media (max-width: 1180px) {
+  .channel-bento {
+    grid-template-columns: 1fr;
+  }
+  .channel-platforms,
+  .channel-reviews {
+    grid-column: 1;
+  }
+  .maitian-side-grid {
+    grid-template-columns: 1fr;
+  }
+}

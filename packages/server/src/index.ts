@@ -35,6 +35,8 @@ import {
 import type { ChromiumCdpDriver } from './browser/cdp-driver.js';
 import { HotspotService } from './hotspot/service.js';
 import { DEFAULT_HOTSPOT_CONFIG, type HotspotConfig } from './hotspot/types.js';
+import { MaitianService } from './maitian/service.js';
+import type { MaitianSchedule } from './maitian/types.js';
 import { DeepReportService } from './deconstruct/deep-report-service.js';
 import { TopicsService } from './topics/service.js';
 import { ComplianceService } from './writing/compliance.js';
@@ -174,6 +176,15 @@ export * from './hotspot/parsers.js';
 export * from './hotspot/adapters.js';
 export * from './hotspot/relevance.js';
 export * from './hotspot/service.js';
+export * from './maitian/types.js';
+export * from './maitian/login-doctor.js';
+export * from './maitian/collectors.js';
+export * from './maitian/feishu.js';
+export * from './maitian/review.js';
+export * from './maitian/faststart.js';
+export * from './maitian/publish-format.js';
+export * from './maitian/publish-export.js';
+export * from './maitian/service.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -203,6 +214,12 @@ const SETTING_RESOLVER = 'resolver.config';
 const SETTING_MCP = 'mcp.config';
 const SETTING_RESEARCH = 'research.config';
 const SETTING_HOTSPOT = 'hotspot.config';
+const SETTING_MAITIAN_SCHEDULE = 'maitian.schedule';
+const DEFAULT_MAITIAN_SCHEDULE: MaitianSchedule = {
+  dailyCollect: false,
+  time: '10:00',
+  autoReview: true,
+};
 const PROVIDER_YOUTUBE = 'youtube-api';
 const PROVIDER_RESOLVER = 'resolver-token';
 const PROVIDER_MCP_TOKEN = 'mcp-token';
@@ -339,6 +356,7 @@ export class MediaDeskEngine {
   readonly benchmark: BenchmarkService;
   readonly research: ResearchService;
   readonly hotspot: HotspotService;
+  readonly maitian: MaitianService;
   private browserDriver: ChromiumCdpDriver | null = null;
   readonly deepReport: DeepReportService;
   readonly topics: TopicsService;
@@ -509,6 +527,21 @@ export class MediaDeskEngine {
         return { channelAccountId: account.id };
       },
     });
+    this.maitian = new MaitianService({
+      db: this.db,
+      getCdp: () => this.requireBrowserDriver(),
+      analytics: this.analytics,
+      models: this.models,
+      media: this.media,
+      projects: this.projects,
+      workspace: this.workspace,
+      getFfmpegPath: () => this.mediaToolPaths().ffmpegPath,
+      getSchedule: () =>
+        this.settings.get<MaitianSchedule>(SETTING_MAITIAN_SCHEDULE, DEFAULT_MAITIAN_SCHEDULE),
+      setSchedule: (schedule) => {
+        this.settings.set(SETTING_MAITIAN_SCHEDULE, schedule);
+      },
+    });
     const toolServices = {
       workspace: this.workspace,
       projects: this.projects,
@@ -563,6 +596,8 @@ export class MediaDeskEngine {
     this.frameworks.ensureBuiltins();
     this.hotspot.ensureSources();
     this.hotspot.startScheduler();
+    this.maitian.ensureStates();
+    this.maitian.startScheduler();
     await this.autodetectTools();
     const mcpConfig = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
     if (mcpConfig.enabled) {
@@ -1318,6 +1353,7 @@ export class MediaDeskEngine {
 
   close(): void {
     this.hotspot.stopScheduler();
+    this.maitian.stopScheduler();
     this.db.close();
   }
 }
