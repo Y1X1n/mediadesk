@@ -12,9 +12,9 @@ import (
 )
 
 type envelope struct {
-	OK   bool            `json:"ok"`
-	Data json.RawMessage `json:"data"`
-	Error *apiError      `json:"error"`
+	OK    bool            `json:"ok"`
+	Data  json.RawMessage `json:"data"`
+	Error *apiError       `json:"error"`
 }
 
 func call(t *testing.T, handler http.Handler, method string, args ...any) envelope {

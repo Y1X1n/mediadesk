@@ -188,18 +188,18 @@ func strSliceField(obj map[string]any, key string) []string {
 // ---------- DTOs ----------
 
 type Account struct {
-	ID            string   `json:"id"`
-	Slug          string   `json:"slug"`
-	Name          string   `json:"name"`
-	Mode          string   `json:"mode"`
-	RoleDesc      string   `json:"roleDesc"`
-	Audience      string   `json:"audience"`
-	ToneStyle     string   `json:"toneStyle"`
-	Catchphrases  []string `json:"catchphrases"`
-	TabooWords    []string `json:"tabooWords"`
-	LearnedNotes  string   `json:"learnedNotes"`
-	CreatedAt     string   `json:"createdAt"`
-	UpdatedAt     string   `json:"updatedAt"`
+	ID           string   `json:"id"`
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	Mode         string   `json:"mode"`
+	RoleDesc     string   `json:"roleDesc"`
+	Audience     string   `json:"audience"`
+	ToneStyle    string   `json:"toneStyle"`
+	Catchphrases []string `json:"catchphrases"`
+	TabooWords   []string `json:"tabooWords"`
+	LearnedNotes string   `json:"learnedNotes"`
+	CreatedAt    string   `json:"createdAt"`
+	UpdatedAt    string   `json:"updatedAt"`
 }
 
 type Channel struct {
@@ -223,14 +223,14 @@ type Channel struct {
 }
 
 type Snapshot struct {
-	ID              string `json:"id"`
+	ID               string `json:"id"`
 	ChannelAccountID string `json:"channelAccountId"`
-	StatDate        string `json:"statDate"`
-	Followers       *int64 `json:"followers"`
-	NewFollowers    *int64 `json:"newFollowers"`
-	Reads           *int64 `json:"reads"`
-	Plays           *int64 `json:"plays"`
-	CreatedAt       string `json:"createdAt"`
+	StatDate         string `json:"statDate"`
+	Followers        *int64 `json:"followers"`
+	NewFollowers     *int64 `json:"newFollowers"`
+	Reads            *int64 `json:"reads"`
+	Plays            *int64 `json:"plays"`
+	CreatedAt        string `json:"createdAt"`
 }
 
 type Project struct {
@@ -409,8 +409,24 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleAccountDelete(w, args)
 	case "projects.list":
 		s.handleProjectsList(w)
+	case "projects.create":
+		s.handleProjectCreate(w, args)
 	case "projects.updateStage":
 		s.handleProjectUpdateStage(w, args)
+	case "projects.delete":
+		s.handleProjectDelete(w, args)
+	case "projects.openFolder":
+		s.handleProjectOpenFolder(w, args)
+	case "script.read":
+		s.handleScriptRead(w, args)
+	case "script.save":
+		s.handleScriptSave(w, args)
+	case "script.versions":
+		s.handleScriptVersions(w, args)
+	case "script.readVersion":
+		s.handleScriptReadVersion(w, args)
+	case "script.applyVersion":
+		s.handleScriptApplyVersion(w, args)
 	case "analytics.platforms":
 		writeOK(w, channelPlatforms)
 	case "analytics.listChannels":
@@ -430,6 +446,78 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleRecordSnapshot(w, args)
 	case "analytics.overview":
 		s.handleOverview(w, args)
+	case "news.feeds":
+		s.handleNewsFeeds(w)
+	case "news.upsertFeed":
+		s.handleNewsUpsertFeed(w, args)
+	case "news.deleteFeed":
+		s.handleNewsDeleteFeed(w, args)
+	case "news.refresh":
+		s.handleNewsRefresh(w, args)
+	case "news.items":
+		s.handleNewsItems(w, args)
+	case "news.toggleBookmark":
+		s.handleNewsToggleBookmark(w, args)
+	case "news.sendToTopic":
+		s.handleNewsSendToTopic(w, args)
+	case "news.sendToShortCopy":
+		s.handleNewsSendToShortCopy(w, args)
+	case "radar.list":
+		s.handleRadarList(w, args)
+	case "radar.get":
+		s.handleRadarGet(w, args)
+	case "radar.importCsv":
+		s.handleRadarImportCsv(w, args)
+	case "radar.importJson":
+		s.handleRadarImportJson(w, args)
+	case "radar.importText":
+		s.handleRadarImportText(w, args)
+	case "radar.importSearch":
+		s.handleRadarImportSearch(w, args)
+	case "radar.toggleStar":
+		s.handleRadarToggleStar(w, args)
+	case "discover.columns":
+		s.handleDiscoverColumns(w)
+	case "discover.list":
+		s.handleDiscoverList(w, args)
+	case "discover.setStatus":
+		s.handleDiscoverSetStatus(w, args)
+	case "discover.importResolved":
+		s.handleDiscoverImportResolved(w, args)
+	case "discover.exportCsv":
+		s.handleDiscoverExportCsv(w, args)
+	case "topics.collections":
+		s.handleTopicsCollections(w)
+	case "topics.createCollection":
+		s.handleTopicsCreateCollection(w, args)
+	case "topics.deleteCollection":
+		s.handleTopicsDeleteCollection(w, args)
+	case "topics.list":
+		s.handleTopicsList(w, args)
+	case "topics.assign":
+		s.handleTopicsAssign(w, args)
+	case "topics.remove":
+		s.handleTopicsRemove(w, args)
+	case "angles.list":
+		s.handleAnglesList(w, args)
+	case "angles.create":
+		s.handleAnglesCreate(w, args)
+	case "angles.update":
+		s.handleAnglesUpdate(w, args)
+	case "angles.delete":
+		s.handleAnglesDelete(w, args)
+	case "angles.createProject":
+		s.handleAnglesCreateProject(w, args)
+	case "creators.list":
+		s.handleCreatorsList(w, args)
+	case "creators.detail":
+		s.handleCreatorsDetail(w, args)
+	case "creators.addManual":
+		s.handleCreatorsAddManual(w, args)
+	case "creators.delete":
+		s.handleCreatorsDelete(w, args)
+	case "creators.importWorksCsv":
+		s.handleCreatorsImportWorksCsv(w, args)
 	case "portal.bridgeInfo":
 		s.handleBridgeInfo(w)
 	default:
@@ -682,11 +770,11 @@ func (s *Server) resolverConfig() map[string]any {
 func (s *Server) resolverInfo() map[string]any {
 	cfg := s.resolverConfig()
 	return map[string]any{
-		"provider":         cfg["provider"],
-		"baseUrl":          cfg["baseUrl"],
-		"itemEndpointUrl":  cfg["itemEndpointUrl"],
+		"provider":           cfg["provider"],
+		"baseUrl":            cfg["baseUrl"],
+		"itemEndpointUrl":    cfg["itemEndpointUrl"],
 		"creatorEndpointUrl": cfg["creatorEndpointUrl"],
-		"tokenConfigured":  s.Secrets.HasKey("resolver-token"),
+		"tokenConfigured":    s.Secrets.HasKey("resolver-token"),
 	}
 }
 
@@ -725,10 +813,10 @@ func (s *Server) mcpConfig() (bool, int) {
 func (s *Server) mcpInfo() map[string]any {
 	enabled, port := s.mcpConfig()
 	return map[string]any{
-		"enabled":        enabled,
-		"port":           port,
-		"running":        false,
-		"actualPort":     nil,
+		"enabled":         enabled,
+		"port":            port,
+		"running":         false,
+		"actualPort":      nil,
 		"tokenConfigured": s.Secrets.HasKey("mcp-token"),
 	}
 }
@@ -956,64 +1044,6 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, args []json.RawMessa
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
-}
-
-// ---------- projects (shell load subset) ----------
-
-func (s *Server) handleProjectsList(w http.ResponseWriter) {
-	rows, err := s.Store.DB.Query(
-		`SELECT id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, created_at, updated_at FROM projects ORDER BY updated_at DESC`)
-	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	defer rows.Close()
-	out := []Project{}
-	for rows.Next() {
-		var p Project
-		var accountID, sourceRef, sourceAngle, scriptUpdated sql.NullString
-		var tagsRaw string
-		if err := rows.Scan(&p.ID, &accountID, &p.Title, &p.Stage, &p.Goal, &p.FolderRelPath,
-			&sourceRef, &sourceAngle, &tagsRaw, &scriptUpdated, &p.CreatedAt, &p.UpdatedAt); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
-			return
-		}
-		p.AccountID = scanNullableString(accountID)
-		p.SourceRefID = scanNullableString(sourceRef)
-		p.SourceAngleID = scanNullableString(sourceAngle)
-		p.ScriptUpdatedAt = scanNullableString(scriptUpdated)
-		p.Tags = parseJSONStringArray(tagsRaw)
-		p.CharCount = 0
-		out = append(out, p)
-	}
-	writeOK(w, out)
-}
-
-func (s *Server) handleProjectUpdateStage(w http.ResponseWriter, args []json.RawMessage) {
-	id, stage := "", ""
-	if len(args) > 0 {
-		_ = json.Unmarshal(args[0], &id)
-	}
-	if len(args) > 1 {
-		_ = json.Unmarshal(args[1], &stage)
-	}
-	switch stage {
-	case "idea", "drafting", "shooting", "editing", "published":
-	default:
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知项目阶段。")
-		return
-	}
-	res, err := s.Store.DB.Exec(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ?`, stage, store.NowISO(), id)
-	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
-		return
-	}
-	writeOK(w, map[string]any{"updated": true})
 }
 
 // ---------- analytics ----------
