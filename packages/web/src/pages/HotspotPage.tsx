@@ -210,7 +210,7 @@ export function HotspotPage(): ReactNode {
     >
       <PageHeader
         title="全网自动热点"
-        subtitle="8 源公开热榜 + 自定义 RSS，单源失败隔离，赛道关键词确定性打分"
+        subtitle="12 源公开热榜 + HN/GitHub + 自定义 RSS，并发 5 路采集、单源失败隔离、赛道关键词确定性打分"
         actions={
           <Button
             variant="primary"
@@ -301,11 +301,24 @@ export function HotspotPage(): ReactNode {
               disabled={!source.enabled}
               onClick={() => setSourceId(source.id)}
             >
+              <span
+                className={`hotspot-source-dot ${source.lastError === null ? 'is-ok' : 'is-error'}`}
+                title={source.lastError ?? '正常'}
+              />
               {source.name}
               {source.kind === 'rss' ? ' · RSS' : ''}
-              {source.lastError === null ? '' : ' !'}
             </button>
           ))}
+          {sourceId === 'all' ? null : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy !== null}
+              onClick={() => void refresh([sourceId])}
+            >
+              {busy === `refresh-${sourceId}` ? '重抓中…' : '重抓此源'}
+            </Button>
+          )}
         </div>
 
         <div className="hotspot-filterbar">
@@ -339,7 +352,7 @@ export function HotspotPage(): ReactNode {
           <EmptyState
             icon="radar"
             title="还没有热点数据"
-            description="点「立即采集全部」从 8 个公开热榜与自定义 RSS 拉取；某个源限流/改版只会在源标签上标记，绝不阻断其余源。"
+            description="点「立即采集全部」并发拉取 12 个公开热榜与自定义 RSS；某个源限流/改版只会在源标签上标记红点，绝不阻断其余源。"
           />
         ) : (
           <div className="hotspot-list" data-testid="hotspot-list">

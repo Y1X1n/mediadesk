@@ -3859,6 +3859,20 @@ a {
   color: #b91c1c;
   background: #fef2f2;
 }
+.hotspot-source-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+.hotspot-source-dot.is-ok {
+  background: #16a34a;
+}
+.hotspot-source-dot.is-error {
+  background: #dc2626;
+}
 .hotspot-filterbar {
   display: flex;
   align-items: center;

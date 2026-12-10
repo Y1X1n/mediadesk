@@ -431,6 +431,8 @@ export class MediaDeskEngine {
       (config) => {
         this.settings.set(SETTING_HOTSPOT, config);
       },
+      undefined,
+      () => this.browserDriver,
     );
     this.asr = new AsrService({
       media: this.media,

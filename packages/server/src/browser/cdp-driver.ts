@@ -509,6 +509,16 @@ export class ChromiumCdpDriver {
     }));
   }
 
+  /** 只探测是否在线，不启动浏览器。 */
+  async isRunning(): Promise<boolean> {
+    try {
+      await this.probe();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** 只探测，不启动浏览器。 */
   async status(): Promise<BrowserStatus> {
     const candidates = this.candidateList();

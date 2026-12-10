@@ -8,6 +8,7 @@ import type { FrameworksService } from '../frameworks/service.js';
 import type { CopyFramework } from '../frameworks/schema.js';
 import type { ModelRegistry } from '../pi/models.js';
 import { completeStructuredJson } from '../pi/structured.js';
+import type { ChromiumCdpDriver } from '../browser/cdp-driver.js';
 import { createDefaultAdapters, type HotspotAdapter } from './adapters.js';
 import { scoreRelevance, tokenizePersona } from './relevance.js';
 import {
@@ -151,17 +152,21 @@ export class HotspotService {
     private readonly getConfig: () => HotspotConfig,
     private readonly setConfig: (config: HotspotConfig) => void,
     private readonly adapters: Record<string, HotspotAdapter> = createDefaultAdapters(),
+    private readonly getCdp?: () => ChromiumCdpDriver | null,
   ) {}
 
   ensureSources(): { seeded: number } {
     const now = nowIso();
     let seeded = 0;
     for (const source of BUILTIN_SOURCES) {
+      // 老库必须用 DO UPDATE 切到新接口/新适配器；保留用户 enabled 开关。
       const result = this.db
         .prepare(
-          `INSERT OR IGNORE INTO hotspot_sources
+          `INSERT INTO hotspot_sources
             (id, name, kind, adapter_key, url, enabled, last_fetched_at, last_error, created_at)
-           VALUES (?, ?, 'builtin_hot', ?, ?, 1, NULL, NULL, ?)`,
+           VALUES (?, ?, 'builtin_hot', ?, ?, 1, NULL, NULL, ?)
+           ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+             adapter_key = excluded.adapter_key, url = excluded.url`,
         )
         .run(source.id, source.name, source.adapterKey, source.url, now);
       seeded += result.changes;
@@ -283,51 +288,101 @@ export class HotspotService {
       .filter((source) => sourceIds === undefined || sourceIds.includes(source.id));
     const config = this.getConfig();
     const personaText = this.personaText();
-    const results: RefreshResult[] = [];
-    for (const source of sources) {
-      const adapter = this.adapters[source.adapter_key];
-      if (adapter === undefined) {
-        const message = `未知热点适配器：${source.adapter_key}`;
-        this.recordSourceError(source.id, message);
-        results.push({
-          sourceId: source.id,
-          name: source.name,
-          fetched: 0,
-          inserted: 0,
-          updated: 0,
-          error: message,
-        });
-        continue;
+    const cdp = await this.resolveCdp();
+    const results: RefreshResult[] = new Array<RefreshResult>(sources.length);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      while (true) {
+        const index = cursor;
+        cursor += 1;
+        const source = sources[index];
+        if (source === undefined) {
+          return;
+        }
+        results[index] = await this.refreshOne(source, config, personaText, cdp);
       }
-      try {
-        const items = await adapter({ now: new Date(), sourceUrl: source.url });
-        const stats = this.upsertItems(source, items, config, personaText);
-        this.db
-          .prepare('UPDATE hotspot_sources SET last_fetched_at = ?, last_error = NULL WHERE id = ?')
-          .run(nowIso(), source.id);
-        results.push({
-          sourceId: source.id,
-          name: source.name,
-          fetched: items.length,
-          inserted: stats.inserted,
-          updated: stats.updated,
-          error: null,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.recordSourceError(source.id, message);
-        logger.warn('热点源采集失败（不阻断其余源）', { source: source.name, message });
-        results.push({
-          sourceId: source.id,
-          name: source.name,
-          fetched: 0,
-          inserted: 0,
-          updated: 0,
-          error: message,
-        });
-      }
-    }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(5, sources.length) }, () => worker()),
+    );
     return results;
+  }
+
+  private async resolveCdp(): Promise<ChromiumCdpDriver | null> {
+    if (this.getCdp === undefined) {
+      return null;
+    }
+    const cdp = this.getCdp();
+    if (cdp === null) {
+      return null;
+    }
+    try {
+      return (await cdp.isRunning()) ? cdp : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async refreshOne(
+    source: SourceRow,
+    config: HotspotConfig,
+    personaText: string,
+    cdp: ChromiumCdpDriver | null,
+  ): Promise<RefreshResult> {
+    const adapter = this.adapters[source.adapter_key];
+    if (adapter === undefined) {
+      const message = `未知热点适配器：${source.adapter_key}`;
+      this.recordSourceError(source.id, message);
+      return {
+        sourceId: source.id,
+        name: source.name,
+        fetched: 0,
+        inserted: 0,
+        updated: 0,
+        error: message,
+      };
+    }
+    const timeoutMs =
+      source.adapter_key === 'hackernews' || source.adapter_key === 'github_trending'
+        ? 10_000
+        : 8_000;
+    try {
+      const items = await withTimeout(
+        adapter({ now: new Date(), sourceUrl: source.url, cdp }),
+        timeoutMs,
+        `${source.name} 单源采集超时（${timeoutMs}ms）`,
+      );
+      if (items.length === 0) {
+        throw new MediaDeskError(
+          'ERR_PROVIDER_REQUEST',
+          `${source.name} 返回 0 条数据，可能接口结构已变更。`,
+        );
+      }
+      const stats = this.upsertItems(source, items, config, personaText);
+      this.db
+        .prepare('UPDATE hotspot_sources SET last_fetched_at = ?, last_error = NULL WHERE id = ?')
+        .run(nowIso(), source.id);
+      return {
+        sourceId: source.id,
+        name: source.name,
+        fetched: items.length,
+        inserted: stats.inserted,
+        updated: stats.updated,
+        error: null,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.recordSourceError(source.id, message);
+      logger.warn('热点源采集失败（不阻断其余源）', { source: source.name, message });
+      return {
+        sourceId: source.id,
+        name: source.name,
+        fetched: 0,
+        inserted: 0,
+        updated: 0,
+        error: message,
+      };
+    }
   }
 
   listItems(filter: HotspotFilter = {}): HotspotItem[] {
@@ -548,6 +603,25 @@ export class HotspotService {
     }
     return this.accounts.get(accountId);
   }
+}
+
+function withTimeout<T>(task: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new MediaDeskError('ERR_IO', message));
+    }, timeoutMs);
+    timer.unref();
+    task.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function buildAngleSystemPrompt(
