@@ -1,5 +1,10 @@
 import type {
   CompareResultDto,
+  HotspotAnglesResultDto,
+  HotspotConfigDto,
+  HotspotItemDto,
+  HotspotRefreshResultDto,
+  HotspotSourceDto,
   FetchedPageDto,
   ResearchConfigDto,
   SaveReferencesResultDto,
@@ -99,6 +104,61 @@ export const apiV6 = {
     config: () => apiGet<ResearchConfigDto>('/api/research/config'),
     saveConfig: (input: ResearchConfigDto) =>
       apiPost<ResearchConfigDto>('/api/settings/saveResearchConfig', input),
+  },
+  hotspot: {
+    sources: () => apiGet<HotspotSourceDto[]>('/api/hotspots/sources'),
+    upsertSource: (input: { name: string; url: string }) =>
+      apiPost<HotspotSourceDto>('/api/hotspots/sources', input),
+    setSourceEnabled: (id: string, enabled: boolean) =>
+      apiRequest(`/api/hotspots/sources/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+      }) as Promise<IpcResult<HotspotSourceDto>>,
+    refresh: (sourceIds?: string[]) =>
+      apiPost<HotspotRefreshResultDto[]>('/api/hotspots/refresh', {
+        ...(sourceIds === undefined ? {} : { sourceIds }),
+      }),
+    items: (
+      filter: {
+        sourceId?: string;
+        keyword?: string;
+        minRelevance?: number;
+        bookmarkedOnly?: boolean;
+        limit?: number;
+      } = {},
+    ) => {
+      const params = new URLSearchParams();
+      if (filter.sourceId !== undefined && filter.sourceId.length > 0)
+        params.set('sourceId', filter.sourceId);
+      if (filter.keyword !== undefined && filter.keyword.trim().length > 0)
+        params.set('keyword', filter.keyword.trim());
+      if (filter.minRelevance !== undefined)
+        params.set('minRelevance', String(filter.minRelevance));
+      if (filter.bookmarkedOnly === true) params.set('bookmarked', '1');
+      if (filter.limit !== undefined) params.set('limit', String(filter.limit));
+      const query = params.toString();
+      return apiGet<HotspotItemDto[]>(`/api/hotspots/items${query.length > 0 ? `?${query}` : ''}`);
+    },
+    toggleBookmark: (id: string) =>
+      apiPost<HotspotItemDto>(`/api/hotspots/${encodeURIComponent(id)}/bookmark`),
+    angles: (id: string, accountId?: string | null) =>
+      apiPost<HotspotAnglesResultDto>(`/api/hotspots/${encodeURIComponent(id)}/angles`, {
+        ...(accountId === undefined || accountId === null ? {} : { accountId }),
+      }),
+    createProject: (
+      id: string,
+      input: { frameworkId?: string | null; accountId?: string | null },
+    ) =>
+      apiPost<import('../shared/types').ProjectDto>(
+        `/api/hotspots/${encodeURIComponent(id)}/project`,
+        input,
+      ),
+    config: () => apiGet<HotspotConfigDto>('/api/hotspots/config'),
+    saveConfig: (input: HotspotConfigDto) =>
+      apiRequest('/api/hotspots/config', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }) as Promise<IpcResult<HotspotConfigDto>>,
   },
   benchmark: {
     matrix: (creatorIds: string[]) =>

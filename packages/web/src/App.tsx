@@ -7,7 +7,7 @@ import { HumanActionBanner } from './components/HumanActionBanner';
 import { FrameworksPage } from './pages/FrameworksPage';
 import { HomeOverviewPage } from './pages/HomeOverviewPage';
 import { ResearchPage } from './pages/ResearchPage';
-import { HotNewsPage } from './pages/HotNewsPage';
+import { HotspotPage } from './pages/HotspotPage';
 import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
 import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
 import { ShortVideoCopyPage } from './pages/ShortVideoCopyPage';
@@ -24,7 +24,7 @@ function Shell(): ReactNode {
       {page === 'frameworks' ? <FrameworksPage /> : null}
       {page === 'channels' ? <HomeOverviewPage /> : null}
       {page === 'research' ? <ResearchPage /> : null}
-      {page === 'hotspots' ? <HotNewsPage /> : null}
+      {page === 'hotspots' ? <HotspotPage /> : null}
       {page === 'benchmark' ? <TrackedCreatorsPage /> : null}
       {page === 'breakdown' ? <VideoBreakdownPage /> : null}
       {page === 'shortcopy' ? <ShortVideoCopyPage /> : null}

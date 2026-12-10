@@ -33,6 +33,8 @@ import {
   type ResearchConfig,
 } from './research/web-search.js';
 import type { ChromiumCdpDriver } from './browser/cdp-driver.js';
+import { HotspotService } from './hotspot/service.js';
+import { DEFAULT_HOTSPOT_CONFIG, type HotspotConfig } from './hotspot/types.js';
 import { DeepReportService } from './deconstruct/deep-report-service.js';
 import { TopicsService } from './topics/service.js';
 import { ComplianceService } from './writing/compliance.js';
@@ -167,6 +169,11 @@ export * from './benchmark/service.js';
 export * from './research/readability.js';
 export * from './research/fetch-page.js';
 export * from './research/web-search.js';
+export * from './hotspot/types.js';
+export * from './hotspot/parsers.js';
+export * from './hotspot/adapters.js';
+export * from './hotspot/relevance.js';
+export * from './hotspot/service.js';
 
 export interface CreateEngineOptions {
   workspaceRoot: string;
@@ -195,6 +202,7 @@ const SETTING_YTDLP = 'tools.ytdlp.custom';
 const SETTING_RESOLVER = 'resolver.config';
 const SETTING_MCP = 'mcp.config';
 const SETTING_RESEARCH = 'research.config';
+const SETTING_HOTSPOT = 'hotspot.config';
 const PROVIDER_YOUTUBE = 'youtube-api';
 const PROVIDER_RESOLVER = 'resolver-token';
 const PROVIDER_MCP_TOKEN = 'mcp-token';
@@ -330,6 +338,7 @@ export class MediaDeskEngine {
   readonly frameworks: FrameworksService;
   readonly benchmark: BenchmarkService;
   readonly research: ResearchService;
+  readonly hotspot: HotspotService;
   private browserDriver: ChromiumCdpDriver | null = null;
   readonly deepReport: DeepReportService;
   readonly topics: TopicsService;
@@ -446,6 +455,16 @@ export class MediaDeskEngine {
       () => this.requireBrowserDriver(),
       () => this.models.getProviderKey(PROVIDER_YOUTUBE),
     );
+    this.hotspot = new HotspotService(
+      this.db,
+      this.accounts,
+      this.frameworks,
+      this.models,
+      () => this.settings.get<HotspotConfig>(SETTING_HOTSPOT, DEFAULT_HOTSPOT_CONFIG),
+      (config) => {
+        this.settings.set(SETTING_HOTSPOT, config);
+      },
+    );
     this.asr = new AsrService({
       media: this.media,
       getSettings: () => this.settings.get<AsrSettings>(SETTING_ASR, DEFAULT_ASR_SETTINGS),
@@ -542,6 +561,8 @@ export class MediaDeskEngine {
   async init(): Promise<void> {
     await this.workspace.ensureLayout();
     this.frameworks.ensureBuiltins();
+    this.hotspot.ensureSources();
+    this.hotspot.startScheduler();
     await this.autodetectTools();
     const mcpConfig = this.settings.get<McpConfig>(SETTING_MCP, DEFAULT_MCP_CONFIG);
     if (mcpConfig.enabled) {
@@ -1296,6 +1317,7 @@ export class MediaDeskEngine {
   }
 
   close(): void {
+    this.hotspot.stopScheduler();
     this.db.close();
   }
 }

@@ -1702,3 +1702,62 @@ export interface SaveReferencesResultDto {
   saved: Array<{ referenceId: string; title: string; url: string; fetchedBy: string }>;
   failed: Array<{ url: string; message: string }>;
 }
+
+export interface HotspotSourceDto {
+  id: string;
+  name: string;
+  kind: 'builtin_hot' | 'rss';
+  adapterKey: string;
+  url: string | null;
+  enabled: boolean;
+  lastFetchedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+
+export interface HotspotItemDto {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  sourceKey: string;
+  title: string;
+  titleHash: string;
+  url: string | null;
+  hotScoreText: string;
+  hotScoreNum: number | null;
+  rankNow: number | null;
+  rankDelta: number | null;
+  summary: string;
+  relevanceScore: number;
+  matchedKeywords: string[];
+  firstSeenAt: string;
+  lastSeenAt: string;
+  isBookmarked: boolean;
+}
+
+export interface HotspotConfigDto {
+  intervalMinutes: 0 | 30 | 120 | 360;
+  keywords: string[];
+}
+
+export interface HotspotRefreshResultDto {
+  sourceId: string;
+  name: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  error: string | null;
+}
+
+export interface HotspotAngleDto {
+  title: string;
+  angle: string;
+  whyItWorks: string;
+  frameworkId: string;
+  factHints: string[];
+}
+
+export interface HotspotAnglesResultDto {
+  hotspot: HotspotItemDto;
+  angles: HotspotAngleDto[];
+}
