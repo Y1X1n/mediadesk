@@ -254,14 +254,21 @@ export async function fetchGithubTrending(
   cdp?: ChromiumCdpDriver | null,
 ): Promise<HotItem[]> {
   void now;
-  try {
-    const html = await fetchText('https://github.com/trending?since=daily');
-    const items = parseGithubTrendingHtml(html);
-    if (items.length > 0) {
-      return items;
+  const direct = await (async (): Promise<{ items: HotItem[]; error: null } | { items: null; error: string }> => {
+    try {
+      const html = await fetchText('https://github.com/trending?since=daily');
+      const parsed = parseGithubTrendingHtml(html);
+      if (parsed.length > 0) {
+        return { items: parsed, error: null };
+      }
+      return { items: null, error: 'HTML 未解析到 article.Box-row' };
+    } catch (error) {
+      // 直连可能受 hosts/系统代理影响，走 CDP 兜底。
+      return { items: null, error: error instanceof Error ? error.message : String(error) };
     }
-  } catch {
-    // 直连可能受系统代理影响，走 CDP 兜底。
+  })();
+  if (direct.items !== null) {
+    return direct.items;
   }
   if (cdp !== undefined && cdp !== null) {
     const items = await cdp.withTab(
@@ -296,7 +303,7 @@ export async function fetchGithubTrending(
   }
   throw new MediaDeskError(
     'ERR_PROVIDER_REQUEST',
-    'GitHub Trending 直连失败，且专用 Chromium 未运行，无法代理兜底。',
+    `GitHub Trending 直连失败（${direct.error}），且专用 Chromium 未运行，无法代理兜底。`,
   );
 }
 

@@ -92,6 +92,15 @@ async function optionalCheck(id, run) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.log(`[WARN/SKIP] ${id.padEnd(16)} 网络代理受限或接口暂不可用：${message}`);
+    if (/域名解析到内网地址|127\.0\.0\.1/.test(message)) {
+      console.log(
+        '           提示：本机 hosts 将该域名指向 127.0.0.1（本机屏蔽），SSRF 防护已正确拦截；这是刻意配置，不做绕过。',
+      );
+    } else if (/certificate|CERT|fetch failed|timeout|ETIMEDOUT|ECONNRESET/i.test(message)) {
+      console.log(
+        '           提示：本机 TLS/代理拦截可能导致 Node 直连失败；可先启动专用 Chromium（继承 Windows 系统代理）后重跑。',
+      );
+    }
   }
 }
 

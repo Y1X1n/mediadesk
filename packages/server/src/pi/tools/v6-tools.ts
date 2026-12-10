@@ -302,7 +302,7 @@ export function createRefreshHotspotsTool(
   return {
     name: 'refresh_hotspots',
     label: '采集热点',
-    description: '立即从 8 个公开热榜与自定义 RSS 采集热点；单源失败只标记该源，不阻断其余源。',
+    description: '立即并发从 12 个公开热榜与自定义 RSS 采集热点；单源失败只标记该源，不阻断其余源。',
     parameters: refreshHotspotsSchema,
     execute: async (_id, params: AgentToolParams<typeof refreshHotspotsSchema>) => {
       const results = await services.hotspot.refresh(params.sourceIds);

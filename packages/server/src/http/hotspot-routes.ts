@@ -13,7 +13,7 @@ function numberQuery(value: string | null): number | undefined {
 }
 
 /**
- * 需求 4 REST：8 源热点、定时采集、赛道打分、书签与 AI 借势选题。
+ * 需求 4 REST：12 源热点（并发 5 路）、定时采集、赛道打分、书签与 AI 借势选题。
  */
 export async function handleHotspotRoutes(
   ctx: AppContext,

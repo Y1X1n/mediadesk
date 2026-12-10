@@ -15,7 +15,7 @@ function titleHash(title: string): string {
     .digest('hex');
 }
 
-test('8 源热点页：源切换、赛道高匹配筛选、收藏与一键开写', async ({ page, context }) => {
+test('12 源热点页：源切换、赛道高匹配筛选、收藏与一键开写', async ({ page, context }) => {
   const suffix = Date.now().toString(36);
   const id = `hot-e2e-${suffix}`;
   const irrelevantId = `hot-e2e-${suffix}-irrelevant`;
@@ -67,7 +67,7 @@ test('8 源热点页：源切换、赛道高匹配筛选、收藏与一键开写
   await page.goto('/', { waitUntil: 'networkidle' });
   await page.getByTestId('nav-hotspots').click();
   await expect(page.getByTestId('page-hotspots')).toBeVisible();
-  await expect(page.locator('.hotspot-source-bar')).toContainText('抖音热点');
+  await expect(page.locator('.hotspot-source-bar')).toContainText('抖音热榜');
   await expect(page.locator('.hotspot-source-bar')).toContainText('B站热门');
   await expect(page.locator('.hotspot-source-bar')).toContainText('Hacker News');
   await expect(page.getByTestId('hotspot-list')).toContainText(title);
