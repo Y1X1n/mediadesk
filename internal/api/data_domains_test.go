@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
@@ -41,6 +42,12 @@ func newTestServer(t *testing.T) (http.Handler, string) {
 		Collector: collectors.NewService(st, store.NewSecrets(userData), userData),
 		Analytics: analytics.New(st),
 	}
+	aiSvc := ai.NewService(st, srv.Secrets, userData)
+	aiSvc.Host = ai.HostFuncs{
+		RenderWechat: srv.AIRenderWechat, ExportPlatform: srv.AIExportPlatform,
+		Transcribe: srv.AITranscribe, ExportJianying: srv.AIExportJianying,
+	}
+	srv.AI = aiSvc
 	return srv.Handler(), workspace
 }
 

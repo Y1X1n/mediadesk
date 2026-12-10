@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,7 +34,7 @@ func (s *Server) handleMediaReadPlan(w http.ResponseWriter, args []json.RawMessa
 	}
 	path, _, err := s.projectFilePath(projectID, "edit_plan.json")
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", err.Error())
+		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
 	data, err := os.ReadFile(path)
@@ -56,26 +55,26 @@ func (s *Server) handleMediaSavePlan(w http.ResponseWriter, args []json.RawMessa
 	projectID := strField(obj, "projectId")
 	planRaw, ok := obj["plan"]
 	if !ok {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 plan")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 plan")
 		return
 	}
 	path, _, err := s.projectFilePath(projectID, "edit_plan.json")
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", err.Error())
+		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
 	data, err := json.MarshalIndent(planRaw, "", "  ")
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "plan 不是合法 JSON 对象")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "plan 不是合法 JSON 对象")
 		return
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, planRaw)
@@ -93,13 +92,13 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 	copyToDraftRoot := obj["copyToDraftRoot"] == true
 	project, err := s.getProject(projectID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	rows, err := s.Store.DB.Query(
 		`SELECT `+mediaAssetColumns+` FROM media_assets WHERE project_id = ? ORDER BY created_at`, projectID)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	assets := []MediaAsset{}
@@ -108,7 +107,7 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 		a, err := scanMediaAsset(rows)
 		if err != nil {
 			rows.Close()
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		if a.Kind == "video" || a.Kind == "audio" {
@@ -118,7 +117,7 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 	}
 	rows.Close()
 	if len(assets) == 0 {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "项目里还没有视频或音频素材，无法生成剪映草稿。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "项目里还没有视频或音频素材，无法生成剪映草稿。")
 		return
 	}
 	warnings := []string{}
@@ -153,19 +152,19 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 		totalMs += c.EndMs - c.StartMs
 	}
 	if totalMs <= 0 {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "剪辑时间轴为空，无法导出草稿。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "剪辑时间轴为空，无法导出草稿。")
 		return
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	exportRel := "exports/jianying_" + timestampName()
 	absDir := filepath.Join(dir, filepath.FromSlash(exportRel))
 	materialsDir := filepath.Join(absDir, "materials")
 	if err := os.MkdirAll(materialsDir, 0o755); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	type copiedMat struct {
@@ -182,7 +181,7 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 		asset := byID[clip.AssetID]
 		srcPath, err := s.assetAbsolutePath(asset)
 		if err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		ext := filepath.Ext(asset.Filename)
@@ -194,7 +193,7 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 		usedNames[fileName] = true
 		target := filepath.Join(materialsDir, fileName)
 		if err := copyFile(srcPath, target); err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		durMs := clip.EndMs - clip.StartMs
@@ -287,7 +286,7 @@ func (s *Server) handleMediaExportJianying(w http.ResponseWriter, args []json.Ra
 	}
 	contentData, _ := json.MarshalIndent(draftContent, "", "  ")
 	if err := os.WriteFile(filepath.Join(absDir, "draft_content.json"), append(contentData, '\n'), 0o644); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	draftName := filepath.Base(exportRel)
@@ -338,5 +337,4 @@ func copyDirRecursive(src, dst string) error {
 	})
 }
 
-var _ = sql.ErrNoRows
 var _ = store.NowISO

@@ -1,7 +1,6 @@
 package analytics
 
 import (
-	"database/sql"
 	"fmt"
 	"time"
 
@@ -83,5 +82,4 @@ func (s *Service) ImportCollectedCreatorWorks(creatorID string, rows any, follow
 	return len(normalized), inserted, updated, nil
 }
 
-var _ = sql.ErrNoRows
 var _ = store.NowISO

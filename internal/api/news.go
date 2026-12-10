@@ -60,7 +60,7 @@ func (s *Server) getNewsFeed(id string) (NewsFeed, error) {
 func (s *Server) handleNewsFeeds(w http.ResponseWriter) {
 	rows, err := s.Store.DB.Query(`SELECT ` + newsFeedColumns + ` FROM news_feeds ORDER BY created_at`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -68,7 +68,7 @@ func (s *Server) handleNewsFeeds(w http.ResponseWriter) {
 	for rows.Next() {
 		f, err := scanNewsFeed(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, f)
@@ -82,7 +82,7 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 	name := strings.TrimSpace(strField(obj, "name"))
 	url := strings.TrimSpace(strField(obj, "url"))
 	if name == "" || url == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "订阅源名称与地址必填。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "订阅源名称与地址必填。")
 		return
 	}
 	category := strFieldDef(obj, "category", "AI资讯")
@@ -96,7 +96,7 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 			if _, err := s.Store.DB.Exec(
 				`UPDATE news_feeds SET name = ?, url = ?, category = ?, enabled = ? WHERE id = ?`,
 				name, url, category, enabled, id); err != nil {
-				writeErr(w, "ERR_DB", err.Error())
+				s.writeErr(w, "ERR_DB", err.Error())
 				return
 			}
 			feed, _ := s.getNewsFeed(id)
@@ -110,7 +110,7 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 		`INSERT INTO news_feeds (id, name, url, category, enabled, last_fetched_at, last_error, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
 		id, name, url, category, enabled, now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	feed, _ := s.getNewsFeed(id)
@@ -125,7 +125,7 @@ func (s *Server) handleNewsDeleteFeed(w http.ResponseWriter, args []json.RawMess
 		}
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM news_feeds WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -191,7 +191,7 @@ func (s *Server) getNewsItem(id string) (NewsItem, error) {
 func (s *Server) handleNewsItems(w http.ResponseWriter, args []json.RawMessage) {
 	items, err := s.listNewsItems(argObject(args, 0))
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, items)
@@ -204,7 +204,7 @@ func (s *Server) handleNewsToggleBookmark(w http.ResponseWriter, args []json.Raw
 	}
 	item, err := s.getNewsItem(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
 		return
 	}
 	next := 0
@@ -212,7 +212,7 @@ func (s *Server) handleNewsToggleBookmark(w http.ResponseWriter, args []json.Raw
 		next = 1
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE news_items SET is_bookmarked = ? WHERE id = ?`, next, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	item.IsBookmarked = next != 0
@@ -360,7 +360,7 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 	}
 	rows, err := s.Store.DB.Query(`SELECT ` + newsFeedColumns + ` FROM news_feeds ORDER BY created_at`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	feeds := []NewsFeed{}
@@ -368,7 +368,7 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 		f, err := scanNewsFeed(rows)
 		if err != nil {
 			rows.Close()
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		if only == nil && !f.Enabled {
@@ -436,7 +436,7 @@ func (s *Server) handleNewsSendToTopic(w http.ResponseWriter, args []json.RawMes
 	id := argString(args, 0)
 	item, err := s.getNewsItem(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
 		return
 	}
 	var existingID string
@@ -453,7 +453,7 @@ func (s *Server) handleNewsSendToTopic(w http.ResponseWriter, args []json.RawMes
 		 VALUES (?, NULL, 'news', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, 0, NULL, 'web', ?, NULL, NULL, NULL, 'active', NULL, NULL, ?, ?)`,
 		refID, item.URL, item.URL, item.Title, item.SourceName, item.PublishedAt, now, item.Summary, item.Category, now, now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"referenceId": refID})
@@ -463,7 +463,7 @@ func (s *Server) handleNewsSendToShortCopy(w http.ResponseWriter, args []json.Ra
 	id := argString(args, 0)
 	item, err := s.getNewsItem(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
 		return
 	}
 	titleRunes := []rune(item.Title)
@@ -475,12 +475,12 @@ func (s *Server) handleNewsSendToShortCopy(w http.ResponseWriter, args []json.Ra
 		"platform": "douyin", "originMode": "news",
 	})
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	content := fmt.Sprintf("# %s\n\n%s\n\n原文：%s\n", item.Title, item.Summary, item.URL)
 	if _, err := s.saveScriptInternal(project.ID, content, "import", "资讯热点导入", true, nil); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"projectId": project.ID})

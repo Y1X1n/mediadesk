@@ -205,7 +205,7 @@ func (s *Server) handleSaveWechatConfig(w http.ResponseWriter, args []json.RawMe
 	appSecret := strField(obj, "appSecret")
 	value, _ := json.Marshal(map[string]string{"appId": appID, "appSecret": appSecret})
 	if err := s.Secrets.Set("wechat-app", map[string]any{"type": "api_key", "key": string(value)}); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	s.handleWechatInfo(w)
@@ -265,7 +265,7 @@ func (s *Server) handlePublishThemes(w http.ResponseWriter) {
 func (s *Server) handleWechatRender(w http.ResponseWriter, args []json.RawMessage) {
 	result, _, err := s.renderWechatArticle(argObject(args, 0))
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	writeOK(w, result)
@@ -280,18 +280,18 @@ func (s *Server) handleWechatExportHtml(w http.ResponseWriter, args []json.RawMe
 	input := argObject(args, 0)
 	result, project, err := s.renderWechatArticle(input)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	exportRel := "exports/wechat_" + timestampName()
 	exportDir := filepath.Join(dir, filepath.FromSlash(exportRel))
 	if err := os.MkdirAll(exportDir, 0o755); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	htmlText, _ := result["html"].(string)
@@ -321,14 +321,14 @@ func (s *Server) handleWechatExportHtml(w http.ResponseWriter, args []json.RawMe
 	}
 	htmlRelPath := exportRel + "/index.html"
 	if err := os.WriteFile(filepath.Join(exportDir, "index.html"), []byte(htmlText), 0o644); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	zipRelPath := exportRel + ".zip"
 	zipPath := filepath.Join(dir, filepath.FromSlash(zipRelPath))
 	zipFile, err := os.Create(zipPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	zw := zip.NewWriter(zipFile)
@@ -396,17 +396,17 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 	input := argObject(args, 0)
 	result, project, err := s.renderWechatArticle(input)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	appID, appSecret, ok := s.wechatCredentials()
 	if !ok {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "尚未配置公众号 AppID/AppSecret，请先在设置页保存公众号配置。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "尚未配置公众号 AppID/AppSecret，请先在设置页保存公众号配置。")
 		return
 	}
 	token, err := s.wechatAccessToken(appID, appSecret, globalWechatTokenCache)
 	if err != nil {
-		writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
 	client := &http.Client{Timeout: 30 * time.Second}
@@ -475,7 +475,7 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 		}
 	}
 	if coverPath == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "公众号草稿需要一张封面图，请先在素材中添加图片或在正文中引用本地图片。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "公众号草稿需要一张封面图，请先在素材中添加图片或在正文中引用本地图片。")
 		return
 	}
 	thumbMediaID, err := func() (string, error) {
@@ -505,7 +505,7 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 		return parsed.MediaID, nil
 	}()
 	if err != nil {
-		writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
 	title, _ := result["title"].(string)
@@ -519,7 +519,7 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 	req.Header.Set("content-type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
 	defer resp.Body.Close()
@@ -528,7 +528,7 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 	}
 	respBody, _ := io.ReadAll(resp.Body)
 	if json.Unmarshal(respBody, &parsed) != nil || parsed.MediaID == "" {
-		writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("公众号草稿创建失败: %s", string(respBody)))
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("公众号草稿创建失败: %s", string(respBody)))
 		return
 	}
 	writeOK(w, map[string]any{"mediaId": parsed.MediaID})
@@ -579,12 +579,12 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 		}
 	}
 	if platform == nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知目标平台："+platformID)
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知目标平台："+platformID)
 		return
 	}
 	project, err := s.getProject(projectID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	content, _, _ := s.readScriptContent(project.FolderRelPath)
@@ -597,13 +597,13 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	exportRel := fmt.Sprintf("exports/%s_%s", platform.ID, timestampName())
 	exportDir := filepath.Join(dir, filepath.FromSlash(exportRel))
 	if err := os.MkdirAll(exportDir, 0o755); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	files := map[string][]byte{
@@ -625,7 +625,7 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 	manifestFiles := []map[string]any{}
 	for name, data := range files {
 		if err := os.WriteFile(filepath.Join(exportDir, name), data, 0o644); err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		sum := sha256.Sum256(data)
@@ -656,7 +656,7 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 	zipRelPath := exportRel + ".zip"
 	zipFile, err := os.Create(filepath.Join(dir, filepath.FromSlash(zipRelPath)))
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	zw := zip.NewWriter(zipFile)
@@ -675,7 +675,7 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 		`INSERT INTO publish_records (id, project_id, platform, status, export_rel_path, external_id, published_url, published_at, metrics_json, review_notes, created_at, updated_at)
 		 VALUES (?, ?, ?, 'exported', ?, NULL, NULL, NULL, '{}', '', ?, ?)`,
 		recordID, projectID, platform.ID, exportRel, now, now); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
@@ -693,13 +693,13 @@ func (s *Server) handlePublishPrepareVideo(w http.ResponseWriter, args []json.Ra
 		projectID = argString(args, 0)
 	}
 	if _, err := s.getProject(projectID); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	rows, err := s.Store.DB.Query(
 		`SELECT id, filename, duration_ms FROM media_assets WHERE project_id = ? AND kind = 'video' ORDER BY created_at`, projectID)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -777,7 +777,7 @@ func (s *Server) handlePublishRecords(w http.ResponseWriter, args []json.RawMess
 			`SELECT ` + publishRecordSelect + ` FROM publish_records pr LEFT JOIN projects p ON p.id = pr.project_id ORDER BY pr.updated_at DESC`)
 	}
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -785,7 +785,7 @@ func (s *Server) handlePublishRecords(w http.ResponseWriter, args []json.RawMess
 	for rows.Next() {
 		r, err := scanPublishRecord(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, r)
@@ -797,7 +797,7 @@ func (s *Server) handlePublishCreateRecord(w http.ResponseWriter, args []json.Ra
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
 	if _, err := s.getProject(projectID); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	status := strFieldDef(obj, "status", "exported")
@@ -814,7 +814,7 @@ func (s *Server) handlePublishCreateRecord(w http.ResponseWriter, args []json.Ra
 		id, projectID, strField(obj, "platform"), status,
 		optStringPtr(obj, "publishedUrl"), optStringPtr(obj, "publishedAt"), metrics,
 		strField(obj, "reviewNotes"), now, now); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	record, _ := s.getPublishRecord(id)
@@ -826,7 +826,7 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 	id := strField(obj, "id")
 	current, err := s.getPublishRecord(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
 		return
 	}
 	status := current.Status
@@ -861,7 +861,7 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 	if _, err := s.Store.DB.Exec(
 		`UPDATE publish_records SET status = ?, published_url = ?, published_at = ?, metrics_json = ?, review_notes = ?, updated_at = ? WHERE id = ?`,
 		status, publishedURL, publishedAt, metrics, notes, store.NowISO(), id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	record, _ := s.getPublishRecord(id)
@@ -873,7 +873,7 @@ func (s *Server) handlePublishConfirm(w http.ResponseWriter, args []json.RawMess
 	id := strField(obj, "id")
 	current, err := s.getPublishRecord(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
 		return
 	}
 	// confirm = mark published with the supplied url/metrics/notes when present
@@ -910,7 +910,7 @@ func (s *Server) handlePublishConfirm(w http.ResponseWriter, args []json.RawMess
 	if _, err := s.Store.DB.Exec(
 		`UPDATE publish_records SET status = ?, published_url = ?, published_at = ?, metrics_json = ?, review_notes = ?, updated_at = ? WHERE id = ?`,
 		status, publishedURL, publishedAt, metrics, notes, store.NowISO(), id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	record, _ := s.getPublishRecord(id)

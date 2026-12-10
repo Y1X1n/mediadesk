@@ -1,8 +1,3 @@
-// Go 版桥接垫片：为 renderer 提供 window.mediadesk 的同形接口，
-// 内部全部转发到本机 Go 服务的 POST /api/call {method, args}，
-// 返回与旧 IPC 相同的 IpcResult 信封 {ok, data|error}。
-// 事件订阅类方法（onXxx）在 M1 直接返回空取消函数，流式事件后续里程碑接入。
-
 import type { MediadeskApi } from '../shared/types';
 
 declare global {
@@ -20,9 +15,51 @@ async function callApi(method: string, args: unknown[]): Promise<unknown> {
   return resp.json();
 }
 
-function isEventSubscribe(path: string): boolean {
-  const last = path.split('.').pop() ?? '';
-  return /^on[A-Z]/.test(last);
+// --- event subscriptions over a single WebSocket to /api/events ---
+type Subscriber = { kind: string; callback: (event: never) => void };
+const subscribers = new Set<Subscriber>();
+let eventSocket: WebSocket | null = null;
+
+async function connectEventSocket(): Promise<void> {
+  let token = '';
+  try {
+    const env = (await callApi('portal.bridgeInfo', [])) as { data?: { token?: string } };
+    token = env?.data?.token ?? '';
+  } catch {
+    token = '';
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${window.location.host}/api/events`);
+  eventSocket = ws;
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ token }));
+  };
+  ws.onmessage = (message) => {
+    try {
+      const parsed = JSON.parse(String(message.data)) as { kind: string; event: unknown };
+      for (const sub of subscribers) {
+        if (sub.kind === parsed.kind) sub.callback(parsed.event as never);
+      }
+    } catch {
+      // ignore malformed frames
+    }
+  };
+  ws.onclose = () => {
+    if (eventSocket === ws) eventSocket = null;
+  };
+}
+
+function ensureEventSocket(): void {
+  if (eventSocket !== null && eventSocket.readyState <= 1) return;
+  void connectEventSocket();
+}
+
+function eventKindFor(path: string): string | null {
+  if (path === 'copilot.onEvent') return 'copilot';
+  if (path === 'writing.onVariantEvent') return 'writing';
+  if (path === 'portal.onSessionChanged') return 'portal';
+  if (path === 'settings.onProviderOAuthEvent') return 'oauth';
+  return null;
 }
 
 function makeNode(path: string): unknown {
@@ -35,7 +72,14 @@ function makeNode(path: string): unknown {
       return makeNode(path ? `${path}.${key}` : key);
     },
     apply(_target, _thisArg, args: unknown[]) {
-      if (isEventSubscribe(path)) return () => undefined;
+      const kind = eventKindFor(path);
+      if (kind !== null) {
+        const callback = args[0];
+        if (typeof callback === 'function') {
+          return subscribe(kind, callback as (event: never) => void);
+        }
+        return () => undefined;
+      }
       return callApi(path, args);
     },
   });

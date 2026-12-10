@@ -16,7 +16,7 @@ import (
 
 func (s *Server) collectorOrErr(w http.ResponseWriter) bool {
 	if s.Collector == nil {
-		writeErr(w, "ERR_UNSUPPORTED", "采集服务未初始化。")
+		s.writeErr(w, "ERR_UNSUPPORTED", "采集服务未初始化。")
 		return false
 	}
 	return true
@@ -109,11 +109,11 @@ func (s *Server) handlePortalOpen(w http.ResponseWriter, args []json.RawMessage)
 	}
 	url := collectors.PortalURLs[platform]
 	if url == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台："+platform)
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台："+platform)
 		return
 	}
 	if err := s.Collector.OpenPortal(context.Background(), platform, url); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"opened": true, "platform": platform})
@@ -134,7 +134,7 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 	action := strField(obj, "action")
 	resolved, errMsg := s.resolvePortalTarget(obj)
 	if errMsg != "" {
-		writeErr(w, "ERR_NOT_FOUND", errMsg)
+		s.writeErr(w, "ERR_NOT_FOUND", errMsg)
 		return
 	}
 	engine := resolved.target
@@ -152,14 +152,14 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 			cmdName, cmdArgs = "xdg-open", []string{folder}
 		}
 		if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		writeOK(w, map[string]any{"at": "", "rows": []any{}})
 	case "latest":
 		payload, err := s.Collector.LatestSnapshot(engine.Mode, engine.ID)
 		if err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		if payload == nil {
@@ -169,16 +169,16 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		writeOK(w, payload)
 	case "followers":
 		if engine.Kind != "channel" {
-			writeErr(w, "ERR_INVALID_ARGUMENT", "粉丝趋势只适用于自有渠道账号。")
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "粉丝趋势只适用于自有渠道账号。")
 			return
 		}
 		if s.Analytics == nil {
-			writeErr(w, "ERR_UNSUPPORTED", "分析服务未初始化。")
+			s.writeErr(w, "ERR_UNSUPPORTED", "分析服务未初始化。")
 			return
 		}
 		daily, err := s.Analytics.ListFollowersDaily(engine.ID, 30)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		works, _ := s.Analytics.ListChannelWorks(engine.ID, 10000)
@@ -187,7 +187,7 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		})
 	case "open":
 		if err := s.Collector.OpenTargetFor(context.Background(), engine); err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		writeOK(w, map[string]any{"rows": []any{}, "at": ""})
@@ -195,7 +195,7 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		engine.XReady = resolved.xReady
 		result, err := s.Collector.Capture(context.Background(), engine)
 		if err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		rows := result.Rows
@@ -208,6 +208,6 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 			"followersResult": result.FollowersResult,
 		})
 	default:
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知的采集动作。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知的采集动作。")
 	}
 }

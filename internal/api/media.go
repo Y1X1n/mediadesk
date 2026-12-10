@@ -206,11 +206,11 @@ func (s *Server) handleMediaPickJianyingRoot(w http.ResponseWriter, args []json.
 		}
 	}
 	if strings.TrimSpace(path) == "" {
-		writeErr(w, "ERR_UNSUPPORTED", "系统目录选择对话框将在发布里程碑接入；当前可通过 saveYtdlpPath 同类参数传入绝对路径。")
+		s.writeErr(w, "ERR_UNSUPPORTED", "系统目录选择对话框将在发布里程碑接入；当前可通过 saveYtdlpPath 同类参数传入绝对路径。")
 		return
 	}
 	if err := s.Store.SetSetting("jianying.draftRoot", path); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, s.toolsStatus())
@@ -290,7 +290,7 @@ func (s *Server) handleMediaList(w http.ResponseWriter, args []json.RawMessage) 
 	rows, err := s.Store.DB.Query(
 		`SELECT `+mediaAssetColumns+` FROM media_assets WHERE project_id = ? ORDER BY created_at`, projectID)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -298,7 +298,7 @@ func (s *Server) handleMediaList(w http.ResponseWriter, args []json.RawMessage) 
 	for rows.Next() {
 		a, err := scanMediaAsset(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, a)
@@ -330,17 +330,17 @@ func (s *Server) handleMediaImport(w http.ResponseWriter, args []json.RawMessage
 		}
 	}
 	if len(paths) == 0 {
-		writeErr(w, "ERR_UNSUPPORTED", "系统文件选择对话框将在发布里程碑接入；当前可通过 paths 参数传入文件绝对路径数组。")
+		s.writeErr(w, "ERR_UNSUPPORTED", "系统文件选择对话框将在发布里程碑接入；当前可通过 paths 参数传入文件绝对路径数组。")
 		return
 	}
 	project, err := s.getProject(projectID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	mediaDir := filepath.Join(dir, "media")
@@ -384,7 +384,7 @@ func (s *Server) handleMediaImport(w http.ResponseWriter, args []json.RawMessage
 			`INSERT INTO media_assets (id, project_id, kind, filename, rel_path, duration_ms, width, height, asr_json, meta_json, created_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
 			id, projectID, kind, targetName, "media/"+targetName, durationMs, width, height, string(metaJSON), now); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		asset, _ := s.getAsset(id)
@@ -449,7 +449,7 @@ func (s *Server) handleMediaSaveSubtitles(w http.ResponseWriter, args []json.Raw
 	}
 	asset, err := s.saveAsrCues(assetID, cues, "manual", "manual")
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, asset)
@@ -463,7 +463,7 @@ func (s *Server) handleMediaReadSrt(w http.ResponseWriter, args []json.RawMessag
 		}
 	}
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
 		return
 	}
 	writeOK(w, map[string]any{"srt": cuesToSRT(asset.ASR)})
@@ -472,18 +472,18 @@ func (s *Server) handleMediaReadSrt(w http.ResponseWriter, args []json.RawMessag
 func (s *Server) handleMediaExportSrt(w http.ResponseWriter, args []json.RawMessage) {
 	asset, err := s.getAsset(strField(argObject(args, 0), "assetId"))
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
 		return
 	}
 	absPath, err := s.assetAbsolutePath(asset)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	stem := strings.TrimSuffix(asset.Filename, filepath.Ext(asset.Filename))
 	srtPath := filepath.Join(filepath.Dir(absPath), stem+".srt")
 	if err := os.WriteFile(srtPath, []byte(cuesToSRT(asset.ASR)), 0o644); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
@@ -501,30 +501,30 @@ func (s *Server) handleMediaReadImage(w http.ResponseWriter, args []json.RawMess
 		}
 	}
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
 		return
 	}
 	if asset.Kind != "image" && asset.Kind != "cover" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "该素材不是图片。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "该素材不是图片。")
 		return
 	}
 	absPath, err := s.assetAbsolutePath(asset)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	info, err := os.Stat(absPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	if info.Size() > 20*1024*1024 {
-		writeErr(w, "ERR_FILE_TOO_LARGE", "图片超过 20MB，无法预览。")
+		s.writeErr(w, "ERR_FILE_TOO_LARGE", "图片超过 20MB，无法预览。")
 		return
 	}
 	data, err := os.ReadFile(absPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	mimeType := "image/jpeg"
@@ -542,11 +542,11 @@ func (s *Server) handleMediaSetCover(w http.ResponseWriter, args []json.RawMessa
 	assetID := strField(obj, "assetId")
 	asset, err := s.getAsset(assetID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
 		return
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE media_assets SET kind = 'cover' WHERE id = ?`, assetID); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	asset.Kind = "cover"
@@ -562,12 +562,12 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	}
 	asset, err := s.getAsset(assetID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
 		return
 	}
 	absPath, err := s.assetAbsolutePath(asset)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	settings := s.asrConfig()
@@ -588,9 +588,9 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	}
 	if strings.TrimSpace(apiKey) == "" {
 		if mode == "deepseek" {
-			writeErr(w, "ERR_PROVIDER_AUTH", "语音转写需要 DeepSeek API Key，请先在设置页配置 DeepSeek。")
+			s.writeErr(w, "ERR_PROVIDER_AUTH", "语音转写需要 DeepSeek API Key，请先在设置页配置 DeepSeek。")
 		} else {
-			writeErr(w, "ERR_PROVIDER_AUTH", "语音转写需要 Whisper 兼容接口的 API Key，请先在设置页配置语音转写密钥。")
+			s.writeErr(w, "ERR_PROVIDER_AUTH", "语音转写需要 Whisper 兼容接口的 API Key，请先在设置页配置语音转写密钥。")
 		}
 		return
 	}
@@ -603,7 +603,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		info, _ := os.Stat(absPath)
 		if ext != ".wav" && ext != ".ogg" && ext != ".opus" {
 			if ffmpegPath == "" {
-				writeErr(w, "ERR_UNSUPPORTED", "DeepSeek 转写需要 FFmpeg 将音频转为 WAV，请先安装 FFmpeg。")
+				s.writeErr(w, "ERR_UNSUPPORTED", "DeepSeek 转写需要 FFmpeg 将音频转为 WAV，请先安装 FFmpeg。")
 				return
 			}
 			converted := filepath.Join(tmpDir, "deepseek-input.wav")
@@ -613,17 +613,17 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 			defer transcribeCancels.Delete(assetID)
 			cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", absPath, "-vn", "-ac", "1", "-ar", "16000", converted)
 			if out, err := cmd.CombinedOutput(); err != nil {
-				writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("音频转换失败: %s", string(out)))
+				s.writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("音频转换失败: %s", string(out)))
 				return
 			}
 			uploadPath = converted
 		}
 		if info, _ := os.Stat(uploadPath); info != nil && info.Size() > 8*1024*1024 {
-			writeErr(w, "ERR_FILE_TOO_LARGE", "音频超过 DeepSeek 转写 8MB 上限。")
+			s.writeErr(w, "ERR_FILE_TOO_LARGE", "音频超过 DeepSeek 转写 8MB 上限。")
 			return
 		}
 		if asset.DurationMs != nil && *asset.DurationMs > 120000 {
-			writeErr(w, "ERR_FILE_TOO_LARGE", "DeepSeek 语音转写单次上限 120 秒，请先切成短音频再转写。")
+			s.writeErr(w, "ERR_FILE_TOO_LARGE", "DeepSeek 语音转写单次上限 120 秒，请先切成短音频再转写。")
 			return
 		}
 		_ = info
@@ -638,7 +638,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	fileWriter, _ := mw.CreateFormFile("file", filepath.Base(uploadPath))
 	data, err := os.ReadFile(uploadPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	_, _ = fileWriter.Write(data)
@@ -651,7 +651,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	req.Header.Set("authorization", "Bearer "+apiKey)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		writeErr(w, "ERR_PROVIDER_REQUEST", "语音转写请求失败: "+err.Error())
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", "语音转写请求失败: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
@@ -661,7 +661,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		if resp.StatusCode == 401 || resp.StatusCode == 403 {
 			code = "ERR_PROVIDER_AUTH"
 		}
-		writeErr(w, code, fmt.Sprintf("语音转写请求失败：HTTP %d", resp.StatusCode))
+		s.writeErr(w, code, fmt.Sprintf("语音转写请求失败：HTTP %d", resp.StatusCode))
 		return
 	}
 	var parsed struct {
@@ -673,7 +673,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		} `json:"segments"`
 	}
 	if json.Unmarshal(respBody, &parsed) != nil {
-		writeErr(w, "ERR_PROVIDER_REQUEST", "语音转写返回了非 JSON 响应。")
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", "语音转写返回了非 JSON 响应。")
 		return
 	}
 	cues := []SubtitleCue{}
@@ -697,7 +697,7 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	}
 	updated, err := s.saveAsrCues(assetID, cues, mode, timingMode)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
@@ -722,18 +722,18 @@ func (s *Server) handleMediaOpenPath(w http.ResponseWriter, args []json.RawMessa
 	relPath := strField(obj, "relPath")
 	project, err := s.getProject(projectID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	target := filepath.Clean(filepath.Join(dir, filepath.FromSlash(relPath)))
 	base := filepath.Clean(dir)
 	if target != base && !strings.HasPrefix(target, base+string(filepath.Separator)) {
-		writeErr(w, "ERR_PATH_TRAVERSAL", "路径超出项目目录。")
+		s.writeErr(w, "ERR_PATH_TRAVERSAL", "路径超出项目目录。")
 		return
 	}
 	var cmdName string
@@ -747,7 +747,7 @@ func (s *Server) handleMediaOpenPath(w http.ResponseWriter, args []json.RawMessa
 		cmdName, cmdArgs = "xdg-open", []string{target}
 	}
 	if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"opened": true})

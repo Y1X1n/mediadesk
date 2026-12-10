@@ -13,11 +13,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
+	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
@@ -32,6 +36,9 @@ type Server struct {
 	Analytics   *analytics.Service
 	MCPChange   func(enabled bool, port int)
 	MCPStatus   func() (bool, int)
+	AI          *ai.Service
+	hubMu       sync.Mutex
+	hubSubs     map[chan []byte]bool
 }
 
 type callRequest struct {
@@ -49,16 +56,33 @@ func writeOK(w http.ResponseWriter, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": data})
 }
 
-func writeErr(w http.ResponseWriter, code, message string) {
+var secretParamRe = regexp.MustCompile(`(?i)(key|access_token|token|secret)=([^&\s"']+)`)
+
+func (s *Server) sanitizeSecrets(text string) string {
+	out := secretParamRe.ReplaceAllString(text, "$1=***")
+	if s.Secrets != nil {
+		for _, entry := range s.Secrets.Load() {
+			if k, ok := entry["key"].(string); ok && len(k) > 3 {
+				out = strings.ReplaceAll(out, k, "***")
+			}
+		}
+	}
+	if cfg, err := collectors.EnsureBridgeConfig(s.UserDataDir); err == nil && cfg.Token != "" {
+		out = strings.ReplaceAll(out, cfg.Token, "***")
+	}
+	return out
+}
+
+func (s *Server) writeErr(w http.ResponseWriter, code, message string) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":    false,
-		"error": apiError{Code: code, Message: message},
+		"error": apiError{Code: code, Message: s.sanitizeSecrets(message)},
 	})
 }
 
-func unsupported(w http.ResponseWriter, method string) {
-	writeErr(w, "ERR_UNSUPPORTED", fmt.Sprintf("方法 %s 将在后续里程碑接入", method))
+func (s *Server) unsupported(w http.ResponseWriter, method string) {
+	s.writeErr(w, "ERR_UNSUPPORTED", fmt.Sprintf("方法 %s 将在后续里程碑接入", method))
 }
 
 func (s *Server) Handler() http.Handler {
@@ -71,22 +95,23 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 	mux.HandleFunc("/api/call", s.handleCall)
+	mux.HandleFunc("/api/events", s.handleEvents)
 	return mux
 }
 
 func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "仅支持 POST")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "仅支持 POST")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 10<<20))
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "请求体读取失败")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请求体读取失败")
 		return
 	}
 	var req callRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "请求 JSON 无效")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请求 JSON 无效")
 		return
 	}
 	s.dispatch(w, req.Method, req.Args)
@@ -436,7 +461,7 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "analytics.listChannels":
 		channels, err := s.listChannels()
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		writeOK(w, channels)
@@ -548,8 +573,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handlePublishUpdateRecord(w, args)
 	case "publish.confirm":
 		s.handlePublishConfirm(w, args)
-	case "publish.suggestTitles", "publish.analyze":
-		writeErr(w, "ERR_UNSUPPORTED", "该能力依赖 AI 模型，将在里程碑 5 接入。")
+	case "publish.suggestTitles":
+		s.handlePublishSuggestTitles(w, args)
+	case "publish.analyze":
+		s.handlePublishAnalyze(w, args)
 	case "cards.list":
 		s.handleCardsList(w, args)
 	case "cards.get":
@@ -567,7 +594,7 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "cards.exportMarkdown":
 		s.handleCardsExportMarkdown(w, args)
 	case "cards.generate":
-		writeErr(w, "ERR_UNSUPPORTED", "AI 生成卡片将在里程碑 5 接入；当前可用 cards.create 手动建组。")
+		s.handleCardsGenerate(w, args)
 	case "media.list":
 		s.handleMediaList(w, args)
 	case "media.import":
@@ -586,8 +613,12 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaReadImage(w, args)
 	case "media.setCover":
 		s.handleMediaSetCover(w, args)
-	case "media.suggestCoverPrompt", "media.generateCover", "media.plan":
-		writeErr(w, "ERR_UNSUPPORTED", "该能力依赖 AI/图像模型，将在里程碑 5 接入。")
+	case "media.suggestCoverPrompt":
+		s.handleMediaSuggestCoverPrompt(w, args)
+	case "media.generateCover":
+		s.handleMediaGenerateCover(w, args)
+	case "media.plan":
+		s.writeErr(w, "ERR_UNSUPPORTED", "AI 剪辑计划按当前优先级暂缓开发。")
 	case "media.readPlan":
 		s.handleMediaReadPlan(w, args)
 	case "media.savePlan":
@@ -604,6 +635,58 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaClearJianyingRoot(w)
 	case "media.openPath":
 		s.handleMediaOpenPath(w, args)
+	case "copilot.startSession":
+		s.handleCopilotStartSession(w, args)
+	case "copilot.sessions":
+		s.handleCopilotSessions(w, args)
+	case "copilot.history":
+		s.handleCopilotHistory(w, args)
+	case "copilot.send":
+		s.handleCopilotSend(w, args)
+	case "copilot.abort":
+		s.handleCopilotAbort(w, args)
+	case "writing.variants":
+		s.handleWritingVariants(w, args)
+	case "writing.abort":
+		s.handleWritingAbort(w, args)
+	case "writing.deaiScan":
+		s.handleWritingDeaiScan(w, args)
+	case "writing.deaiRewrite":
+		s.handleWritingDeaiRewrite(w, args)
+	case "writing.prepDocs":
+		s.handleWritingPrepDocs(w, args)
+	case "writing.readPrepDocs":
+		s.handleWritingReadPrepDocs(w, args)
+	case "deconstruct.run":
+		s.handleDeconstructRun(w, args)
+	case "deconstruct.extractAngles":
+		s.handleDeconstructExtractAngles(w, args)
+	case "resolver.parse":
+		s.handleResolverParse(w, args)
+	case "resolver.resolve":
+		s.handleResolverResolve(w, args)
+	case "resolver.resolveCreator":
+		s.handleResolverResolveCreator(w, args)
+	case "settings.testProvider":
+		s.handleTestProvider(w, args)
+	case "settings.startProviderOAuth", "settings.submitProviderOAuthInput":
+		s.writeErr(w, "ERR_UNSUPPORTED", "订阅类 OAuth 将在后续版本接入；当前可用 API Key 方式配置供应商。")
+	case "settings.logoutProvider":
+		s.handleLogoutProvider(w, args)
+	case "news.searchHot":
+		s.handleNewsSearchHot(w, args)
+	case "analytics.diagnose":
+		s.handleAnalyticsDiagnose(w, args)
+	case "analytics.syncOfficial":
+		s.handleAnalyticsSyncOfficial(w, args)
+	case "analytics.inspectProfile":
+		s.handleAnalyticsInspectProfile(w, args)
+	case "analytics.oauthConnect":
+		s.writeErr(w, "ERR_UNSUPPORTED", "渠道 OAuth 将在发布里程碑接入；当前可用采集与官方同步（公众号/YouTube/B站公开资料）。")
+	case "creators.addFromUrl":
+		s.handleCreatorsAddFromUrl(w, args)
+	case "creators.syncWorks":
+		s.handleCreatorsSyncWorks(w, args)
 	case "portal.bridgeInfo":
 		s.handleBridgeInfo(w)
 	case "portal.open":
@@ -613,7 +696,7 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "portal.collect":
 		s.handlePortalCollect(w, args)
 	default:
-		unsupported(w, method)
+		s.unsupported(w, method)
 	}
 }
 
@@ -635,17 +718,6 @@ func (s *Server) handleSettingsInfo(w http.ResponseWriter) {
 	})
 }
 
-var builtinProviders = []struct {
-	ID, Name string
-	Models   []string
-}{
-	{"deepseek", "DeepSeek", []string{"deepseek-chat", "deepseek-reasoner"}},
-	{"openai", "OpenAI", []string{"gpt-4o-mini", "gpt-4o"}},
-	{"anthropic", "Anthropic", []string{"claude-sonnet-4-5"}},
-	{"google", "Google Gemini", []string{"gemini-2.0-flash"}},
-	{"openrouter", "OpenRouter", []string{}},
-}
-
 func (s *Server) modelsConfig() map[string]any {
 	var cfg map[string]any
 	if ok, _ := s.Store.GetSetting("models.default", &cfg); !ok || cfg == nil {
@@ -664,7 +736,7 @@ func (s *Server) customProviders() []any {
 
 func (s *Server) catalog() map[string]any {
 	providers := []any{}
-	for _, p := range builtinProviders {
+	for _, p := range ai.BuiltinProviders() {
 		key := s.Secrets.KeyOf(p.ID)
 		providers = append(providers, map[string]any{
 			"id": p.ID, "name": p.Name, "kind": "builtin",
@@ -704,7 +776,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter) { writeOK(w, s.catalog()) 
 func (s *Server) handleSaveDefaults(w http.ResponseWriter, args []json.RawMessage) {
 	cfg := argObject(args, 0)
 	if err := s.Store.SetSetting("models.default", cfg); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, s.catalog())
@@ -715,11 +787,24 @@ func (s *Server) handleSaveCustomProviders(w http.ResponseWriter, args []json.Ra
 	if len(args) > 0 {
 		_ = json.Unmarshal(args[0], &list)
 	}
+	for _, raw := range list {
+		entry, _ := raw.(map[string]any)
+		if entry == nil {
+			continue
+		}
+		if baseURL, ok := entry["baseUrl"].(string); ok && strings.TrimSpace(baseURL) != "" {
+			parsed, err := url.Parse(strings.TrimSpace(baseURL))
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "自定义供应商 Base URL 不合法。")
+				return
+			}
+		}
+	}
 	if list == nil {
 		list = []any{}
 	}
 	if err := s.Store.SetSetting("models.custom_providers", list); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, s.catalog())
@@ -740,11 +825,11 @@ func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {
 		}
 	}
 	if providerID == "" || strings.TrimSpace(key) == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 providerId 或 key")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 providerId 或 key")
 		return
 	}
 	if err := s.Secrets.Set(providerID, map[string]any{"type": "api_key", "key": key}); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
@@ -754,11 +839,11 @@ func (s *Server) handleSaveYoutubeKey(w http.ResponseWriter, args []json.RawMess
 	obj := argObject(args, 0)
 	key := strField(obj, "key")
 	if strings.TrimSpace(key) == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 key")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 key")
 		return
 	}
 	if err := s.Secrets.Set("youtube-api", map[string]any{"type": "api_key", "key": key}); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
@@ -801,7 +886,7 @@ func (s *Server) handleSaveDeepseek(w http.ResponseWriter, args []json.RawMessag
 		}
 	}
 	if err := s.Store.SetSetting("tools.deepseek", cfg); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, s.deepseekInfo())
@@ -838,11 +923,11 @@ func (s *Server) handleSaveAsr(w http.ResponseWriter, args []json.RawMessage) {
 		"model":   strField(obj, "model"),
 	}
 	if cfg["mode"] != "deepseek" && cfg["mode"] != "whisper" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "ASR 模式必须是 deepseek 或 whisper")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "ASR 模式必须是 deepseek 或 whisper")
 		return
 	}
 	if err := s.Store.SetSetting("tools.asr", cfg); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, s.asrInfo())
@@ -879,7 +964,7 @@ func (s *Server) handleSaveResolver(w http.ResponseWriter, args []json.RawMessag
 		"creatorEndpointUrl": strField(obj, "creatorEndpointUrl"),
 	}
 	if err := s.Store.SetSetting("resolver.config", cfg); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	wrapped := map[string]any{}
@@ -929,12 +1014,12 @@ func (s *Server) handleSaveMcp(w http.ResponseWriter, args []json.RawMessage) {
 		port = int(p)
 	}
 	if port < 1024 || port > 65535 {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "MCP 端口必须是 1024-65535 的整数。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "MCP 端口必须是 1024-65535 的整数。")
 		return
 	}
 	enabled := obj["enabled"] == true
 	if err := s.Store.SetSetting("mcp.config", map[string]any{"enabled": enabled, "port": port}); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	if enabled && !s.Secrets.HasKey("mcp-token") {
@@ -954,7 +1039,7 @@ func (s *Server) handleRotateMcpToken(w http.ResponseWriter) {
 	_, _ = rand.Read(b)
 	token := hex.EncodeToString(b)
 	if err := s.Secrets.Set("mcp-token", map[string]any{"type": "api_key", "key": token}); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"maskedKey": store.MaskKey(token)})
@@ -972,7 +1057,7 @@ func (s *Server) handleOpenWorkspace(w http.ResponseWriter) {
 		cmdName, cmdArgs = "xdg-open", []string{s.Store.WorkspaceRoot}
 	}
 	if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"opened": true})
@@ -981,7 +1066,7 @@ func (s *Server) handleOpenWorkspace(w http.ResponseWriter) {
 func (s *Server) handleBridgeInfo(w http.ResponseWriter) {
 	cfg, err := collectors.EnsureBridgeConfig(s.UserDataDir)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"port": cfg.Port, "token": cfg.Token})
@@ -1011,7 +1096,7 @@ func (s *Server) getAccount(id string) (Account, error) {
 func (s *Server) handleAccountsList(w http.ResponseWriter) {
 	rows, err := s.Store.DB.Query(`SELECT ` + accountColumns + ` FROM accounts ORDER BY created_at, slug`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -1019,7 +1104,7 @@ func (s *Server) handleAccountsList(w http.ResponseWriter) {
 	for rows.Next() {
 		a, err := s.scanAccount(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, a)
@@ -1043,7 +1128,7 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, args []json.RawMessa
 	obj := argObject(args, 0)
 	name := strings.TrimSpace(strField(obj, "name"))
 	if name == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "账号名称不能为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "账号名称不能为空。")
 		return
 	}
 	mode := strField(obj, "mode")
@@ -1061,12 +1146,12 @@ func (s *Server) handleAccountCreate(w http.ResponseWriter, args []json.RawMessa
 		marshalStringArray(strSliceField(obj, "tabooWords")),
 		strField(obj, "learnedNotes"), now, now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	account, err := s.getAccount(id)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, account)
@@ -1079,7 +1164,7 @@ func (s *Server) handleAccountUpdate(w http.ResponseWriter, args []json.RawMessa
 	}
 	patch := argObject(args, 1)
 	if _, err := s.getAccount(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "账号不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "账号不存在。")
 		return
 	}
 	sets := []string{}
@@ -1106,13 +1191,13 @@ func (s *Server) handleAccountUpdate(w http.ResponseWriter, args []json.RawMessa
 		params = append(params, store.NowISO(), id)
 		_, err := s.Store.DB.Exec(`UPDATE accounts SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 	}
 	account, err := s.getAccount(id)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, account)
@@ -1124,7 +1209,7 @@ func (s *Server) handleAccountDelete(w http.ResponseWriter, args []json.RawMessa
 		_ = json.Unmarshal(args[0], &id)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM accounts WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -1160,13 +1245,13 @@ func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessa
 				sets = append(sets, "updated_at = ?")
 				params = append(params, now, id)
 				if _, err := s.Store.DB.Exec(`UPDATE channel_accounts SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...); err != nil {
-					writeErr(w, "ERR_DB", err.Error())
+					s.writeErr(w, "ERR_DB", err.Error())
 					return
 				}
 			}
 			channel, err := s.getChannel(id)
 			if err != nil {
-				writeErr(w, "ERR_DB", err.Error())
+				s.writeErr(w, "ERR_DB", err.Error())
 				return
 			}
 			writeOK(w, channel)
@@ -1176,7 +1261,7 @@ func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessa
 	platform := strField(obj, "platform")
 	handleName := strings.TrimSpace(strField(obj, "handleName"))
 	if platform == "" || handleName == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "平台与账号名必填。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "平台与账号名必填。")
 		return
 	}
 	valid := false
@@ -1186,7 +1271,7 @@ func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessa
 		}
 	}
 	if !valid {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台。")
 		return
 	}
 	if id == "" {
@@ -1204,12 +1289,12 @@ func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessa
 		intFieldPtr(obj, "totalPlays"), now, now, authMode, strFieldPtr(obj, "avatarUrl"),
 		strFieldPtr(obj, "oauthExpiresAt"), intFieldPtr(obj, "totalLikes"))
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	channel, err := s.getChannel(id)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, channel)
@@ -1221,7 +1306,7 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, args []json.RawMessa
 		_ = json.Unmarshal(args[0], &id)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM channel_accounts WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -1242,7 +1327,7 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, args []json.RawMessa
 	rows, err := s.Store.DB.Query(
 		`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? ORDER BY stat_date DESC LIMIT ?`, id, limit)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -1250,7 +1335,7 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, args []json.RawMessa
 	for rows.Next() {
 		sn, err := scanSnapshot(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, sn)
@@ -1262,7 +1347,7 @@ func (s *Server) handleRecordSnapshot(w http.ResponseWriter, args []json.RawMess
 	obj := argObject(args, 0)
 	channelID := strField(obj, "channelAccountId")
 	if _, err := s.getChannel(channelID); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "渠道账号不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "渠道账号不存在。")
 		return
 	}
 	statDate := strField(obj, "statDate")
@@ -1301,7 +1386,7 @@ func (s *Server) handleRecordSnapshot(w http.ResponseWriter, args []json.RawMess
 		pick("plays", existingPlays(existing)),
 		now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	if v, ok := obj["followers"]; ok && v != nil {
@@ -1309,7 +1394,7 @@ func (s *Server) handleRecordSnapshot(w http.ResponseWriter, args []json.RawMess
 	}
 	sn, err := scanSnapshot(s.Store.DB.QueryRow(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND stat_date = ?`, channelID, statDate))
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, sn)
@@ -1361,7 +1446,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 		"followers": "followers", "reads": "reads", "plays": "plays", "new_followers": "new_followers",
 	}[metric]
 	if column == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知指标："+metric)
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知指标："+metric)
 		return
 	}
 	now := time.Now()
@@ -1372,7 +1457,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 	rows, err := s.Store.DB.Query(
 		`SELECT stat_date, SUM(`+column+`) FROM channel_daily_snapshots WHERE stat_date >= ? GROUP BY stat_date`, dates[0])
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	valueByDate := map[string]*int64{}
@@ -1381,7 +1466,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 		var value sql.NullInt64
 		if err := rows.Scan(&date, &value); err != nil {
 			rows.Close()
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		valueByDate[date] = scanNullableInt(value)
@@ -1393,7 +1478,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 	}
 	channels, err := s.listChannels()
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	withLatest := []channelWithLatest{}

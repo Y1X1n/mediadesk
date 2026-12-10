@@ -174,7 +174,7 @@ func optStringPtr(obj map[string]any, key string) *string {
 func (s *Server) handleProjectsList(w http.ResponseWriter) {
 	rows, err := s.Store.DB.Query(`SELECT ` + projectColumns + ` FROM projects ORDER BY updated_at DESC`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -182,7 +182,7 @@ func (s *Server) handleProjectsList(w http.ResponseWriter) {
 	for rows.Next() {
 		p, err := s.scanProjectRow(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, s.withCharCount(p))
@@ -193,7 +193,7 @@ func (s *Server) handleProjectsList(w http.ResponseWriter) {
 func (s *Server) handleProjectCreate(w http.ResponseWriter, args []json.RawMessage) {
 	project, err := s.createProjectInternal(argObject(args, 0))
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	writeOK(w, project)
@@ -208,17 +208,17 @@ func (s *Server) handleProjectUpdateStage(w http.ResponseWriter, args []json.Raw
 		_ = json.Unmarshal(args[1], &stage)
 	}
 	if !projectStages[stage] {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "未知项目阶段："+stage)
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知项目阶段："+stage)
 		return
 	}
 	p, err := s.getProject(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	now := store.NowISO()
 	if _, err := s.Store.DB.Exec(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ?`, stage, now, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	p.Stage = stage
@@ -233,11 +233,11 @@ func (s *Server) handleProjectDelete(w http.ResponseWriter, args []json.RawMessa
 		_ = json.Unmarshal(args[0], &id)
 	}
 	if _, err := s.getProject(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -250,12 +250,12 @@ func (s *Server) handleProjectOpenFolder(w http.ResponseWriter, args []json.RawM
 	}
 	p, err := s.getProject(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	dir, err := s.projectDir(p.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	var cmdName string
@@ -269,7 +269,7 @@ func (s *Server) handleProjectOpenFolder(w http.ResponseWriter, args []json.RawM
 		cmdName, cmdArgs = "xdg-open", []string{dir}
 	}
 	if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"opened": true})
@@ -463,12 +463,12 @@ func argString(args []json.RawMessage, i int) string {
 func (s *Server) handleScriptRead(w http.ResponseWriter, args []json.RawMessage) {
 	p, err := s.getProject(argString(args, 0))
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	content, updatedAt, err := s.readScriptContent(p.FolderRelPath)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
@@ -486,7 +486,7 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, args []json.RawMessage)
 	result, err := s.saveScriptInternal(id, strField(req, "content"), strField(req, "origin"),
 		strField(req, "label"), req["forceSnapshot"] == true, expected)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	writeOK(w, result)
@@ -495,13 +495,13 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, args []json.RawMessage)
 func (s *Server) handleScriptVersions(w http.ResponseWriter, args []json.RawMessage) {
 	id := argString(args, 0)
 	if _, err := s.getProject(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	rows, err := s.Store.DB.Query(
 		`SELECT rel_path, label, origin, char_count, created_at FROM script_versions WHERE project_id = ? ORDER BY created_at DESC`, id)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -510,7 +510,7 @@ func (s *Server) handleScriptVersions(w http.ResponseWriter, args []json.RawMess
 		var relPath, label, origin, createdAt string
 		var charCount int
 		if err := rows.Scan(&relPath, &label, &origin, &charCount, &createdAt); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		if origin != "ai" && origin != "deai" && origin != "import" {
@@ -538,17 +538,17 @@ func (s *Server) versionFilePath(folderRel, relPath string) (string, error) {
 func (s *Server) handleScriptReadVersion(w http.ResponseWriter, args []json.RawMessage) {
 	p, err := s.getProject(argString(args, 0))
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	path, err := s.versionFilePath(p.FolderRelPath, argString(args, 1))
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "版本文件不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "版本文件不存在。")
 		return
 	}
 	writeOK(w, string(data))
@@ -558,23 +558,23 @@ func (s *Server) handleScriptApplyVersion(w http.ResponseWriter, args []json.Raw
 	id := argString(args, 0)
 	p, err := s.getProject(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	path, err := s.versionFilePath(p.FolderRelPath, argString(args, 1))
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "版本文件不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "版本文件不存在。")
 		return
 	}
 	_, currentUpdated, _ := s.readScriptContent(p.FolderRelPath)
 	result, err := s.saveScriptInternal(id, string(data), "human", "应用历史版本", true, currentUpdated)
 	if err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, result)

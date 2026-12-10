@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：里程碑 5（AI 原生化，待开始）
+- **当前活动里程碑**：无（全部里程碑完成；下一步为发布准备：签名/公证/自动更新）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -20,8 +20,8 @@
 - [x] 里程碑 2：数据域移植（projects/news/radar/topics/creators CRUD 与测试对齐；最终规格见 docs/PRD.md）（2026-12-10 验收通过）
 - [x] 里程碑 3：采集链移植（CDP 专用 Chrome、调度、桥协议兼容、粉丝/作品落盘语义对齐）（2026-12-10 验收通过）
 - [x] 里程碑 4：发布与媒体移植（publish/cards/media/公众号/剪映草稿/MCP 服务）（2026-12-10 验收通过；AI 标题建议/复盘分析/封面生成与 planEdit 明确归 M5）
-- [ ] 里程碑 5：AI 原生化（Go 供应商客户端 + 工具循环替换 Node 边车）+ Full 模式独立审计签收
+- [x] 里程碑 5：AI 原生化（Go 供应商客户端 + 工具循环替换 Node 边车）+ Full 模式独立审计签收（2026-12-10 通过；AI 剪辑计划按用户要求暂缓，订阅 OAuth 后置）
 
 ## 最近一次真实校验记录
-- 命令：`make check` + serve 模式对真实库副本冒烟（publish/cards/media/MCP 端点）+ 真实 Chrome 卡片 PNG 导出测试
-- 结果：exit 0；go vet/test 全过（含公众号渲染/导出包、卡片 PNG 签名、媒体导入/字幕/剪映草稿、Whisper 转写 mock、MCP 工具调用）；副本库上 themes/records/cards/toolsStatus 与 MCP tools/list 均正常；二进制 24MB
+- 命令：`make check` + 独立只读审计（sakura-audit verify/security/simplify 子会话）+ 审计问题修复后回归
+- 结果：exit 0；go vet/test 全过、前端构建通过；二进制 24M；审计 FINDINGS 已修复（前端裸参数形态全量兼容、写作 requestId 贯穿、拆解返回形状对齐契约、SSRF 解析防御、WS 首帧令牌鉴权、错误信息密钥脱敏、请求构造错误检查）；残留：订阅 OAuth 与 AI 剪辑计划按用户要求暂缓，文件对话框待发布里程碑

@@ -90,7 +90,7 @@ func (s *Server) handleCreatorsList(w http.ResponseWriter, args []json.RawMessag
 		rows, err = s.Store.DB.Query(query + ` ORDER BY created_at`)
 	}
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -98,7 +98,7 @@ func (s *Server) handleCreatorsList(w http.ResponseWriter, args []json.RawMessag
 	for rows.Next() {
 		c, err := scanCreator(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, c)
@@ -140,7 +140,7 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 	metric := strFieldDef(obj, "metric", "views")
 	creator, err := s.getCreator(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
 		return
 	}
 	rows, err := s.Store.DB.Query(
@@ -148,7 +148,7 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 		 views, likes, collects, shares, comments, transcript, created_at, updated_at
 		 FROM creator_works WHERE creator_id = ? ORDER BY published_at DESC`, id)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -160,7 +160,7 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 		if err := rows.Scan(&work.ID, &work.CreatorID, &itemID, &work.Title, &url, &cover,
 			&published, &duration, &views, &likes, &collects, &shares, &comments, &transcript,
 			&work.CreatedAt, &work.UpdatedAt); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		work.PlatformItemID = scanNullableString(itemID)
@@ -284,7 +284,7 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 	name := strings.TrimSpace(strField(obj, "name"))
 	platform := strField(obj, "platform")
 	if name == "" || platform == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "博主名称与平台必填。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "博主名称与平台必填。")
 		return
 	}
 	now := store.NowISO()
@@ -311,7 +311,7 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 			name, profileURL, avatarURL, strField(obj, "bio"), marshalStringArray(tags),
 			intFieldPtr(obj, "followers"), intFieldPtr(obj, "totalLikes"), intFieldPtr(obj, "totalWorks"), now, existing.ID)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		creator, _ := s.getCreator(existing.ID)
@@ -325,7 +325,7 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 		id, platform, uid, name, profileURL, avatarURL, strField(obj, "bio"), marshalStringArray(tags),
 		intFieldPtr(obj, "followers"), intFieldPtr(obj, "totalLikes"), intFieldPtr(obj, "totalWorks"), now, now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	creator, _ := s.getCreator(id)
@@ -338,7 +338,7 @@ func (s *Server) handleCreatorsDelete(w http.ResponseWriter, args []json.RawMess
 		id = argString(args, 0)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM tracked_creators WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -352,20 +352,20 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 		id = argString(args, 0)
 	}
 	if _, err := s.getCreator(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
 		return
 	}
 	if strings.TrimSpace(text) == "" {
-		writeErr(w, "ERR_UNSUPPORTED", "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
+		s.writeErr(w, "ERR_UNSUPPORTED", "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
 		return
 	}
 	headers, rows, err := parseCSVText(text)
 	if err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	if headerIndex(headers, "title", "标题") < 0 {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "作品 CSV 缺少标题列。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "作品 CSV 缺少标题列。")
 		return
 	}
 	idx := func(aliases ...string) int { return headerIndex(headers, aliases...) }

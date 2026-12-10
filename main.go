@@ -20,6 +20,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/api"
 	"mediadesk-go/internal/collectors"
@@ -87,6 +88,7 @@ func main() {
 
 	userData := defaultUserDataDir()
 	analyticsSvc := analytics.New(st)
+	aiSvc := ai.NewService(st, store.NewSecrets(userData), userData)
 	collectorSvc := collectors.NewService(st, store.NewSecrets(userData), userData)
 	srv := &api.Server{
 		Store:       st,
@@ -95,6 +97,14 @@ func main() {
 		Version:     appVersion,
 		Collector:   collectorSvc,
 		Analytics:   analyticsSvc,
+	}
+	srv.AI = aiSvc
+	aiSvc.OnEvent = srv.BroadcastCopilot
+	aiSvc.Host = ai.HostFuncs{
+		RenderWechat:   srv.AIRenderWechat,
+		ExportPlatform: srv.AIExportPlatform,
+		Transcribe:     srv.AITranscribe,
+		ExportJianying: srv.AIExportJianying,
 	}
 	if err := collectorSvc.StartBridge(); err != nil {
 		log.Printf("Chrome 桥服务启动失败: %v", err)

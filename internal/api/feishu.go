@@ -28,12 +28,12 @@ func (s *Server) handleSaveFeishu(w http.ResponseWriter, args []json.RawMessage)
 	obj := argObject(args, 0)
 	webhook := strField(obj, "webhook")
 	if webhook != "" && !isFeishuWebhook(webhook) {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "飞书 Webhook 必须是 open.feishu.cn 的 https 地址。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "飞书 Webhook 必须是 open.feishu.cn 的 https 地址。")
 		return
 	}
 	cfg := map[string]any{"webhook": webhook}
 	if err := s.Store.SetSetting("feishu.config", cfg); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, cfg)

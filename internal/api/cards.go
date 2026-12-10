@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"mediadesk-go/internal/store"
 )
@@ -98,7 +97,7 @@ func (s *Server) getDeck(id string) (CardDeck, error) {
 	return scanDeck(s.Store.DB.QueryRow(`SELECT `+deckColumns+` FROM card_decks WHERE id = ?`, id))
 }
 
-func cardsJSON(slides []CardSlide) string {
+func cardsJSON(slides any) string {
 	if slides == nil {
 		slides = []CardSlide{}
 	}
@@ -117,7 +116,7 @@ func (s *Server) handleCardsList(w http.ResponseWriter, args []json.RawMessage) 
 		rows, err = s.Store.DB.Query(query + ` ORDER BY updated_at DESC`)
 	}
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -125,7 +124,7 @@ func (s *Server) handleCardsList(w http.ResponseWriter, args []json.RawMessage) 
 	for rows.Next() {
 		d, err := scanDeck(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, d)
@@ -140,7 +139,7 @@ func (s *Server) handleCardsGet(w http.ResponseWriter, args []json.RawMessage) {
 	}
 	deck, err := s.getDeck(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
 	writeOK(w, deck)
@@ -182,7 +181,7 @@ func (s *Server) handleCardsCreate(w http.ResponseWriter, args []json.RawMessage
 		}
 	}
 	if title == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "贴图标题不能为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "贴图标题不能为空。")
 		return
 	}
 	themeID := strFieldDef(obj, "themeId", "editorial_paper")
@@ -200,7 +199,7 @@ func (s *Server) handleCardsCreate(w http.ResponseWriter, args []json.RawMessage
 		 VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, NULL, ?, ?)`,
 		id, projectID, optStringPtr(obj, "accountId"), title,
 		strFieldDef(obj, "deckType", "cards"), themeID, cardsJSON(slides), now, now); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	deck, _ := s.getDeck(id)
@@ -212,7 +211,7 @@ func (s *Server) handleCardsUpdate(w http.ResponseWriter, args []json.RawMessage
 	id := strField(obj, "id")
 	current, err := s.getDeck(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
 	title := current.Title
@@ -235,7 +234,7 @@ func (s *Server) handleCardsUpdate(w http.ResponseWriter, args []json.RawMessage
 	if _, err := s.Store.DB.Exec(
 		`UPDATE card_decks SET title = ?, theme_id = ?, cards_json = ?, publish_status = ?, updated_at = ? WHERE id = ?`,
 		title, themeID, cardsJSON(slides), status, now, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	deck, _ := s.getDeck(id)
@@ -248,7 +247,7 @@ func (s *Server) handleCardsDelete(w http.ResponseWriter, args []json.RawMessage
 		id = argString(args, 0)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM card_decks WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -333,7 +332,7 @@ func (s *Server) handleCardsPreview(w http.ResponseWriter, args []json.RawMessag
 	}
 	deck, err := s.getDeck(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
 	theme := cardThemeByID(deck.ThemeID)
@@ -353,7 +352,7 @@ func (s *Server) handleCardsExportMarkdown(w http.ResponseWriter, args []json.Ra
 	}
 	deck, err := s.getDeck(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
 	theme := cardThemeByID(deck.ThemeID)
@@ -381,7 +380,7 @@ func (s *Server) handleCardsExportMarkdown(w http.ResponseWriter, args []json.Ra
 
 func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMessage) {
 	if s.Collector == nil {
-		writeErr(w, "ERR_UNSUPPORTED", "卡片导出服务未初始化。")
+		s.writeErr(w, "ERR_UNSUPPORTED", "卡片导出服务未初始化。")
 		return
 	}
 	id := strField(argObject(args, 0), "id")
@@ -390,11 +389,11 @@ func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMess
 	}
 	deck, err := s.getDeck(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
 	if len(deck.Slides) == 0 {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "贴图作品没有卡片，无法导出。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "贴图作品没有卡片，无法导出。")
 		return
 	}
 	theme := cardThemeByID(deck.ThemeID)
@@ -402,7 +401,7 @@ func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMess
 	relDir := "cards/" + folderName
 	absDir := filepath.Join(s.Store.WorkspaceRoot, filepath.FromSlash(relDir))
 	if err := os.MkdirAll(absDir, 0o755); err != nil {
-		writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	files := []string{}
@@ -414,12 +413,12 @@ func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMess
 		html := renderSlideDocument(slide, theme, len(deck.Slides))
 		png, err := s.Collector.ScreenshotHTMLScaled(ctx, html, 540, 720, 2)
 		if err != nil {
-			writeErr(w, "ERR_IO", fmt.Sprintf("卡片截图失败: %v", err))
+			s.writeErr(w, "ERR_IO", fmt.Sprintf("卡片截图失败: %v", err))
 			return
 		}
 		name := fmt.Sprintf("slide-%02d.png", slide.Index)
 		if err := os.WriteFile(filepath.Join(absDir, name), png, 0o644); err != nil {
-			writeErr(w, "ERR_IO", err.Error())
+			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
 		files = append(files, name)
@@ -436,5 +435,3 @@ func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMess
 		"pngBytes": pngBytes, "widths": widths, "heights": heights,
 	})
 }
-
-var _ = time.Now

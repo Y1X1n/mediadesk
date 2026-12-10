@@ -206,7 +206,7 @@ func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) 
 	filter := argObject(args, 0)
 	refs, err := s.listAllReferences()
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword")))
@@ -243,7 +243,7 @@ func (s *Server) handleRadarGet(w http.ResponseWriter, args []json.RawMessage) {
 		}
 	}
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
 	}
 	writeOK(w, ref)
@@ -256,7 +256,7 @@ func (s *Server) handleRadarToggleStar(w http.ResponseWriter, args []json.RawMes
 	}
 	ref, err := s.getReference(id)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
 	}
 	next := 0
@@ -265,7 +265,7 @@ func (s *Server) handleRadarToggleStar(w http.ResponseWriter, args []json.RawMes
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE references_items SET is_starred = ?, updated_at = ? WHERE id = ?`,
 		next, store.NowISO(), id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	ref.IsStarred = next != 0
@@ -276,7 +276,7 @@ func (s *Server) handleRadarImportText(w http.ResponseWriter, args []json.RawMes
 	obj := argObject(args, 0)
 	text := strings.TrimSpace(strField(obj, "text"))
 	if text == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "参考正文不能为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "参考正文不能为空。")
 		return
 	}
 	title := strField(obj, "title")
@@ -294,7 +294,7 @@ func (s *Server) handleRadarImportText(w http.ResponseWriter, args []json.RawMes
 		Source: "manual", URL: urlPtr, Title: title, ContentText: text, Platform: "web",
 	})
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, ref)
@@ -364,7 +364,7 @@ func (s *Server) upsertParsedBatch(items []parsedRef, failed []map[string]any, t
 	return map[string]any{"total": total, "inserted": inserted, "updated": updated, "failed": failed}
 }
 
-func textArgOrUnsupported(w http.ResponseWriter, args []json.RawMessage, dialogHint string) (string, bool) {
+func (s *Server) textArgOrUnsupported(w http.ResponseWriter, args []json.RawMessage, dialogHint string) (string, bool) {
 	if len(args) > 0 {
 		var text string
 		if json.Unmarshal(args[0], &text) == nil && strings.TrimSpace(text) != "" {
@@ -378,12 +378,12 @@ func textArgOrUnsupported(w http.ResponseWriter, args []json.RawMessage, dialogH
 			}
 		}
 	}
-	writeErr(w, "ERR_UNSUPPORTED", dialogHint)
+	s.writeErr(w, "ERR_UNSUPPORTED", dialogHint)
 	return "", false
 }
 
 func (s *Server) handleRadarImportCsv(w http.ResponseWriter, args []json.RawMessage) {
-	text, ok := textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
+	text, ok := s.textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
 	if !ok {
 		return
 	}
@@ -392,13 +392,13 @@ func (s *Server) handleRadarImportCsv(w http.ResponseWriter, args []json.RawMess
 }
 
 func (s *Server) handleRadarImportJson(w http.ResponseWriter, args []json.RawMessage) {
-	text, ok := textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
+	text, ok := s.textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
 	if !ok {
 		return
 	}
 	var rawItems []map[string]any
 	if err := json.Unmarshal([]byte(text), &rawItems); err != nil {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "JSON 数组解析失败。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "JSON 数组解析失败。")
 		return
 	}
 	items := []parsedRef{}
@@ -494,7 +494,7 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 	status := strFieldDef(filter, "status", "active")
 	refs, err := s.listAllReferences()
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	rows := []Reference{}
@@ -584,12 +584,12 @@ func (s *Server) handleDiscoverSetStatus(w http.ResponseWriter, args []json.RawM
 	id := strField(obj, "id")
 	status := strField(obj, "status")
 	if _, err := s.getReference(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
 	}
 	if _, err := s.Store.DB.Exec(`UPDATE references_items SET status = ?, updated_at = ? WHERE id = ?`,
 		status, store.NowISO(), id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	ref, _ := s.getReference(id)
@@ -600,7 +600,7 @@ func (s *Server) handleDiscoverImportResolved(w http.ResponseWriter, args []json
 	obj := argObject(args, 0)
 	title := strings.TrimSpace(strField(obj, "title"))
 	if title == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "标题为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "标题为空。")
 		return
 	}
 	var urlPtr, idPtr *string
@@ -638,7 +638,7 @@ func (s *Server) handleDiscoverImportResolved(w http.ResponseWriter, args []json
 		Category: strField(obj, "category"),
 	})
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, ref)
@@ -655,7 +655,7 @@ func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawM
 	filter := argObject(args, 0)
 	refs, err := s.listAllReferences()
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	status := strFieldDef(filter, "status", "active")
@@ -708,7 +708,7 @@ func (s *Server) handleTopicsCollections(w http.ResponseWriter) {
 		 (SELECT COUNT(*) FROM topic_collection_items i WHERE i.collection_id = c.id) AS item_count
 		 FROM topic_collections c ORDER BY c.sort_order, c.created_at`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -716,7 +716,7 @@ func (s *Server) handleTopicsCollections(w http.ResponseWriter) {
 	for rows.Next() {
 		var c TopicCollection
 		if err := rows.Scan(&c.ID, &c.Name, &c.Description, &c.SortOrder, &c.CreatedAt, &c.ItemCount); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		out = append(out, c)
@@ -728,7 +728,7 @@ func (s *Server) handleTopicsCreateCollection(w http.ResponseWriter, args []json
 	obj := argObject(args, 0)
 	name := strings.TrimSpace(strField(obj, "name"))
 	if name == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "选题集名称不能为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "选题集名称不能为空。")
 		return
 	}
 	var maxOrder sql.NullInt64
@@ -742,7 +742,7 @@ func (s *Server) handleTopicsCreateCollection(w http.ResponseWriter, args []json
 	if _, err := s.Store.DB.Exec(
 		`INSERT INTO topic_collections (id, name, description, sort_order, created_at) VALUES (?, ?, ?, ?, ?)`,
 		id, name, strField(obj, "description"), order, now); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, TopicCollection{ID: id, Name: name, Description: strField(obj, "description"), SortOrder: order, ItemCount: 0, CreatedAt: now})
@@ -754,7 +754,7 @@ func (s *Server) handleTopicsDeleteCollection(w http.ResponseWriter, args []json
 		id = argString(args, 0)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM topic_collections WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -779,7 +779,7 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 	}
 	refs, err := s.listAllReferences()
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	collectionMap := map[string][]string{}
@@ -828,14 +828,14 @@ func (s *Server) handleTopicsAssign(w http.ResponseWriter, args []json.RawMessag
 	obj := argObject(args, 0)
 	refID, collectionID := strField(obj, "referenceId"), strField(obj, "collectionId")
 	if _, err := s.getReference(refID); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
 	}
 	_, err := s.Store.DB.Exec(
 		`INSERT OR IGNORE INTO topic_collection_items (collection_id, reference_id, added_at) VALUES (?, ?, ?)`,
 		collectionID, refID, store.NowISO())
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"assigned": true})
@@ -847,7 +847,7 @@ func (s *Server) handleTopicsRemove(w http.ResponseWriter, args []json.RawMessag
 		`DELETE FROM topic_collection_items WHERE collection_id = ? AND reference_id = ?`,
 		strField(obj, "collectionId"), strField(obj, "referenceId"))
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"removed": true})
@@ -889,7 +889,7 @@ func (s *Server) handleAnglesList(w http.ResponseWriter, args []json.RawMessage)
 	filter := argObject(args, 0)
 	rows, err := s.Store.DB.Query(`SELECT ` + angleColumns + ` FROM angles ORDER BY created_at DESC`)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	defer rows.Close()
@@ -897,7 +897,7 @@ func (s *Server) handleAnglesList(w http.ResponseWriter, args []json.RawMessage)
 	for rows.Next() {
 		a, err := scanAngle(rows)
 		if err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 		if v := strField(filter, "referenceId"); v != "" && (a.ReferenceID == nil || *a.ReferenceID != v) {
@@ -915,7 +915,7 @@ func (s *Server) handleAnglesCreate(w http.ResponseWriter, args []json.RawMessag
 	obj := argObject(args, 0)
 	statement := strings.TrimSpace(strField(obj, "statement"))
 	if statement == "" {
-		writeErr(w, "ERR_INVALID_ARGUMENT", "角度陈述不能为空。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "角度陈述不能为空。")
 		return
 	}
 	id := newUUID()
@@ -927,7 +927,7 @@ func (s *Server) handleAnglesCreate(w http.ResponseWriter, args []json.RawMessag
 		strField(obj, "audience"), strField(obj, "locatorText"), strField(obj, "limitations"),
 		strField(obj, "notes"), now)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	angle, _ := s.getAngle(id)
@@ -938,7 +938,7 @@ func (s *Server) handleAnglesUpdate(w http.ResponseWriter, args []json.RawMessag
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
 	if _, err := s.getAngle(id); err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "角度不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "角度不存在。")
 		return
 	}
 	cols := map[string]string{
@@ -956,7 +956,7 @@ func (s *Server) handleAnglesUpdate(w http.ResponseWriter, args []json.RawMessag
 	if len(sets) > 0 {
 		params = append(params, id)
 		if _, err := s.Store.DB.Exec(`UPDATE angles SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...); err != nil {
-			writeErr(w, "ERR_DB", err.Error())
+			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
 	}
@@ -970,7 +970,7 @@ func (s *Server) handleAnglesDelete(w http.ResponseWriter, args []json.RawMessag
 		id = argString(args, 0)
 	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM angles WHERE id = ?`, id); err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -982,7 +982,7 @@ func (s *Server) handleAnglesCreateProject(w http.ResponseWriter, args []json.Ra
 	title := strings.TrimSpace(strField(obj, "title"))
 	angle, err := s.getAngle(angleID)
 	if err != nil {
-		writeErr(w, "ERR_NOT_FOUND", "角度不存在。")
+		s.writeErr(w, "ERR_NOT_FOUND", "角度不存在。")
 		return
 	}
 	if title == "" {
@@ -999,7 +999,7 @@ func (s *Server) handleAnglesCreateProject(w http.ResponseWriter, args []json.Ra
 	}
 	project, err := s.createProjectInternal(input)
 	if err != nil {
-		writeErr(w, "ERR_DB", err.Error())
+		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	writeOK(w, project)
