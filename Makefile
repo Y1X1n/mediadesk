@@ -3,7 +3,7 @@
 check: frontend go-check
 
 frontend:
-	cd frontend && pnpm install --frozen-lockfile && pnpm build
+	cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
 
 go-check:
 	go vet ./...

@@ -54,6 +54,15 @@ function ensureEventSocket(): void {
   void connectEventSocket();
 }
 
+function subscribe(kind: string, callback: (event: never) => void): () => void {
+  const sub: Subscriber = { kind, callback };
+  subscribers.add(sub);
+  ensureEventSocket();
+  return () => {
+    subscribers.delete(sub);
+  };
+}
+
 function eventKindFor(path: string): string | null {
   if (path === 'copilot.onEvent') return 'copilot';
   if (path === 'writing.onVariantEvent') return 'writing';
