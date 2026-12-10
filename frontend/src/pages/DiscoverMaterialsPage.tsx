@@ -80,6 +80,34 @@ export function DiscoverMaterialsPage(): ReactNode {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const importLaowangba = async (): Promise<void> => {
+    setBusy('lw-import');
+    try {
+      const result = await unwrap(
+        window.mediadesk.materials.importLaowangba({
+          dir: '/Users/mima0000/laowangba-learner/data',
+        }),
+      );
+      const materials = (result.materials ?? {}) as Record<
+        string,
+        { inserted?: number; updated?: number }
+      >;
+      const part = (name: string): string => {
+        const stats = materials[name];
+        return stats ? `新增 ${stats.inserted ?? 0}、更新 ${stats.updated ?? 0}` : '';
+      };
+      toast.notify(
+        `明日之星导入完成：抖音 ${part('douyin')}；小红书 ${part('xiaohongshu')}。`,
+        'success',
+      );
+      await load();
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const sync = async (): Promise<void> => {
     setBusy('sync');
     try {
@@ -203,6 +231,15 @@ export function DiscoverMaterialsPage(): ReactNode {
               }}
             >
               导出 CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="discover-import-laowangba"
+              disabled={busy === 'lw-import'}
+              onClick={() => void importLaowangba()}
+            >
+              {busy === 'lw-import' ? '导入中…' : '导入明日之星数据'}
             </Button>
             <Button
               variant="primary"

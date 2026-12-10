@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 14 完成：麦田式 zip 分发 + launchd 一键安装；不做 Apple 证书/公证/.app）
+- **当前活动里程碑**：无（里程碑 15 完成：明日之星交接包合入并已导入真实工作区）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -30,6 +30,7 @@
 - [x] 里程碑 12：Chrome 模式发布壳（用户决策：走 Chrome --app 路线，不借用 Google 证书）：默认启动改为回环服务 + 专用 profile 的 Chrome `--app` 独立窗口（健康探活复用已运行实例、端口 17654 起顺延、`MEDIADESK_CHROME_EXEC` 可覆盖浏览器路径），找不到浏览器回退 Wails 原生窗（`--wails`），`--serve` 无头模式不变；`scripts/package-macos.sh`/`make package` 组装 .app（ad-hoc 签名+运行时加固）并生成 DMG（2026-12-10 验收通过）
 - [x] 里程碑 13：不用 Apple 证书分发（用户决策）：打包去除隔离属性、DMG 附 `fix-quarantine.command`（一键解除 quarantine 并重封 ad-hoc 签名，实测清除隔离且验签仍通过）与 `README-INSTALL.txt`；正式 Developer ID 公证明确不做，自动更新后置（2026-12-10 验收通过）
 - [x] 里程碑 14：改走麦田式分发（用户决策，取代 12/13 的 .app/DMG 路线）：`make package` 产 zip 包（单二进制+`install.sh`+双击启动器+说明，无签名无 .app）；`install.sh` 一键装到 ~/mediadesk、注册 launchd 守护（com.mediadesk.daemon，开机自启/异常重启/daemon.log）、探活后打开仪表盘，`--uninstall` 可逆卸载；启动器自清隔离属性直开专用 Chrome 窗（2026-12-10 验收通过）
+- [x] 里程碑 15：明日之星交接包合入（`~/laowangba-learner/handoff/mediadesk/`）：原样拷入 `materials_import.go`/测试，`materials.importLaowangba`/`materials.status` 分发（hotspot.sources 之前）、来源白名单加 `laowangba`、前端桥接类型与发现页导入按钮；临时库与真实工作区双验：抖音主集新增 1558、小红书 1843、子集收藏夹 549/208/180/132/89、AIHot 新增 1447、热榜 280、博主 11+作品 206，二次导入全部 inserted=0 幂等（2026-12-10 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）

@@ -1649,6 +1649,13 @@ export interface MediadeskApi {
     abort(sessionId: string): Promise<IpcResult<{ aborted: boolean }>>;
     onEvent(callback: (event: CopilotEventDto) => void): () => void;
   };
+  materials: {
+    importLaowangba(input: {
+      dir: string;
+      parts?: string[];
+    }): Promise<IpcResult<Record<string, unknown>>>;
+    status(): Promise<IpcResult<Record<string, unknown>>>;
+  };
   radar: {
     list(filter?: RadarFilterDto): Promise<IpcResult<ReferenceDto[]>>;
     get(id: string): Promise<IpcResult<ReferenceDto>>;

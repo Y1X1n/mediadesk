@@ -493,6 +493,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleNewsSendToTopic(w, args)
 	case "news.sendToShortCopy":
 		s.handleNewsSendToShortCopy(w, args)
+	case "materials.importLaowangba":
+		s.handleMaterialsImportLaowangba(w, args)
+	case "materials.status":
+		s.handleMaterialsStatus(w, args)
 	case "hotspot.sources":
 		s.handleHotspotSources(w)
 	case "hotspot.items":

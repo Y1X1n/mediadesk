@@ -60,7 +60,7 @@ func parseJSONOrNull(raw sql.NullString) any {
 
 func normalizeRefSource(source string) string {
 	switch source {
-	case "csv", "json", "deepseek_search", "url_fetch", "manual", "news":
+	case "csv", "json", "deepseek_search", "url_fetch", "manual", "news", "laowangba":
 		return source
 	default:
 		return "manual"
