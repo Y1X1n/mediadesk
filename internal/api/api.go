@@ -1,0 +1,1338 @@
+// Package api implements the local HTTP API consumed by the renderer through
+// the bridge shim (POST /api/call with a method name). Response envelopes
+// mirror the previous IPC contract: {ok, data} or {ok:false, error:{code,message}}.
+// Milestone 1 implements settings/accounts/analytics subsets needed by the
+// spike pages; everything else returns an explicit unsupported error.
+package api
+
+import (
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"mediadesk-go/internal/store"
+)
+
+type Server struct {
+	Store       *store.Store
+	Secrets     *store.Secrets
+	UserDataDir string
+	Version     string
+}
+
+type callRequest struct {
+	Method string            `json:"method"`
+	Args   []json.RawMessage `json:"args"`
+}
+
+type apiError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeOK(w http.ResponseWriter, data any) {
+	w.Header().Set("content-type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": data})
+}
+
+func writeErr(w http.ResponseWriter, code, message string) {
+	w.Header().Set("content-type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":    false,
+		"error": apiError{Code: code, Message: message},
+	})
+}
+
+func unsupported(w http.ResponseWriter, method string) {
+	writeErr(w, "ERR_UNSUPPORTED", fmt.Sprintf("方法 %s 将在后续里程碑接入（M1 验证切片未实现）", method))
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
+		writeOK(w, map[string]any{
+			"version":       s.Version,
+			"schemaVersion": s.Store.SchemaVersion,
+			"workspaceRoot": s.Store.WorkspaceRoot,
+		})
+	})
+	mux.HandleFunc("/api/call", s.handleCall)
+	return mux
+}
+
+func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "仅支持 POST")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 10<<20))
+	if err != nil {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "请求体读取失败")
+		return
+	}
+	var req callRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "请求 JSON 无效")
+		return
+	}
+	s.dispatch(w, req.Method, req.Args)
+}
+
+// ---------- argument helpers ----------
+
+func argObject(args []json.RawMessage, i int) map[string]any {
+	if i >= len(args) {
+		return map[string]any{}
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(args[i], &obj); err != nil || obj == nil {
+		return map[string]any{}
+	}
+	return obj
+}
+
+func strField(obj map[string]any, key string) string {
+	if v, ok := obj[key].(string); ok {
+		return v
+	}
+	return ""
+}
+
+func strFieldPtr(obj map[string]any, key string) any {
+	if v, ok := obj[key]; ok {
+		return v
+	}
+	return nil
+}
+
+func intFieldPtr(obj map[string]any, key string) any {
+	if v, ok := obj[key]; ok {
+		return v
+	}
+	return nil
+}
+
+func newUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%s-%s-%s-%s-%s",
+		hex.EncodeToString(b[0:4]), hex.EncodeToString(b[4:6]),
+		hex.EncodeToString(b[6:8]), hex.EncodeToString(b[8:10]),
+		hex.EncodeToString(b[10:16]))
+}
+
+func slugify(name string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(name) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastDash = false
+		default:
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		slug = "account"
+	}
+	return slug
+}
+
+func parseJSONStringArray(raw string) []string {
+	var out []string
+	if err := json.Unmarshal([]byte(raw), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func marshalStringArray(values []string) string {
+	if values == nil {
+		values = []string{}
+	}
+	data, _ := json.Marshal(values)
+	return string(data)
+}
+
+func strSliceField(obj map[string]any, key string) []string {
+	raw, ok := obj[key].([]any)
+	if !ok {
+		return []string{}
+	}
+	out := []string{}
+	for _, v := range raw {
+		if s, ok := v.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// ---------- DTOs ----------
+
+type Account struct {
+	ID            string   `json:"id"`
+	Slug          string   `json:"slug"`
+	Name          string   `json:"name"`
+	Mode          string   `json:"mode"`
+	RoleDesc      string   `json:"roleDesc"`
+	Audience      string   `json:"audience"`
+	ToneStyle     string   `json:"toneStyle"`
+	Catchphrases  []string `json:"catchphrases"`
+	TabooWords    []string `json:"tabooWords"`
+	LearnedNotes  string   `json:"learnedNotes"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
+}
+
+type Channel struct {
+	ID             string  `json:"id"`
+	AccountID      *string `json:"accountId"`
+	Platform       string  `json:"platform"`
+	HandleName     string  `json:"handleName"`
+	PlatformUID    *string `json:"platformUid"`
+	ProfileURL     *string `json:"profileUrl"`
+	AvatarURL      *string `json:"avatarUrl"`
+	AuthMode       string  `json:"authMode"`
+	OAuthExpiresAt *string `json:"oauthExpiresAt"`
+	Followers      *int64  `json:"followers"`
+	TotalReads     *int64  `json:"totalReads"`
+	TotalPlays     *int64  `json:"totalPlays"`
+	TotalLikes     *int64  `json:"totalLikes"`
+	Diagnosis      any     `json:"diagnosis"`
+	LastSyncedAt   *string `json:"lastSyncedAt"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+}
+
+type Snapshot struct {
+	ID              string `json:"id"`
+	ChannelAccountID string `json:"channelAccountId"`
+	StatDate        string `json:"statDate"`
+	Followers       *int64 `json:"followers"`
+	NewFollowers    *int64 `json:"newFollowers"`
+	Reads           *int64 `json:"reads"`
+	Plays           *int64 `json:"plays"`
+	CreatedAt       string `json:"createdAt"`
+}
+
+type Project struct {
+	ID              string   `json:"id"`
+	AccountID       *string  `json:"accountId"`
+	Title           string   `json:"title"`
+	Stage           string   `json:"stage"`
+	Goal            string   `json:"goal"`
+	FolderRelPath   string   `json:"folderRelPath"`
+	SourceRefID     *string  `json:"sourceRefId"`
+	SourceAngleID   *string  `json:"sourceAngleId"`
+	Tags            []string `json:"tags"`
+	ScriptUpdatedAt *string  `json:"scriptUpdatedAt"`
+	CharCount       int      `json:"charCount"`
+	CreatedAt       string   `json:"createdAt"`
+	UpdatedAt       string   `json:"updatedAt"`
+}
+
+var channelPlatforms = []map[string]string{
+	{"id": "wechat", "label": "公众号"},
+	{"id": "xiaohongshu", "label": "小红书"},
+	{"id": "douyin", "label": "抖音"},
+	{"id": "channels", "label": "视频号"},
+	{"id": "bilibili", "label": "B站"},
+	{"id": "youtube", "label": "YouTube"},
+	{"id": "x", "label": "X"},
+}
+
+func scanNullableString(v sql.NullString) *string {
+	if !v.Valid {
+		return nil
+	}
+	s := v.String
+	return &s
+}
+
+func scanNullableInt(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
+}
+
+func (s *Server) scanChannel(row interface{ Scan(dest ...any) error }) (Channel, error) {
+	var c Channel
+	var accountID, platformUID, profileURL, avatarURL, oauthExp, diagnosisJSON, lastSynced sql.NullString
+	var followers, totalReads, totalPlays, totalLikes sql.NullInt64
+	var authMode string
+	err := row.Scan(&c.ID, &accountID, &c.Platform, &c.HandleName, &platformUID, &profileURL,
+		&followers, &totalReads, &totalPlays, &diagnosisJSON, &lastSynced, &c.CreatedAt, &c.UpdatedAt,
+		&authMode, &avatarURL, &oauthExp, &totalLikes)
+	if err != nil {
+		return c, err
+	}
+	c.AccountID = scanNullableString(accountID)
+	c.PlatformUID = scanNullableString(platformUID)
+	c.ProfileURL = scanNullableString(profileURL)
+	c.AvatarURL = scanNullableString(avatarURL)
+	c.OAuthExpiresAt = scanNullableString(oauthExp)
+	c.LastSyncedAt = scanNullableString(lastSynced)
+	c.Followers = scanNullableInt(followers)
+	c.TotalReads = scanNullableInt(totalReads)
+	c.TotalPlays = scanNullableInt(totalPlays)
+	c.TotalLikes = scanNullableInt(totalLikes)
+	c.AuthMode = authMode
+	if diagnosisJSON.Valid && diagnosisJSON.String != "" {
+		var d any
+		if json.Unmarshal([]byte(diagnosisJSON.String), &d) == nil {
+			c.Diagnosis = d
+		}
+	}
+	return c, nil
+}
+
+const channelColumns = `id, account_id, platform, handle_name, platform_uid, profile_url,
+	followers, total_reads, total_plays, diagnosis_json, last_synced_at, created_at, updated_at,
+	auth_mode, avatar_url, oauth_expires_at, total_likes`
+
+func (s *Server) getChannel(id string) (Channel, error) {
+	row := s.Store.DB.QueryRow(`SELECT `+channelColumns+` FROM channel_accounts WHERE id = ?`, id)
+	return s.scanChannel(row)
+}
+
+func (s *Server) listChannels() ([]Channel, error) {
+	rows, err := s.Store.DB.Query(`SELECT ` + channelColumns + ` FROM channel_accounts ORDER BY created_at, handle_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Channel{}
+	for rows.Next() {
+		c, err := s.scanChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func scanSnapshot(row interface{ Scan(dest ...any) error }) (Snapshot, error) {
+	var sn Snapshot
+	var followers, newFollowers, reads, plays sql.NullInt64
+	err := row.Scan(&sn.ID, &sn.ChannelAccountID, &sn.StatDate, &followers, &newFollowers, &reads, &plays, &sn.CreatedAt)
+	if err != nil {
+		return sn, err
+	}
+	sn.Followers = scanNullableInt(followers)
+	sn.NewFollowers = scanNullableInt(newFollowers)
+	sn.Reads = scanNullableInt(reads)
+	sn.Plays = scanNullableInt(plays)
+	return sn, nil
+}
+
+const snapshotColumns = `id, channel_account_id, stat_date, followers, new_followers, reads, plays, created_at`
+
+// ---------- dispatch ----------
+
+func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawMessage) {
+	switch method {
+	case "settings.info":
+		s.handleSettingsInfo(w)
+	case "settings.catalog":
+		s.handleCatalog(w)
+	case "settings.saveDefaults":
+		s.handleSaveDefaults(w, args)
+	case "settings.saveCustomProviders":
+		s.handleSaveCustomProviders(w, args)
+	case "settings.saveKey":
+		s.handleSaveKey(w, args)
+	case "settings.deleteKey":
+		s.handleDeleteKey(w, args)
+	case "settings.feishuInfo":
+		writeOK(w, s.feishuConfig())
+	case "settings.saveFeishu":
+		s.handleSaveFeishu(w, args)
+	case "settings.testFeishu":
+		s.handleTestFeishu(w)
+	case "settings.mcpInfo":
+		writeOK(w, s.mcpInfo())
+	case "settings.saveMcp":
+		s.handleSaveMcp(w, args)
+	case "settings.rotateMcpToken":
+		s.handleRotateMcpToken(w)
+	case "settings.deepseekTools":
+		writeOK(w, s.deepseekInfo())
+	case "settings.saveDeepseekTools":
+		s.handleSaveDeepseek(w, args)
+	case "settings.asrTools":
+		writeOK(w, s.asrInfo())
+	case "settings.saveAsrTools":
+		s.handleSaveAsr(w, args)
+	case "settings.resolverInfo":
+		writeOK(w, s.resolverInfo())
+	case "settings.saveResolver":
+		s.handleSaveResolver(w, args)
+	case "settings.saveResolverToken":
+		s.handleSaveKey(w, args)
+	case "settings.youtubeInfo":
+		writeOK(w, map[string]any{
+			"configured": s.Secrets.HasKey("youtube-api"),
+			"maskedKey":  store.MaskKey(s.Secrets.KeyOf("youtube-api")),
+		})
+	case "settings.saveYoutubeKey":
+		s.handleSaveYoutubeKey(w, args)
+	case "settings.openWorkspace":
+		s.handleOpenWorkspace(w)
+	case "accounts.list":
+		s.handleAccountsList(w)
+	case "accounts.create":
+		s.handleAccountCreate(w, args)
+	case "accounts.update":
+		s.handleAccountUpdate(w, args)
+	case "accounts.delete":
+		s.handleAccountDelete(w, args)
+	case "projects.list":
+		s.handleProjectsList(w)
+	case "projects.updateStage":
+		s.handleProjectUpdateStage(w, args)
+	case "analytics.platforms":
+		writeOK(w, channelPlatforms)
+	case "analytics.listChannels":
+		channels, err := s.listChannels()
+		if err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		writeOK(w, channels)
+	case "analytics.upsertChannel":
+		s.handleUpsertChannel(w, args)
+	case "analytics.deleteChannel":
+		s.handleDeleteChannel(w, args)
+	case "analytics.listSnapshots":
+		s.handleListSnapshots(w, args)
+	case "analytics.recordSnapshot":
+		s.handleRecordSnapshot(w, args)
+	case "analytics.overview":
+		s.handleOverview(w, args)
+	case "portal.bridgeInfo":
+		s.handleBridgeInfo(w)
+	default:
+		unsupported(w, method)
+	}
+}
+
+// ---------- settings ----------
+
+func (s *Server) handleSettingsInfo(w http.ResponseWriter) {
+	writeOK(w, map[string]any{
+		"engine": map[string]any{
+			"version":       s.Version,
+			"workspaceRoot": s.Store.WorkspaceRoot,
+			"dbPath":        s.Store.DBPath,
+			"schemaVersion": s.Store.SchemaVersion,
+			"sqlite":        true,
+		},
+		"encryption": map[string]any{
+			"available": true,
+			"warning":   "API Key 保存在本机 secrets.json（权限 0600），请勿分享该文件。",
+		},
+	})
+}
+
+var builtinProviders = []struct {
+	ID, Name string
+	Models   []string
+}{
+	{"deepseek", "DeepSeek", []string{"deepseek-chat", "deepseek-reasoner"}},
+	{"openai", "OpenAI", []string{"gpt-4o-mini", "gpt-4o"}},
+	{"anthropic", "Anthropic", []string{"claude-sonnet-4-5"}},
+	{"google", "Google Gemini", []string{"gemini-2.0-flash"}},
+	{"openrouter", "OpenRouter", []string{}},
+}
+
+func (s *Server) modelsConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("models.default", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"chat": nil, "utility": nil, "image": nil}
+	}
+	return cfg
+}
+
+func (s *Server) customProviders() []any {
+	var list []any
+	if ok, _ := s.Store.GetSetting("models.custom_providers", &list); !ok || list == nil {
+		return []any{}
+	}
+	return list
+}
+
+func (s *Server) catalog() map[string]any {
+	providers := []any{}
+	for _, p := range builtinProviders {
+		key := s.Secrets.KeyOf(p.ID)
+		providers = append(providers, map[string]any{
+			"id": p.ID, "name": p.Name, "kind": "builtin",
+			"configured":    strings.TrimSpace(key) != "",
+			"authType":      "api_key",
+			"supportsOAuth": false,
+			"maskedKey":     store.MaskKey(key),
+			"models":        p.Models,
+			"imageModels":   []string{},
+		})
+	}
+	for _, raw := range s.customProviders() {
+		entry, _ := raw.(map[string]any)
+		id, _ := entry["id"].(string)
+		key := s.Secrets.KeyOf(id)
+		models, _ := entry["modelIds"].([]any)
+		providers = append(providers, map[string]any{
+			"id": id, "name": entry["name"], "kind": "custom",
+			"configured":    strings.TrimSpace(key) != "",
+			"authType":      "api_key",
+			"supportsOAuth": false,
+			"maskedKey":     store.MaskKey(key),
+			"baseUrl":       entry["baseUrl"],
+			"models":        models,
+			"imageModels":   []string{},
+		})
+	}
+	return map[string]any{
+		"providers":       providers,
+		"defaults":        s.modelsConfig(),
+		"customProviders": s.customProviders(),
+	}
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter) { writeOK(w, s.catalog()) }
+
+func (s *Server) handleSaveDefaults(w http.ResponseWriter, args []json.RawMessage) {
+	cfg := argObject(args, 0)
+	if err := s.Store.SetSetting("models.default", cfg); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) handleSaveCustomProviders(w http.ResponseWriter, args []json.RawMessage) {
+	var list []any
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &list)
+	}
+	if list == nil {
+		list = []any{}
+	}
+	if err := s.Store.SetSetting("models.custom_providers", list); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	providerID := strField(obj, "providerId")
+	key := strField(obj, "key")
+	if providerID == "" {
+		// saveResolverToken passes the token directly as a bare string argument.
+		if len(args) > 0 {
+			var bare string
+			if json.Unmarshal(args[0], &bare) == nil && bare != "" {
+				providerID = "resolver-token"
+				key = bare
+			}
+		}
+	}
+	if providerID == "" || strings.TrimSpace(key) == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 providerId 或 key")
+		return
+	}
+	if err := s.Secrets.Set(providerID, map[string]any{"type": "api_key", "key": key}); err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
+}
+
+func (s *Server) handleSaveYoutubeKey(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	key := strField(obj, "key")
+	if strings.TrimSpace(key) == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 key")
+		return
+	}
+	if err := s.Secrets.Set("youtube-api", map[string]any{"type": "api_key", "key": key}); err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(key)})
+}
+
+func (s *Server) handleDeleteKey(w http.ResponseWriter, args []json.RawMessage) {
+	providerID := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &providerID)
+	}
+	if providerID != "" {
+		_ = s.Secrets.Delete(providerID)
+	}
+	writeOK(w, s.catalog())
+}
+
+func (s *Server) deepseekConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("tools.deepseek", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"enabled": false, "baseUrl": ""}
+	}
+	return cfg
+}
+
+func (s *Server) deepseekInfo() map[string]any {
+	cfg := s.deepseekConfig()
+	return map[string]any{
+		"enabled":       cfg["enabled"],
+		"baseUrl":       cfg["baseUrl"],
+		"keyConfigured": s.Secrets.HasKey("deepseek"),
+	}
+}
+
+func (s *Server) handleSaveDeepseek(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{"enabled": obj["enabled"] == true, "baseUrl": strField(obj, "baseUrl")}
+	if cfg["baseUrl"] != "" {
+		if _, err := time.Parse(time.RFC3339, "2006-01-02T15:04:05Z07:00"); err == nil {
+			_ = err
+		}
+	}
+	if err := s.Store.SetSetting("tools.deepseek", cfg); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.deepseekInfo())
+}
+
+func (s *Server) asrConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("tools.asr", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{"mode": "whisper", "baseUrl": "https://api.openai.com", "model": "whisper-1"}
+	}
+	return cfg
+}
+
+func (s *Server) asrInfo() map[string]any {
+	cfg := s.asrConfig()
+	mode, _ := cfg["mode"].(string)
+	keyID := "openai"
+	if mode == "deepseek" {
+		keyID = "deepseek"
+	}
+	return map[string]any{
+		"mode":          mode,
+		"baseUrl":       cfg["baseUrl"],
+		"model":         cfg["model"],
+		"keyConfigured": s.Secrets.HasKey(keyID),
+	}
+}
+
+func (s *Server) handleSaveAsr(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{
+		"mode":    strField(obj, "mode"),
+		"baseUrl": strField(obj, "baseUrl"),
+		"model":   strField(obj, "model"),
+	}
+	if cfg["mode"] != "deepseek" && cfg["mode"] != "whisper" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "ASR 模式必须是 deepseek 或 whisper")
+		return
+	}
+	if err := s.Store.SetSetting("tools.asr", cfg); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.asrInfo())
+}
+
+func (s *Server) resolverConfig() map[string]any {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("resolver.config", &cfg); !ok || cfg == nil {
+		cfg = map[string]any{
+			"provider": "off", "baseUrl": "https://api.tikhub.io",
+			"itemEndpointUrl": "", "creatorEndpointUrl": "",
+		}
+	}
+	return cfg
+}
+
+func (s *Server) resolverInfo() map[string]any {
+	cfg := s.resolverConfig()
+	return map[string]any{
+		"provider":         cfg["provider"],
+		"baseUrl":          cfg["baseUrl"],
+		"itemEndpointUrl":  cfg["itemEndpointUrl"],
+		"creatorEndpointUrl": cfg["creatorEndpointUrl"],
+		"tokenConfigured":  s.Secrets.HasKey("resolver-token"),
+	}
+}
+
+func (s *Server) handleSaveResolver(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	cfg := map[string]any{
+		"provider":           strField(obj, "provider"),
+		"baseUrl":            strField(obj, "baseUrl"),
+		"itemEndpointUrl":    strField(obj, "itemEndpointUrl"),
+		"creatorEndpointUrl": strField(obj, "creatorEndpointUrl"),
+	}
+	if err := s.Store.SetSetting("resolver.config", cfg); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	wrapped := map[string]any{}
+	for k, v := range cfg {
+		wrapped[k] = v
+	}
+	writeOK(w, s.resolverInfo())
+}
+
+func (s *Server) mcpConfig() (bool, int) {
+	var cfg map[string]any
+	if ok, _ := s.Store.GetSetting("mcp.config", &cfg); ok && cfg != nil {
+		enabled, _ := cfg["enabled"].(bool)
+		port := 18765
+		if p, ok := cfg["port"].(float64); ok {
+			port = int(p)
+		}
+		return enabled, port
+	}
+	return false, 18765
+}
+
+func (s *Server) mcpInfo() map[string]any {
+	enabled, port := s.mcpConfig()
+	return map[string]any{
+		"enabled":        enabled,
+		"port":           port,
+		"running":        false,
+		"actualPort":     nil,
+		"tokenConfigured": s.Secrets.HasKey("mcp-token"),
+	}
+}
+
+func (s *Server) handleSaveMcp(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	port := 18765
+	if p, ok := obj["port"].(float64); ok {
+		port = int(p)
+	}
+	if port < 1024 || port > 65535 {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "MCP 端口必须是 1024-65535 的整数。")
+		return
+	}
+	if err := s.Store.SetSetting("mcp.config", map[string]any{"enabled": obj["enabled"] == true, "port": port}); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.mcpInfo())
+}
+
+func (s *Server) handleRotateMcpToken(w http.ResponseWriter) {
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	token := hex.EncodeToString(b)
+	if err := s.Secrets.Set("mcp-token", map[string]any{"type": "api_key", "key": token}); err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"maskedKey": store.MaskKey(token)})
+}
+
+func (s *Server) handleOpenWorkspace(w http.ResponseWriter) {
+	var cmdName string
+	var cmdArgs []string
+	switch runtime.GOOS {
+	case "darwin":
+		cmdName, cmdArgs = "open", []string{s.Store.WorkspaceRoot}
+	case "windows":
+		cmdName, cmdArgs = "explorer.exe", []string{s.Store.WorkspaceRoot}
+	default:
+		cmdName, cmdArgs = "xdg-open", []string{s.Store.WorkspaceRoot}
+	}
+	if err := exec.Command(cmdName, cmdArgs...).Start(); err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"opened": true})
+}
+
+func (s *Server) handleBridgeInfo(w http.ResponseWriter) {
+	cfg, err := ensureBridgeConfig(s.UserDataDir)
+	if err != nil {
+		writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, cfg)
+}
+
+type bridgeCfg struct {
+	Port  int    `json:"port"`
+	Token string `json:"token"`
+}
+
+func ensureBridgeConfig(userDataDir string) (map[string]any, error) {
+	path := filepath.Join(userDataDir, "bridge.json")
+	data, err := os.ReadFile(path)
+	if err == nil {
+		var cfg bridgeCfg
+		if json.Unmarshal(data, &cfg) == nil && len(cfg.Token) >= 32 && cfg.Port != 0 {
+			return map[string]any{"port": cfg.Port, "token": cfg.Token}, nil
+		}
+	}
+	b := make([]byte, 24)
+	_, _ = rand.Read(b)
+	cfg := bridgeCfg{Port: 39271, Token: hex.EncodeToString(b)}
+	payload, _ := json.Marshal(cfg)
+	if err := os.MkdirAll(userDataDir, 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		return nil, err
+	}
+	return map[string]any{"port": cfg.Port, "token": cfg.Token}, nil
+}
+
+// ---------- accounts ----------
+
+func (s *Server) scanAccount(row interface{ Scan(dest ...any) error }) (Account, error) {
+	var a Account
+	var catchRaw, tabooRaw string
+	err := row.Scan(&a.ID, &a.Slug, &a.Name, &a.Mode, &a.RoleDesc, &a.Audience, &a.ToneStyle,
+		&catchRaw, &tabooRaw, &a.LearnedNotes, &a.CreatedAt, &a.UpdatedAt)
+	if err != nil {
+		return a, err
+	}
+	a.Catchphrases = parseJSONStringArray(catchRaw)
+	a.TabooWords = parseJSONStringArray(tabooRaw)
+	return a, nil
+}
+
+const accountColumns = `id, slug, name, mode, role_desc, audience, tone_style, catchphrases_json, taboo_words_json, learned_notes, created_at, updated_at`
+
+func (s *Server) getAccount(id string) (Account, error) {
+	return s.scanAccount(s.Store.DB.QueryRow(`SELECT `+accountColumns+` FROM accounts WHERE id = ?`, id))
+}
+
+func (s *Server) handleAccountsList(w http.ResponseWriter) {
+	rows, err := s.Store.DB.Query(`SELECT ` + accountColumns + ` FROM accounts ORDER BY created_at, slug`)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []Account{}
+	for rows.Next() {
+		a, err := s.scanAccount(rows)
+		if err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		out = append(out, a)
+	}
+	writeOK(w, out)
+}
+
+func (s *Server) uniqueSlug(base string) string {
+	slug := base
+	for i := 2; ; i += 1 {
+		var count int
+		_ = s.Store.DB.QueryRow(`SELECT COUNT(*) FROM accounts WHERE slug = ?`, slug).Scan(&count)
+		if count == 0 {
+			return slug
+		}
+		slug = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+func (s *Server) handleAccountCreate(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	name := strings.TrimSpace(strField(obj, "name"))
+	if name == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "账号名称不能为空。")
+		return
+	}
+	mode := strField(obj, "mode")
+	if mode == "" {
+		mode = "general"
+	}
+	now := store.NowISO()
+	id := newUUID()
+	_, err := s.Store.DB.Exec(
+		`INSERT INTO accounts (id, slug, name, mode, role_desc, audience, tone_style, catchphrases_json, taboo_words_json, learned_notes, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, s.uniqueSlug(slugify(name)), name, mode,
+		strField(obj, "roleDesc"), strField(obj, "audience"), strField(obj, "toneStyle"),
+		marshalStringArray(strSliceField(obj, "catchphrases")),
+		marshalStringArray(strSliceField(obj, "tabooWords")),
+		strField(obj, "learnedNotes"), now, now)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	account, err := s.getAccount(id)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, account)
+}
+
+func (s *Server) handleAccountUpdate(w http.ResponseWriter, args []json.RawMessage) {
+	id := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &id)
+	}
+	patch := argObject(args, 1)
+	if _, err := s.getAccount(id); err != nil {
+		writeErr(w, "ERR_NOT_FOUND", "账号不存在。")
+		return
+	}
+	sets := []string{}
+	params := []any{}
+	for key, col := range map[string]string{
+		"name": "name", "mode": "mode", "roleDesc": "role_desc", "audience": "audience",
+		"toneStyle": "tone_style", "learnedNotes": "learned_notes",
+	} {
+		if v, ok := patch[key].(string); ok {
+			sets = append(sets, col+" = ?")
+			params = append(params, v)
+		}
+	}
+	if v, ok := patch["catchphrases"]; ok {
+		sets = append(sets, "catchphrases_json = ?")
+		params = append(params, marshalStringArray(strSliceField(map[string]any{"catchphrases": v}, "catchphrases")))
+	}
+	if v, ok := patch["tabooWords"]; ok {
+		sets = append(sets, "taboo_words_json = ?")
+		params = append(params, marshalStringArray(strSliceField(map[string]any{"tabooWords": v}, "tabooWords")))
+	}
+	if len(sets) > 0 {
+		sets = append(sets, "updated_at = ?")
+		params = append(params, store.NowISO(), id)
+		_, err := s.Store.DB.Exec(`UPDATE accounts SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...)
+		if err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+	}
+	account, err := s.getAccount(id)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, account)
+}
+
+func (s *Server) handleAccountDelete(w http.ResponseWriter, args []json.RawMessage) {
+	id := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &id)
+	}
+	if _, err := s.Store.DB.Exec(`DELETE FROM accounts WHERE id = ?`, id); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"deleted": true})
+}
+
+// ---------- projects (shell load subset) ----------
+
+func (s *Server) handleProjectsList(w http.ResponseWriter) {
+	rows, err := s.Store.DB.Query(
+		`SELECT id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, created_at, updated_at FROM projects ORDER BY updated_at DESC`)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []Project{}
+	for rows.Next() {
+		var p Project
+		var accountID, sourceRef, sourceAngle, scriptUpdated sql.NullString
+		var tagsRaw string
+		if err := rows.Scan(&p.ID, &accountID, &p.Title, &p.Stage, &p.Goal, &p.FolderRelPath,
+			&sourceRef, &sourceAngle, &tagsRaw, &scriptUpdated, &p.CreatedAt, &p.UpdatedAt); err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		p.AccountID = scanNullableString(accountID)
+		p.SourceRefID = scanNullableString(sourceRef)
+		p.SourceAngleID = scanNullableString(sourceAngle)
+		p.ScriptUpdatedAt = scanNullableString(scriptUpdated)
+		p.Tags = parseJSONStringArray(tagsRaw)
+		p.CharCount = 0
+		out = append(out, p)
+	}
+	writeOK(w, out)
+}
+
+func (s *Server) handleProjectUpdateStage(w http.ResponseWriter, args []json.RawMessage) {
+	id, stage := "", ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &id)
+	}
+	if len(args) > 1 {
+		_ = json.Unmarshal(args[1], &stage)
+	}
+	switch stage {
+	case "idea", "drafting", "shooting", "editing", "published":
+	default:
+		writeErr(w, "ERR_INVALID_ARGUMENT", "未知项目阶段。")
+		return
+	}
+	res, err := s.Store.DB.Exec(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ?`, stage, store.NowISO(), id)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		return
+	}
+	writeOK(w, map[string]any{"updated": true})
+}
+
+// ---------- analytics ----------
+
+func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	id := strField(obj, "id")
+	now := store.NowISO()
+	if id != "" {
+		if _, err := s.getChannel(id); err == nil {
+			sets := []string{}
+			params := []any{}
+			for key, col := range map[string]string{
+				"accountId": "account_id", "handleName": "handle_name", "platformUid": "platform_uid",
+				"profileUrl": "profile_url", "avatarUrl": "avatar_url", "authMode": "auth_mode",
+			} {
+				if v, ok := obj[key]; ok {
+					sets = append(sets, col+" = ?")
+					params = append(params, v)
+				}
+			}
+			for _, key := range []string{"followers", "totalReads", "totalPlays", "totalLikes"} {
+				if v, ok := obj[key]; ok {
+					col := map[string]string{"followers": "followers", "totalReads": "total_reads", "totalPlays": "total_plays", "totalLikes": "total_likes"}[key]
+					sets = append(sets, col+" = ?")
+					params = append(params, v)
+				}
+			}
+			if len(sets) > 0 {
+				sets = append(sets, "updated_at = ?")
+				params = append(params, now, id)
+				if _, err := s.Store.DB.Exec(`UPDATE channel_accounts SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...); err != nil {
+					writeErr(w, "ERR_DB", err.Error())
+					return
+				}
+			}
+			channel, err := s.getChannel(id)
+			if err != nil {
+				writeErr(w, "ERR_DB", err.Error())
+				return
+			}
+			writeOK(w, channel)
+			return
+		}
+	}
+	platform := strField(obj, "platform")
+	handleName := strings.TrimSpace(strField(obj, "handleName"))
+	if platform == "" || handleName == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "平台与账号名必填。")
+		return
+	}
+	valid := false
+	for _, p := range channelPlatforms {
+		if p["id"] == platform {
+			valid = true
+		}
+	}
+	if !valid {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "未知平台。")
+		return
+	}
+	if id == "" {
+		id = newUUID()
+	}
+	authMode := strField(obj, "authMode")
+	if authMode == "" {
+		authMode = "manual"
+	}
+	_, err := s.Store.DB.Exec(
+		`INSERT INTO channel_accounts (id, account_id, platform, handle_name, platform_uid, profile_url, followers, total_reads, total_plays, diagnosis_json, last_synced_at, created_at, updated_at, auth_mode, avatar_url, oauth_expires_at, total_likes)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
+		id, strFieldPtr(obj, "accountId"), platform, handleName, strFieldPtr(obj, "platformUid"),
+		strFieldPtr(obj, "profileUrl"), intFieldPtr(obj, "followers"), intFieldPtr(obj, "totalReads"),
+		intFieldPtr(obj, "totalPlays"), now, now, authMode, strFieldPtr(obj, "avatarUrl"),
+		strFieldPtr(obj, "oauthExpiresAt"), intFieldPtr(obj, "totalLikes"))
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	channel, err := s.getChannel(id)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, channel)
+}
+
+func (s *Server) handleDeleteChannel(w http.ResponseWriter, args []json.RawMessage) {
+	id := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &id)
+	}
+	if _, err := s.Store.DB.Exec(`DELETE FROM channel_accounts WHERE id = ?`, id); err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleListSnapshots(w http.ResponseWriter, args []json.RawMessage) {
+	id := ""
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &id)
+	}
+	limit := 30
+	if len(args) > 1 {
+		var n int
+		if json.Unmarshal(args[1], &n) == nil && n > 0 {
+			limit = n
+		}
+	}
+	rows, err := s.Store.DB.Query(
+		`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? ORDER BY stat_date DESC LIMIT ?`, id, limit)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer rows.Close()
+	out := []Snapshot{}
+	for rows.Next() {
+		sn, err := scanSnapshot(rows)
+		if err != nil {
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		out = append(out, sn)
+	}
+	writeOK(w, out)
+}
+
+func (s *Server) handleRecordSnapshot(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	channelID := strField(obj, "channelAccountId")
+	if _, err := s.getChannel(channelID); err != nil {
+		writeErr(w, "ERR_NOT_FOUND", "渠道账号不存在。")
+		return
+	}
+	statDate := strField(obj, "statDate")
+	if statDate == "" {
+		statDate = store.LocalDateString(time.Now())
+	}
+	var existing *Snapshot
+	row := s.Store.DB.QueryRow(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND stat_date = ?`, channelID, statDate)
+	if sn, err := scanSnapshot(row); err == nil {
+		existing = &sn
+	}
+	pick := func(key string, current *int64) any {
+		if v, ok := obj[key]; ok {
+			return v
+		}
+		if current == nil {
+			return nil
+		}
+		return *current
+	}
+	now := store.NowISO()
+	id := newUUID()
+	if existing != nil {
+		id = existing.ID
+	}
+	_, err := s.Store.DB.Exec(
+		`INSERT INTO channel_daily_snapshots (id, channel_account_id, stat_date, followers, new_followers, reads, plays, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(channel_account_id, stat_date) DO UPDATE SET
+		   followers = excluded.followers, new_followers = excluded.new_followers,
+		   reads = excluded.reads, plays = excluded.plays`,
+		id, channelID, statDate,
+		pick("followers", existingFollowers(existing)),
+		pick("newFollowers", existingNewFollowers(existing)),
+		pick("reads", existingReads(existing)),
+		pick("plays", existingPlays(existing)),
+		now)
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if v, ok := obj["followers"]; ok && v != nil {
+		_, _ = s.Store.DB.Exec(`UPDATE channel_accounts SET followers = ?, updated_at = ? WHERE id = ?`, v, now, channelID)
+	}
+	sn, err := scanSnapshot(s.Store.DB.QueryRow(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND stat_date = ?`, channelID, statDate))
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, sn)
+}
+
+func existingFollowers(s *Snapshot) *int64 {
+	if s == nil {
+		return nil
+	}
+	return s.Followers
+}
+func existingNewFollowers(s *Snapshot) *int64 {
+	if s == nil {
+		return nil
+	}
+	return s.NewFollowers
+}
+func existingReads(s *Snapshot) *int64 {
+	if s == nil {
+		return nil
+	}
+	return s.Reads
+}
+func existingPlays(s *Snapshot) *int64 {
+	if s == nil {
+		return nil
+	}
+	return s.Plays
+}
+
+type channelWithLatest struct {
+	Channel
+	Latest *Snapshot `json:"latest"`
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
+	metric := "followers"
+	if len(args) > 0 {
+		_ = json.Unmarshal(args[0], &metric)
+	}
+	rangeDays := 7
+	if len(args) > 1 {
+		var n int
+		if json.Unmarshal(args[1], &n) == nil && (n == 14 || n == 30) {
+			rangeDays = n
+		}
+	}
+	column := map[string]string{
+		"followers": "followers", "reads": "reads", "plays": "plays", "new_followers": "new_followers",
+	}[metric]
+	if column == "" {
+		writeErr(w, "ERR_INVALID_ARGUMENT", "未知指标："+metric)
+		return
+	}
+	now := time.Now()
+	dates := []string{}
+	for i := rangeDays - 1; i >= 0; i-- {
+		dates = append(dates, store.LocalDateString(now.AddDate(0, 0, -i)))
+	}
+	rows, err := s.Store.DB.Query(
+		`SELECT stat_date, SUM(`+column+`) FROM channel_daily_snapshots WHERE stat_date >= ? GROUP BY stat_date`, dates[0])
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	valueByDate := map[string]*int64{}
+	for rows.Next() {
+		var date string
+		var value sql.NullInt64
+		if err := rows.Scan(&date, &value); err != nil {
+			rows.Close()
+			writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		valueByDate[date] = scanNullableInt(value)
+	}
+	rows.Close()
+	series := []map[string]any{}
+	for _, date := range dates {
+		series = append(series, map[string]any{"date": date, "value": valueByDate[date]})
+	}
+	channels, err := s.listChannels()
+	if err != nil {
+		writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	withLatest := []channelWithLatest{}
+	var totalFollowers *int64
+	for _, ch := range channels {
+		var latest *Snapshot
+		sn, err := scanSnapshot(s.Store.DB.QueryRow(
+			`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? ORDER BY stat_date DESC LIMIT 1`, ch.ID))
+		if err == nil {
+			latest = &sn
+		}
+		withLatest = append(withLatest, channelWithLatest{Channel: ch, Latest: latest})
+		followersValue := ch.Followers
+		if latest != nil && latest.Followers != nil {
+			followersValue = latest.Followers
+		}
+		if followersValue != nil {
+			if totalFollowers == nil {
+				v := *followersValue
+				totalFollowers = &v
+			} else {
+				*totalFollowers += *followersValue
+			}
+		}
+	}
+	recentProjects := []map[string]any{}
+	prows, _ := s.Store.DB.Query(`SELECT id, title, stage, updated_at FROM projects ORDER BY updated_at DESC LIMIT 5`)
+	if prows != nil {
+		for prows.Next() {
+			var id, title, stage, updated string
+			if prows.Scan(&id, &title, &stage, &updated) == nil {
+				recentProjects = append(recentProjects, map[string]any{"id": id, "title": title, "stage": stage, "updatedAt": updated})
+			}
+		}
+		prows.Close()
+	}
+	recentPublishes := []map[string]any{}
+	prrows, _ := s.Store.DB.Query(
+		`SELECT pr.id, p.title, pr.platform, pr.status, pr.updated_at FROM publish_records pr JOIN projects p ON p.id = pr.project_id ORDER BY pr.updated_at DESC LIMIT 5`)
+	if prrows != nil {
+		for prrows.Next() {
+			var id, title, platform, status, updated string
+			if prrows.Scan(&id, &title, &platform, &status, &updated) == nil {
+				recentPublishes = append(recentPublishes, map[string]any{
+					"id": id, "title": title, "platform": platform, "status": status, "updatedAt": updated,
+				})
+			}
+		}
+		prrows.Close()
+	}
+	writeOK(w, map[string]any{
+		"metric": metric, "rangeDays": rangeDays,
+		"totalFollowers": totalFollowers, "series": series,
+		"channels": withLatest, "recentProjects": recentProjects, "recentPublishes": recentPublishes,
+	})
+}

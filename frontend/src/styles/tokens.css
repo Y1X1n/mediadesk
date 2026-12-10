@@ -1,0 +1,118 @@
+:root {
+  /* ===== v5.0 竞品级 Design Tokens ===== */
+  /* 画布与精雕表面 */
+  --md-canvas: #eaeef4;
+  --md-sidebar: #fdfdfc;
+  --md-surface: #ffffff;
+  --md-surface-2: #f8fafc;
+  --md-surface-soft: #f1f5f9;
+  --md-warm-paper: #faf9f5;
+
+  /* 线条与层次 */
+  --md-line: rgba(15, 23, 42, 0.09);
+  --md-line-strong: rgba(15, 23, 42, 0.16);
+  --md-hairline: rgba(15, 23, 42, 0.06);
+
+  /* 文字 */
+  --md-ink: #0f172a;
+  --md-ink-2: #1e293b;
+  --md-sub: #475569;
+  --md-muted: #64748b;
+  --md-placeholder: #94a3b8;
+
+  /* 墨黑主色 + 暖橙高亮 + 翡翠绿语义 */
+  --md-primary: #0f172a;
+  --md-primary-hover: #1e293b;
+  --md-spark: #ea580c;
+  --md-spark-deep: #c2410c;
+  --md-spark-soft: #fff7ed;
+  --md-spark-border: rgba(234, 88, 12, 0.26);
+
+  --md-ok: #047857;
+  --md-ok-soft: #ecfdf5;
+  --md-ok-border: #a7f3d0;
+  --md-warn: #b45309;
+  --md-warn-soft: #fffbeb;
+  --md-warn-border: #fde68a;
+  --md-danger: #b91c1c;
+  --md-danger-soft: #fef2f2;
+  --md-danger-border: #fecaca;
+  --md-wechat: #07c160;
+
+  /* 平台微标色 */
+  --md-plat-douyin: #111827;
+  --md-plat-xhs: #e11d48;
+  --md-plat-bili: #0284c7;
+  --md-plat-channels: #d97706;
+  --md-plat-yt: #dc2626;
+  --md-plat-wechat: #059669;
+  --md-plat-github: #334155;
+
+  /* 圆角与多层次实体阴影 */
+  --md-radius-xl: 20px;
+  --md-radius-lg: 16px;
+  --md-radius-md: 12px;
+  --md-radius-sm: 8px;
+  --md-radius-pill: 999px;
+
+  --md-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 1px 2px rgba(15, 23, 42, 0.05),
+    0 10px 26px -14px rgba(15, 23, 42, 0.09);
+  --md-shadow-hover:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 4px 12px -2px rgba(15, 23, 42, 0.07),
+    0 18px 36px -16px rgba(15, 23, 42, 0.13);
+  --md-shadow-btn: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 6px rgba(15, 23, 42, 0.18);
+  --md-shadow-modal:
+    0 24px 56px -16px rgba(15, 23, 42, 0.2), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+
+  /* 字体与壳层尺寸 */
+  --md-font-sans:
+    'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+  --md-font-mono: 'GeistMono', 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --md-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --md-sidebar-w: 232px;
+  --md-sidebar-collapsed-w: 68px;
+  --md-topbar-h: 56px;
+  --md-copilot-w: 380px;
+
+  /* ===== v4 兼容别名（全部页面自动切换到 v5 视觉） ===== */
+  --bg-app: var(--md-canvas);
+  --bg-surface: var(--md-surface);
+  --bg-subtle: var(--md-surface-soft);
+  --bg-active: var(--md-spark-soft);
+  --border-subtle: var(--md-hairline);
+  --border-default: var(--md-line);
+  --border-strong: var(--md-line-strong);
+  --text-primary: var(--md-ink);
+  --text-secondary: var(--md-sub);
+  --text-muted: var(--md-muted);
+  --accent: var(--md-primary);
+  --accent-hover: var(--md-primary-hover);
+  --accent-soft: var(--md-surface-soft);
+  --success: var(--md-ok);
+  --success-bg: var(--md-ok-soft);
+  --warning: var(--md-spark);
+  --warning-bg: var(--md-spark-soft);
+  --danger: var(--md-danger);
+  --danger-bg: var(--md-danger-soft);
+  --font-sans: var(--md-font-sans);
+  --font-mono: var(--md-font-mono);
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 18px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: var(--md-shadow-card);
+  --shadow-popover: var(--md-shadow-modal);
+  --sidebar-width: var(--md-sidebar-w);
+  --sidebar-collapsed: var(--md-sidebar-collapsed-w);
+  --topbar-height: var(--md-topbar-h);
+  --drawer-width: var(--md-copilot-w);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
