@@ -95,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	})
 	mux.HandleFunc("/api/call", s.handleCall)
+	mux.HandleFunc("/media-covers/", s.handleMediaCovers)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	return mux
 }
@@ -497,6 +498,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMaterialsImportLaowangba(w, args)
 	case "materials.status":
 		s.handleMaterialsStatus(w, args)
+	case "materials.localizeCovers":
+		s.handleMaterialsLocalizeCovers(w, args)
 	case "hotspot.sources":
 		s.handleHotspotSources(w)
 	case "hotspot.items":

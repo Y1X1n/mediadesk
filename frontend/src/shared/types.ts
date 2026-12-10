@@ -1655,6 +1655,7 @@ export interface MediadeskApi {
       parts?: string[];
     }): Promise<IpcResult<Record<string, unknown>>>;
     status(): Promise<IpcResult<Record<string, unknown>>>;
+    localizeCovers(input: { dir: string }): Promise<IpcResult<Record<string, unknown>>>;
   };
   radar: {
     list(filter?: RadarFilterDto): Promise<IpcResult<ReferenceDto[]>>;

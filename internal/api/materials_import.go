@@ -17,7 +17,9 @@ package api
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -137,11 +139,14 @@ func (s *Server) handleMaterialsImportLaowangba(w http.ResponseWriter, args []js
 		}
 	}
 	if len(parts) == 0 {
-		parts = map[string]bool{"materials": true, "aihot": true, "hotboards": true, "creators": true}
+		parts = map[string]bool{"materials": true, "covers": true, "aihot": true, "hotboards": true, "creators": true}
 	}
 	out := map[string]any{"dir": dir}
 	if parts["materials"] {
 		out["materials"] = s.lwImportMaterials(dir)
+	}
+	if parts["covers"] {
+		out["covers"] = s.lwLocalizeCovers(dir)
 	}
 	if parts["aihot"] {
 		out["aihot"] = s.lwImportAihot(dir)
@@ -509,4 +514,201 @@ func (s *Server) lwImportCreators(dir string) map[string]any {
 	stats["worksInserted"] = worksIn
 	stats["worksSkipped"] = worksSkip
 	return stats
+}
+
+// ---------- 封面本地化（交接包第二步） ----------
+
+// sanitizeLwID 与抓取端 sanitizeID 同规则：/ : ? & → _，截断 120 字节。
+func sanitizeLwID(id string) string {
+	r := strings.NewReplacer("/", "_", ":", "_", "?", "_", "&", "_")
+	s := r.Replace(id)
+	if len(s) > 120 {
+		s = s[:120]
+	}
+	return s
+}
+
+func (s *Server) handleMaterialsLocalizeCovers(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	dir := strings.TrimSpace(strField(obj, "dir"))
+	if dir == "" {
+		s.writeErr(w, "ERR_VALIDATION", "dir 必填：laowangba-learner 的 data 目录（绝对路径）。")
+		return
+	}
+	writeOK(w, s.lwLocalizeCovers(dir))
+}
+
+// lwLocalizeCovers 把 <dir>/covers/<dataset>/<sanitized-id>.jpg 拷贝到
+// 工作区 collection/covers/ 下，并把对应 references_items.cover_url 改写为
+// 同源路径 /media-covers/<dataset>/<file>（由 handleMediaCovers 直出文件）。
+// 幂等：已本地化的行计 alreadyLocal，不重复计数 updated。
+func (s *Server) lwLocalizeCovers(dir string) map[string]any {
+	stats := map[string]any{}
+	srcRoot := filepath.Join(dir, "covers")
+	dstRoot := filepath.Join(s.Store.WorkspaceRoot, "collection", "covers")
+	if _, err := os.Stat(srcRoot); err != nil {
+		stats["error"] = "封面目录不存在：" + srcRoot
+		return stats
+	}
+	copied, skippedFiles := 0, 0
+	byFileName := map[string][]string{}
+	datasets := []string{}
+	entries, err := os.ReadDir(srcRoot)
+	if err != nil {
+		stats["error"] = err.Error()
+		return stats
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dataset := entry.Name()
+		datasets = append(datasets, dataset)
+		files, err := os.ReadDir(filepath.Join(srcRoot, dataset))
+		if err != nil {
+			continue
+		}
+		dstDir := filepath.Join(dstRoot, dataset)
+		_ = os.MkdirAll(dstDir, 0o755)
+		for _, file := range files {
+			if file.IsDir() || !strings.HasSuffix(strings.ToLower(file.Name()), ".jpg") {
+				continue
+			}
+			name := file.Name()
+			byFileName[name] = append(byFileName[name], dataset)
+			srcPath := filepath.Join(srcRoot, dataset, name)
+			dstPath := filepath.Join(dstDir, name)
+			srcInfo, err := os.Stat(srcPath)
+			if err != nil {
+				continue
+			}
+			if dstInfo, err := os.Stat(dstPath); err == nil && dstInfo.Size() == srcInfo.Size() && srcInfo.Size() > 0 {
+				skippedFiles++
+				continue
+			}
+			if err := copyCoverFile(srcPath, dstPath); err != nil {
+				continue
+			}
+			copied++
+		}
+	}
+	for name := range byFileName {
+		sort.Strings(byFileName[name])
+	}
+	stats["copied"] = copied
+	stats["skippedFiles"] = skippedFiles
+	stats["datasets"] = datasets
+
+	rows, err := s.Store.DB.Query(
+		`SELECT id, platform, source_item_id, cover_url FROM references_items
+		 WHERE source = 'laowangba' AND source_item_id IS NOT NULL AND source_item_id <> ''`)
+	if err != nil {
+		stats["error"] = err.Error()
+		return stats
+	}
+	type refRow struct{ id, platform, itemID, cover string }
+	refs := []refRow{}
+	for rows.Next() {
+		var r refRow
+		var cover sql.NullString
+		if rows.Scan(&r.id, &r.platform, &r.itemID, &cover) == nil {
+			if cover.Valid {
+				r.cover = cover.String
+			}
+			refs = append(refs, r)
+		}
+	}
+	rows.Close()
+
+	updated, alreadyLocal, unmatched := 0, 0, 0
+	for _, r := range refs {
+		fileName := sanitizeLwID(r.itemID) + ".jpg"
+		candidates := byFileName[fileName]
+		if len(candidates) == 0 {
+			unmatched++
+			continue
+		}
+		dataset := candidates[0]
+		for _, candidate := range candidates {
+			if candidate == r.platform {
+				dataset = candidate
+				break
+			}
+		}
+		localURL := "/media-covers/" + dataset + "/" + fileName
+		if r.cover == localURL {
+			alreadyLocal++
+			continue
+		}
+		if _, err := s.Store.DB.Exec(
+			`UPDATE references_items SET cover_url = ?, updated_at = ? WHERE id = ?`,
+			localURL, store.NowISO(), r.id); err != nil {
+			unmatched++
+			continue
+		}
+		updated++
+	}
+	stats["updated"] = updated
+	stats["alreadyLocal"] = alreadyLocal
+	stats["unmatched"] = unmatched
+	stats["totalRefs"] = len(refs)
+	return stats
+}
+
+func copyCoverFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".tmp"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+// handleMediaCovers serves localized cover files stored under
+// <workspace>/collection/covers/<dataset>/<file> at /media-covers/...
+func (s *Server) handleMediaCovers(w http.ResponseWriter, r *http.Request) {
+	rel := strings.TrimPrefix(r.URL.Path, "/media-covers/")
+	rel = strings.TrimPrefix(rel, "/")
+	if rel == "" || strings.Contains(rel, "..") {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	base := filepath.Join(s.Store.WorkspaceRoot, "collection", "covers")
+	target := filepath.Join(base, filepath.FromSlash(rel))
+	relToBase, err := filepath.Rel(base, target)
+	if err != nil || strings.HasPrefix(relToBase, "..") {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	info, err := os.Stat(target)
+	if err != nil || info.IsDir() {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	contentType := "application/octet-stream"
+	switch strings.ToLower(filepath.Ext(target)) {
+	case ".jpg", ".jpeg":
+		contentType = "image/jpeg"
+	case ".png":
+		contentType = "image/png"
+	case ".webp":
+		contentType = "image/webp"
+	case ".gif":
+		contentType = "image/gif"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeFile(w, r, target)
 }

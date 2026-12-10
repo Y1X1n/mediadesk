@@ -1,6 +1,8 @@
 package api
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,5 +108,82 @@ func TestMaterialsImportLaowangba(t *testing.T) {
 	st := mustData(t, env4)
 	if st["aihotNewsItems"] != float64(1) || st["trackedCreators"] != float64(1) {
 		t.Fatalf("status: %v", st)
+	}
+}
+
+func TestMaterialsLocalizeCovers(t *testing.T) {
+	handler, workspace := newTestServer(t)
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 条目 douyin:1/douyin:2（远程封面）+ 对应已存档封面文件
+	write("material-feed/douyin.jsonl",
+		`{"id":"douyin:1","url":"https://v/1","title":"带封面","author":"A","source":"douyin","cover":"https://img/remote1.jpg"}`+"\n"+
+			`{"id":"douyin:2","url":"https://v/2","title":"无存档封面","author":"B","source":"douyin","cover":"https://img/remote2.jpg"}`+"\n")
+	write("covers/douyin/douyin_1.jpg", "FAKE-JPEG-1")
+	// 同 id 在子集目录也有一份（应优先 platform 同名数据集 douyin）
+	write("covers/lowfan/douyin_1.jpg", "FAKE-JPEG-LOWFAN")
+
+	env := call(t, handler, "materials.importLaowangba", map[string]any{
+		"dir": dir, "parts": []string{"materials"},
+	})
+	if !env.OK {
+		t.Fatalf("import materials: %+v", env.Error)
+	}
+	env = call(t, handler, "materials.localizeCovers", map[string]any{"dir": dir})
+	if !env.OK {
+		t.Fatalf("localizeCovers: %+v", env.Error)
+	}
+	out := mustData(t, env)
+	if out["copied"] != float64(2) {
+		t.Fatalf("copied stats: %v", out)
+	}
+	if out["updated"] != float64(1) || out["unmatched"] != float64(1) {
+		t.Fatalf("updated/unmatched: %v", out)
+	}
+	// 文件已拷入工作区
+	copiedPath := filepath.Join(workspace, "collection", "covers", "douyin", "douyin_1.jpg")
+	data, err := os.ReadFile(copiedPath)
+	if err != nil || string(data) != "FAKE-JPEG-1" {
+		t.Fatalf("copied file: %v %q", err, data)
+	}
+	// cover_url 已改写为同源本地路径（优先 douyin 数据集而非 lowfan）
+	env2 := call(t, handler, "radar.list", map[string]any{})
+	if !strings.Contains(string(env2.Data), "/media-covers/douyin/douyin_1.jpg") {
+		t.Fatalf("cover_url not localized: %s", string(env2.Data)[:600])
+	}
+	// 同源静态服务直出文件
+	req := httptest.NewRequest(http.MethodGet, "/media-covers/douyin/douyin_1.jpg", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Body.String() != "FAKE-JPEG-1" {
+		t.Fatalf("serve cover: code=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/jpeg" {
+		t.Fatalf("content-type=%q", ct)
+	}
+	// 路径穿越被挡
+	req = httptest.NewRequest(http.MethodGet, "/media-covers/../mediadesk.db", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("traversal must not serve files")
+	}
+	// 幂等：再跑一次 updated=0、alreadyLocal=1、不重复拷贝
+	env3 := call(t, handler, "materials.localizeCovers", map[string]any{"dir": dir})
+	out3 := mustData(t, env3)
+	if out3["updated"] != float64(0) || out3["alreadyLocal"] != float64(1) || out3["copied"] != float64(0) {
+		t.Fatalf("second localize stats: %v", out3)
+	}
+	// sanitize 规则与抓取端一致
+	if got := sanitizeLwID("douyin:7714006945737235377"); got != "douyin_7714006945737235377" {
+		t.Fatalf("sanitize colon: %q", got)
 	}
 }

@@ -345,6 +345,21 @@ export function DiscoverMaterialsPage(): ReactNode {
                 <span className="material-rank tabular-nums">
                   {String(index + 1).padStart(2, '0')}
                 </span>
+                {item.coverUrl ? (
+                  <img
+                    className="material-cover"
+                    src={item.coverUrl}
+                    alt=""
+                    loading="lazy"
+                    style={{
+                      width: 88,
+                      height: 64,
+                      objectFit: 'cover',
+                      borderRadius: 6,
+                      flexShrink: 0,
+                    }}
+                  />
+                ) : null}
                 <div className="material-main">
                   <div className="material-title">{item.title}</div>
                   <div className="material-meta">
