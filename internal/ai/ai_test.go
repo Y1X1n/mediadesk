@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"mediadesk-go/internal/store"
 )
@@ -80,68 +79,6 @@ func newTestAIService(t *testing.T, baseURL string) *Service {
 	})
 	svc := NewService(st, secrets, userData)
 	return svc
-}
-
-func TestCopilotToolLoopWithFakeProvider(t *testing.T) {
-	fake := fakeOpenAIServer(t)
-	defer fake.Close()
-	svc := newTestAIService(t, fake.URL)
-
-	now := store.NowISO()
-	if _, err := svc.Store.DB.Exec(
-		`INSERT INTO projects (id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, platform, origin_mode, copy_step, created_at, updated_at)
-		 VALUES ('p1', NULL, '测试项目', 'idea', '', 'folder1', NULL, NULL, '[]', NULL, 'douyin', 'manual', 'input', ?, ?)`,
-		now, now); err != nil {
-		t.Fatal(err)
-	}
-
-	var events []map[string]any
-	svc.OnEvent = func(event map[string]any) {
-		events = append(events, event)
-	}
-
-	session, err := svc.StartSession(nil, "测试会话")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.StartSend(session.ID, "列一下项目", nil)
-
-	deadline := time.Now().Add(15 * time.Second)
-	var history []CopilotMessage
-	for time.Now().Before(deadline) {
-		history, _ = svc.ListHistory(session.ID)
-		done := false
-		for _, m := range history {
-			if m.Role == "assistant" && m.Content == "已查到项目并完成" {
-				done = true
-			}
-		}
-		if done {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	foundToolStart, foundDone := false, false
-	for _, ev := range events {
-		if ev["type"] == "tool_start" && ev["toolName"] == "list_projects" {
-			foundToolStart = true
-		}
-		if ev["type"] == "done" {
-			foundDone = true
-		}
-	}
-	if !foundToolStart || !foundDone {
-		t.Fatalf("events missing tool_start/done: %v history=%v", events, history)
-	}
-
-	// provider test
-	result, err := svc.TestProvider(t.Context(), "testprov", "test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result["ok"] != true || result["sample"] != "OK" {
-		t.Fatalf("test provider result=%v", result)
-	}
 }
 
 func TestParseShareAndDeaiScan(t *testing.T) {

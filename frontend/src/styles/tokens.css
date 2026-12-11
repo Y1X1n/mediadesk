@@ -73,7 +73,6 @@
   --md-sidebar-w: 232px;
   --md-sidebar-collapsed-w: 68px;
   --md-topbar-h: 56px;
-  --md-copilot-w: 380px;
 
   /* ===== v4 兼容别名（全部页面自动切换到 v5 视觉） ===== */
   --bg-app: var(--md-canvas);
@@ -110,7 +109,6 @@
   --sidebar-width: var(--md-sidebar-w);
   --sidebar-collapsed: var(--md-sidebar-collapsed-w);
   --topbar-height: var(--md-topbar-h);
-  --drawer-width: var(--md-copilot-w);
 }
 
 .tabular-nums {

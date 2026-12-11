@@ -344,67 +344,6 @@ export interface AppInfoDto {
   encryption: { available: boolean; warning: string | null };
 }
 
-export interface CopilotSessionDto {
-  id: string;
-  projectId: string | null;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface CopilotUsageDto {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  total: number;
-  costTotal: number;
-}
-
-export interface CopilotMessageDto {
-  id: string;
-  role: string;
-  content: string;
-  toolCalls: unknown;
-  usage: CopilotUsageDto | null;
-  createdAt: string;
-}
-
-export interface CopilotApplyActionDto {
-  kind: 'apply_script';
-  projectId: string;
-  versionRelPath: string;
-  label: string;
-  charCount: number;
-}
-
-export type CopilotEventDto =
-  | { type: 'delta'; sessionId: string; text: string }
-  | { type: 'tool_start'; sessionId: string; toolName: string; argsSummary: string }
-  | {
-      type: 'tool_end';
-      sessionId: string;
-      toolName: string;
-      status: 'ok' | 'error';
-      summary: string;
-      durationMs?: number;
-      applyAction?: CopilotApplyActionDto;
-    }
-  | { type: 'done'; sessionId: string; text: string; usage?: CopilotUsageDto; aborted?: boolean }
-  | { type: 'error'; sessionId: string; code: string; message: string; detail?: string };
-
-export interface CopilotPageContextDto {
-  page: string;
-  projectId?: string | null;
-  accountId?: string | null;
-}
-
-export interface CopilotSendDto {
-  sessionId: string;
-  text: string;
-  pageContext: CopilotPageContextDto;
-}
-
 export type ReferenceSourceDto = 'manual' | 'csv' | 'json' | 'deepseek_search' | 'url_fetch';
 
 export interface DeconstructResultDto {
@@ -1657,17 +1596,6 @@ export interface MediadeskApi {
     readVersion(projectId: string, relPath: string): Promise<IpcResult<{ content: string }>>;
     applyVersion(projectId: string, relPath: string): Promise<IpcResult<SaveScriptResultDto>>;
   };
-  copilot: {
-    startSession(input: {
-      projectId?: string | null;
-      title?: string;
-    }): Promise<IpcResult<CopilotSessionDto>>;
-    sessions(projectId?: string | null): Promise<IpcResult<CopilotSessionDto[]>>;
-    history(sessionId: string): Promise<IpcResult<CopilotMessageDto[]>>;
-    send(input: CopilotSendDto): Promise<IpcResult<{ completed: boolean }>>;
-    abort(sessionId: string): Promise<IpcResult<{ aborted: boolean }>>;
-    onEvent(callback: (event: CopilotEventDto) => void): () => void;
-  };
   materials: {
     importLaowangba(input: {
       dir: string;
@@ -1867,12 +1795,6 @@ export const IPC = {
   scriptVersions: 'script:versions',
   scriptReadVersion: 'script:read-version',
   scriptApplyVersion: 'script:apply-version',
-  copilotStartSession: 'copilot:start-session',
-  copilotSessions: 'copilot:sessions',
-  copilotHistory: 'copilot:history',
-  copilotSend: 'copilot:send',
-  copilotAbort: 'copilot:abort',
-  copilotEvent: 'copilot:event',
   settingsDeepseekTools: 'settings:deepseek-tools',
   settingsSaveDeepseekTools: 'settings:save-deepseek-tools',
   radarList: 'radar:list',

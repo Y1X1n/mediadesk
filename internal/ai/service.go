@@ -26,7 +26,6 @@ type Service struct {
 	Store    *store.Store
 	Secrets  *store.Secrets
 	UserData string
-	OnEvent  func(map[string]any)
 	// OnOAuthEvent forwards subscription OAuth progress events to the
 	// renderer bridge (kind "oauth"). Set by the API server wiring.
 	OnOAuthEvent func(requestID, providerID string, event map[string]any)
@@ -63,12 +62,6 @@ func (s *Service) Abort(key string) bool {
 		return true
 	}
 	return false
-}
-
-func (s *Service) emit(event map[string]any) {
-	if s.OnEvent != nil {
-		s.OnEvent(event)
-	}
 }
 
 // --- project helpers ---

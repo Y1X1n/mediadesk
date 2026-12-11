@@ -15,7 +15,7 @@ import (
 )
 
 // Broadcast sends an event payload to all connected bridge subscribers.
-// Kinds: "copilot" | "writing" | "portal" | "oauth".
+// Kinds: "writing" | "portal" | "oauth".
 func (s *Server) Broadcast(kind string, event any) {
 	payload, err := json.Marshal(map[string]any{"kind": kind, "event": event})
 	if err != nil {
@@ -34,10 +34,6 @@ func (s *Server) Broadcast(kind string, event any) {
 			// drop for slow subscribers rather than blocking the producer
 		}
 	}
-}
-
-func (s *Server) BroadcastCopilot(event map[string]any) {
-	s.Broadcast("copilot", event)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

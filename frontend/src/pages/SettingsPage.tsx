@@ -471,7 +471,7 @@ export function SettingsPage(): ReactNode {
                     </option>
                   ))}
                 </select>
-                <div className="field-hint">决定副驾、写稿、拆解与剪辑重排默认使用的模型。</div>
+                <div className="field-hint">决定写稿、拆解等 AI 功能默认使用的模型。</div>
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="model-utility">

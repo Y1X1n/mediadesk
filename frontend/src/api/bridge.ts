@@ -64,7 +64,6 @@ function subscribe(kind: string, callback: (event: never) => void): () => void {
 }
 
 function eventKindFor(path: string): string | null {
-  if (path === 'copilot.onEvent') return 'copilot';
   if (path === 'writing.onVariantEvent') return 'writing';
   if (path === 'portal.onSessionChanged') return 'portal';
   if (path === 'settings.onProviderOAuthEvent') return 'oauth';

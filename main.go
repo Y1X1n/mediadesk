@@ -117,7 +117,6 @@ func main() {
 		Analytics:   analyticsSvc,
 	}
 	srv.AI = aiSvc
-	aiSvc.OnEvent = srv.BroadcastCopilot
 	aiSvc.OnOAuthEvent = func(requestID, providerID string, event map[string]any) {
 		evt := map[string]any{}
 		for k, v := range event {

@@ -46,11 +46,6 @@ interface AppContextValue {
   activeProjectId: string | null;
   activeProject: ProjectDto | null;
   setActiveProjectId: (id: string | null) => void;
-  copilotOpen: boolean;
-  setCopilotOpen: Dispatch<SetStateAction<boolean>>;
-  toggleCopilot: () => void;
-  copilotPreset: string | null;
-  setCopilotPreset: (text: string | null) => void;
   scriptRevision: number;
   markScriptChanged: () => void;
   refreshAll: () => Promise<void>;
@@ -78,8 +73,6 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [loading, setLoading] = useState(true);
   const [activeAccountId, setActiveAccountId] = useState<string | 'all'>('all');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [copilotOpen, setCopilotOpen] = useState(false);
-  const [copilotPreset, setCopilotPreset] = useState<string | null>(null);
   const [scriptRevision, setScriptRevision] = useState(0);
   const [pendingBreakdownRefId, setPendingBreakdownRefId] = useState<string | null>(null);
 
@@ -149,19 +142,6 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     // 初始化只执行一次；refresh 函数本身稳定。
   }, []);
 
-  useEffect(() => {
-    const handler = (event: KeyboardEvent): void => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'l') {
-        event.preventDefault();
-        setCopilotOpen((open) => !open);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => {
-      window.removeEventListener('keydown', handler);
-    };
-  }, []);
-
   const visibleProjects =
     activeAccountId === 'all'
       ? projects
@@ -195,10 +175,6 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     setScriptRevision((value) => value + 1);
   }, []);
 
-  const toggleCopilot = useCallback(() => {
-    setCopilotOpen((open) => !open);
-  }, []);
-
   return (
     <AppContext.Provider
       value={{
@@ -215,11 +191,6 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         activeProjectId,
         activeProject,
         setActiveProjectId,
-        copilotOpen,
-        setCopilotOpen,
-        toggleCopilot,
-        copilotPreset,
-        setCopilotPreset,
         scriptRevision,
         markScriptChanged,
         refreshAll,

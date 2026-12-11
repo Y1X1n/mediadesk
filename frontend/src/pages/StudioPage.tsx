@@ -103,8 +103,6 @@ export function StudioPage(): ReactNode {
     setPage,
     openStudio,
     refreshProjects,
-    setCopilotOpen,
-    setCopilotPreset,
     markScriptChanged,
   } = useApp();
   const toast = useToast();
@@ -554,18 +552,6 @@ export function StudioPage(): ReactNode {
         <Icon name="file" size={13} />
         提词 / 清单
       </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={activeProjectId === null}
-        onClick={() => {
-          setCopilotOpen(true);
-          setCopilotPreset('请先读取当前项目主稿，再给我 3 个不同切入角的改写建议。');
-        }}
-      >
-        <Icon name="panel-right" size={13} />
-        交给副驾
-      </Button>
     </>
   );
 
@@ -729,7 +715,7 @@ export function StudioPage(): ReactNode {
               placeholder={
                 loading
                   ? '正在载入稿件…'
-                  : '在这里直接写稿，或点「AI 生成 3 版」让副驾写入不同切入角。'
+                  : '在这里直接写稿，或点「AI 生成 3 版」生成不同切入角版本。'
               }
               onChange={(event) => {
                 setContent(event.target.value);

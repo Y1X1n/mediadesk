@@ -6,10 +6,8 @@ import { NAV_GROUPS, breadcrumb } from '../navigation';
 
 export function Layout({
   children,
-  copilot,
 }: {
   children: ReactNode;
-  copilot?: ReactNode;
 }): ReactNode {
   const {
     page,
@@ -18,8 +16,6 @@ export function Layout({
     activeAccountId,
     setActiveAccountId,
     catalog,
-    copilotOpen,
-    toggleCopilot,
   } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const anyConfigured = catalog?.providers.some((provider) => provider.configured) ?? false;
@@ -144,21 +140,10 @@ export function Layout({
               <span className={`status-dot ${anyConfigured ? 'is-on' : 'is-off'}`} />
               {anyConfigured ? '模型已连接' : '未配置模型'}
             </button>
-            <button
-              type="button"
-              data-testid="copilot-toggle"
-              className={`btn btn-ghost btn-sm copilot-toggle${copilotOpen ? ' is-active' : ''}`}
-              onClick={toggleCopilot}
-              title="AI 副驾 (Ctrl+L)"
-            >
-              <Icon name="panel-right" size={14} />
-              AI 副驾 (Ctrl+L)
-            </button>
           </div>
         </header>
         <div className="main-body">{children}</div>
       </main>
-      {copilot ?? null}
     </div>
   );
 }

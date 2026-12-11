@@ -3,9 +3,6 @@ import { Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './state/AppContext';
 import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
-const CopilotDrawer = lazy(() =>
-  import('./components/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer })),
-);
 const HomeOverviewPage = lazy(() => import('./pages/HomeOverviewPage').then((m) => ({ default: m.HomeOverviewPage })));
 const SelfMediaDataPage = lazy(() => import('./pages/SelfMediaDataPage').then((m) => ({ default: m.SelfMediaDataPage })));
 const DiscoverMaterialsPage = lazy(() => import('./pages/DiscoverMaterialsPage').then((m) => ({ default: m.DiscoverMaterialsPage })));
@@ -26,7 +23,7 @@ const AccountsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ de
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 function Shell(): ReactNode {
-  const { page, copilotOpen } = useApp();
+  const { page } = useApp();
   const main = (
     <>
       {page === 'home' ? <HomeOverviewPage /> : null}
@@ -51,15 +48,7 @@ function Shell(): ReactNode {
     </>
   );
   return (
-    <Layout
-      copilot={
-        copilotOpen ? (
-          <Suspense fallback={null}>
-            <CopilotDrawer />
-          </Suspense>
-        ) : null
-      }
-    >
+    <Layout>
       <Suspense
         fallback={
           <div className="text-sm muted" style={{ padding: 24 }}>

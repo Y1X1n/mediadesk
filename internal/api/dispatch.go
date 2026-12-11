@@ -370,16 +370,6 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaClearJianyingRoot(w)
 	case "media.openPath":
 		s.handleMediaOpenPath(w, args)
-	case "copilot.startSession":
-		s.handleCopilotStartSession(w, args)
-	case "copilot.sessions":
-		s.handleCopilotSessions(w, args)
-	case "copilot.history":
-		s.handleCopilotHistory(w, args)
-	case "copilot.send":
-		s.handleCopilotSend(w, args)
-	case "copilot.abort":
-		s.handleCopilotAbort(w, args)
 	case "writing.variants":
 		s.handleWritingVariants(w, args)
 	case "writing.abort":
