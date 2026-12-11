@@ -360,6 +360,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleTestProvider(w, args)
 	case "settings.startProviderOAuth":
 		s.handleStartProviderOAuth(w, args)
+	case "settings.importCodexLogin":
+		s.handleImportCodexLogin(w, args)
 	case "settings.submitProviderOAuthInput":
 		s.handleSubmitProviderOAuthInput(w, args)
 	case "settings.logoutProvider":

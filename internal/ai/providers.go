@@ -62,7 +62,7 @@ var builtinProviders = []ProviderConfig{
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", APIType: "openai", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
 	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", APIType: "openai", Models: []string{"gpt-4o-mini", "gpt-4o"}},
 	{ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", APIType: "anthropic", Models: []string{"claude-sonnet-4-5"}},
-	{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", APIType: "codex", Models: []string{"gpt-5-codex"}},
+	{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", APIType: "codex", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
 	{ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", APIType: "google", Models: []string{"gemini-2.0-flash"}},
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", APIType: "openai", Models: []string{}},
 }

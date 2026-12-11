@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -248,5 +250,53 @@ func TestEnsureOAuthAccessEarlyRefreshAndPermanentClear(t *testing.T) {
 	}
 	if _, ok := svc.Secrets.Get("openai-codex"); ok {
 		t.Fatal("dead credential must be deleted after invalid_grant")
+	}
+}
+
+func TestAdoptExistingCodexLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := &Service{Store: st, Secrets: store.NewSecrets(t.TempDir()), UserData: t.TempDir()}
+
+	// 缺文件 -> 明确错误
+	if _, err := svc.AdoptExistingCodexLogin(); err == nil {
+		t.Fatal("missing ~/.codex/auth.json must error")
+	}
+	// 写入假登录文件（JWT 带 exp）
+	exp := time.Now().Add(2 * time.Hour).Unix()
+	access := fakeJWT(map[string]any{
+		"exp":                         float64(exp),
+		"https://api.openai.com/auth": map[string]any{"chatgpt_account_id": "acct-adopt"},
+	})
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	doc := map[string]any{"tokens": map[string]any{
+		"access_token": access, "refresh_token": "adopt-refresh", "account_id": "acct-adopt",
+	}}
+	data, _ := json.Marshal(doc)
+	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	imported, err := svc.AdoptExistingCodexLogin()
+	if err != nil || !imported {
+		t.Fatalf("adopt: %v imported=%v", err, imported)
+	}
+	entry, ok := svc.Secrets.Get("openai-codex")
+	if !ok || entry["type"] != "oauth" || entry["access"] != access || entry["accountId"] != "acct-adopt" {
+		t.Fatalf("adopted entry: %v", entry)
+	}
+	if expMS := oauthEntryExpiresMS(entry); expMS != exp*1000 {
+		t.Fatalf("expires from JWT exp: got %d want %d", expMS, exp*1000)
+	}
+	// 凭据状态应报 oauth
+	cfg, authType, _ := svc.CredentialStatus("openai-codex")
+	if !cfg || authType != "oauth" {
+		t.Fatalf("status after adopt: %v %q", cfg, authType)
 	}
 }

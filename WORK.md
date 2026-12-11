@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 20 完成：订阅 OAuth 原生实现，Anthropic 登录流程已实机拉起待用户在浏览器完成授权）
+- **当前活动里程碑**：无（里程碑 22 完成：本机 Codex 登录态平移接入，openai-codex 供应商真实调用通过）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -37,6 +37,7 @@
 - [x] 里程碑 19：剩余大文件拆分（纯搬迁、行为零变更）：后端 `radar.go` 1006→五文件（references/radar/discover/topics/angles）、`publish.go` 918→`wechat.go`+`publish.go`；前端设置页 1628→1131（抽 UpdateBanner/DeepseekTools/Asr/Mcp/Feishu 五组件至 `components/settings/`）、发布页 1326→1161（抽 MaitianExportPanel/EpisodeReviewsPanel 至 `components/publish/`）；tsc + `make check` 全绿（2026-12-11 验收通过）
 - [x] 里程碑 20：订阅 OAuth 原生实现：凭据以 oauth 条目存本地 secrets（0600）、PKCE S256、回环回调服务（Anthropic 53692 / Codex 1455，端口占用顺延）+手动粘码双通道、Codex 设备码轮询、结构化进度事件（oauth kind WS）、catalog 正确报 supportsOAuth/authType、Resolve 自动刷新临期令牌；Anthropic 用 Bearer+oauth beta 头接入既有调用路径，新增 openai-codex 内置厂商与 Responses 完成路径（accountId 取自 JWT）；单测覆盖 PKCE 向量/回调/交换与刷新 mock/JWT 提取/目录守卫（2026-12-11 代码验收通过，Anthropic 实机登录待用户浏览器授权后确认落库）
 - [x] 里程碑 21：OAuth 对齐主流实现（对照 pi-mono/Codex CLI/Gemini CLI 公开做法后用自有代码改写细节）：到期前 60 秒主动刷新（Codex 官方为 5 分钟窗口，Anthropic 沿用存储时 -5 分钟 skew）、刷新被永久拒绝（400/401）自动清除死凭据回落未配置、退出登录先吊销令牌再删凭据；Gemini 订阅 OAuth 不接入（其令牌面向 Code Assist 专用后端而非现有 Google 调用路径）维持 API Key（2026-12-11 验收通过）
+- [x] 里程碑 22：本机 Codex 登录态平移（参考喜鹊 magpie 发现本机 sign-in 的做法）：`settings.importCodexLogin` 只读本地文件 `~/.codex/auth.json`（不碰钥匙串）平移为 oauth 凭据（过期时间取 JWT exp）；Codex 后端强制流式 → SSE 消费实现（delta 文本 + completed 兜底工具调用/用量）、max_output_tokens 下限钳制 16、内置模型更新为当前目录（gpt-6.2-astra 等）；真实验证：导入成功且 catalog 报 oauth/configured，`settings.testProvider` 对 openai-codex 真实调用返回 ok（样本 OK，延迟 3.8s）（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）

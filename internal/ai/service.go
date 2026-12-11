@@ -314,11 +314,11 @@ func (s *Service) TestProvider(ctx context.Context, providerID, modelID string) 
 		if mid == "" {
 			return nil, fmt.Errorf("供应商 %s 没有可用模型，请先填写自定义模型列表。", providerID)
 		}
-		key := s.Secrets.KeyOf(providerID)
+		key, authType, accountID := s.providerCredential(providerID)
 		if strings.TrimSpace(key) == "" {
-			return nil, fmt.Errorf("供应商 %s 尚未配置 API Key。", providerID)
+			return nil, fmt.Errorf("供应商 %s 尚未配置 API Key 或 OAuth 登录。", providerID)
 		}
-		resolved = ResolvedModel{Provider: p, ModelID: mid, APIKey: key}
+		resolved = ResolvedModel{Provider: p, ModelID: mid, APIKey: key, AuthType: authType, AccountID: accountID}
 	} else {
 		r, err := s.Resolve("chat")
 		if err != nil {

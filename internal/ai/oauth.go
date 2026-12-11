@@ -13,7 +13,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -861,3 +863,57 @@ func (s *Service) RevokeOAuthIfAny(providerID string) {
 
 var anthropicRevokeURL = "https://platform.claude.com/v1/oauth/revoke"
 var codexRevokeURL = "https://auth.openai.com/oauth/revoke"
+
+// AdoptExistingCodexLogin imports the machine-local Codex CLI sign-in
+// (~/.codex/auth.json, plain file) into our credential store, the same
+// discovery pattern local agent gateways use. File-to-file only: no OS
+// keychain access. The stored entry then refreshes through the normal
+// OAuth refresh path.
+func (s *Service) AdoptExistingCodexLogin() (bool, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return false, fmt.Errorf("无法确定主目录")
+	}
+	path := filepath.Join(home, ".codex", "auth.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("未找到本机 Codex 登录文件（~/.codex/auth.json），请先在 Codex CLI 里完成登录")
+	}
+	var doc struct {
+		Tokens struct {
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+			AccountID    string `json:"account_id"`
+		} `json:"tokens"`
+	}
+	if json.Unmarshal(data, &doc) != nil || strings.TrimSpace(doc.Tokens.AccessToken) == "" {
+		return false, fmt.Errorf("Codex 登录文件里没有可用令牌")
+	}
+	accountID := doc.Tokens.AccountID
+	if accountID == "" {
+		accountID = codexAccountID(doc.Tokens.AccessToken)
+	}
+	if accountID == "" {
+		return false, fmt.Errorf("Codex 登录文件缺少账号 ID")
+	}
+	if err := saveOAuthEntry(s, "openai-codex", doc.Tokens.AccessToken, doc.Tokens.RefreshToken, jwtExpiryMS(doc.Tokens.AccessToken), accountID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func jwtExpiryMS(token string) int64 {
+	payload := decodeJWTPayload(token)
+	if payload == nil {
+		return 0
+	}
+	switch exp := payload["exp"].(type) {
+	case float64:
+		return int64(exp) * 1000
+	case string:
+		if n, err := parsePositiveInt(exp); err == nil {
+			return int64(n) * 1000
+		}
+	}
+	return 0
+}

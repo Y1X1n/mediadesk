@@ -59,3 +59,15 @@ func (s *Server) handleSubmitProviderOAuthInput(w http.ResponseWriter, args []js
 	accepted := s.AI.SubmitOAuthInput(promptID, value)
 	writeOK(w, map[string]any{"accepted": accepted})
 }
+
+func (s *Server) handleImportCodexLogin(w http.ResponseWriter, args []json.RawMessage) {
+	if !s.aiOrErr(w) {
+		return
+	}
+	imported, err := s.AI.AdoptExistingCodexLogin()
+	if err != nil {
+		s.writeErr(w, "ERR_PROVIDER_AUTH", s.sanitizeSecrets(err.Error()))
+		return
+	}
+	writeOK(w, map[string]any{"imported": imported})
+}

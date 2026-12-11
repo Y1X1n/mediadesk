@@ -350,6 +350,26 @@ export function SettingsPage(): ReactNode {
             >
               {provider.authType === 'oauth' ? '退出 OAuth' : 'OAuth 订阅登录'}
             </Button>
+            {provider.id === 'openai-codex' && provider.authType !== 'oauth' ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="provider-import-codex"
+                onClick={() => {
+                  void (async () => {
+                    try {
+                      await unwrap(window.mediadesk.settings.importCodexLogin());
+                      await refreshCatalog();
+                      toast.notify('已导入本机 Codex 登录，订阅凭据生效。', 'success');
+                    } catch (error) {
+                      toast.notify(errorMessage(error), 'error');
+                    }
+                  })();
+                }}
+              >
+                导入本机 Codex 登录
+              </Button>
+            ) : null}
           </div>
         ) : null}
         <div className="row">

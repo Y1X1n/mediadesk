@@ -1292,6 +1292,7 @@ export interface MediadeskApi {
       value: string,
     ): Promise<IpcResult<{ accepted: boolean }>>;
     logoutProvider(providerId: string): Promise<IpcResult<{ loggedOut: boolean }>>;
+    importCodexLogin(): Promise<IpcResult<{ imported: boolean }>>;
     onProviderOAuthEvent(callback: (event: ProviderOAuthEventDto) => void): () => void;
     pickWorkspace(): Promise<IpcResult<AppInfoDto>>;
     openWorkspace(): Promise<IpcResult<{ opened: boolean }>>;
