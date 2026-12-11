@@ -577,10 +577,37 @@ func withoutReason(removals []Removal, reason string) []Removal {
 // their original cue so filler cuts can be recomputed with the current word
 // list. Manually edited pieces are treated as new sources and never collapsed.
 func regroupCuesForCleaning(cues []Cue) []Cue {
+	// If any piece in a group was edited or individually toggled, keep every
+	// piece as its own baseline instead of recreating the original cue and
+	// silently undoing the edit/toggle.
+	editedGroups := map[string]bool{}
+	groupTotal := map[string]int{}
+	groupEnabled := map[string]int{}
+	for _, cue := range cues {
+		if cue.GroupID == "" {
+			continue
+		}
+		groupTotal[cue.GroupID]++
+		if cue.Enabled {
+			groupEnabled[cue.GroupID]++
+		}
+		reusable := cue.Original != "" && cue.CleanedText != "" && cue.Text == cue.CleanedText
+		if !reusable {
+			editedGroups[cue.GroupID] = true
+		}
+	}
+	for groupID, total := range groupTotal {
+		if enabled := groupEnabled[groupID]; enabled > 0 && enabled < total {
+			editedGroups[groupID] = true
+		}
+	}
 	order := []string{}
 	groups := map[string][]int{}
 	for i, cue := range cues {
 		reusable := cue.GroupID != "" && cue.Original != "" && cue.CleanedText != "" && cue.Text == cue.CleanedText
+		if editedGroups[cue.GroupID] {
+			reusable = false
+		}
 		key := cue.GroupID
 		if !reusable {
 			key = fmt.Sprintf("\x00%d-%s", i, cue.ID)
@@ -595,6 +622,9 @@ func regroupCuesForCleaning(cues []Cue) []Cue {
 		idxs := groups[key]
 		first := cues[idxs[0]]
 		reusable := first.GroupID != "" && first.Original != "" && first.CleanedText != "" && first.Text == first.CleanedText
+		if editedGroups[first.GroupID] {
+			reusable = false
+		}
 		if !reusable {
 			// Reset identity so a manual edit becomes the new baseline.
 			first.Original = ""
@@ -633,6 +663,24 @@ func regroupCuesForCleaning(cues []Cue) []Cue {
 		})
 	}
 	return out
+}
+
+// breakCueGroup turns a group of cleaned cue pieces into independent cues after
+// a manual delete/edit so a later auto-clean cannot recreate the removed text.
+func breakCueGroup(cues []Cue, groupID string) {
+	if groupID == "" {
+		return
+	}
+	for i := range cues {
+		if cues[i].GroupID != groupID {
+			continue
+		}
+		cues[i].GroupID = ""
+		cues[i].Original = ""
+		cues[i].OriginalStartMs = 0
+		cues[i].OriginalEndMs = 0
+		cues[i].CleanedText = ""
+	}
 }
 
 // SetCueEnabled toggles one cue and rebuilds the cut list.
@@ -683,6 +731,7 @@ func (m *Manager) DeleteCue(projectID, cueID string) (TimelineView, error) {
 		return TimelineView{}, Errf(CodeNotFound, "字幕片段不存在。")
 	}
 	cue := t.Cues[index]
+	breakCueGroup(t.Cues, cue.GroupID)
 	r := ExpandRange(cue.Range(), t.CleanOptions.CutPaddingMs)
 	if c, ok := ClampRange(r, t.SourceDurationMs); ok {
 		t.Removed = append(t.Removed, Removal{Range: c, Reason: ReasonCue})
@@ -716,6 +765,7 @@ func (m *Manager) RemoveCueText(projectID, cueID string, startRune, endRune int)
 	if index < 0 {
 		return TimelineView{}, Errf(CodeNotFound, "字幕片段不存在。")
 	}
+	breakCueGroup(t.Cues, t.Cues[index].GroupID)
 	pieces, removals, err := RemoveCueText(t.Cues[index], startRune, endRune, t.CleanOptions.CutPaddingMs)
 	if err != nil {
 		return TimelineView{}, err

@@ -361,3 +361,48 @@ func TestDefaultTimelineWithoutProbedDurationKeepsTracks(t *testing.T) {
 		t.Fatalf("cutList=%v (nil=%v)", view.CutList, view.CutList == nil)
 	}
 }
+
+func TestAutoCleanAfterDeletingCleanedPieceDoesNotRecreateText(t *testing.T) {
+	mgr, projectID, _ := newEditTestManager(t)
+	noSilence := false
+	yes := true
+	cues := []Cue{{ID: "c1", StartMs: 0, EndMs: 3000, Text: "今天 嗯 很好", Enabled: true}}
+	words := []string{"嗯"}
+	view, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words, Cues: &cues,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Timeline.Cues) != 2 {
+		t.Fatalf("expected split pieces, got %+v", view.Timeline.Cues)
+	}
+	var deletedID string
+	for _, cue := range view.Timeline.Cues {
+		if cue.Text == "很好" {
+			deletedID = cue.ID
+		}
+	}
+	if deletedID == "" {
+		t.Fatalf("missing tail piece: %+v", view.Timeline.Cues)
+	}
+	afterDelete, err := mgr.DeleteCue(projectID, deletedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterDelete.Timeline.Cues) != 1 || afterDelete.Timeline.Cues[0].Text != "今天" {
+		t.Fatalf("delete failed: %+v", afterDelete.Timeline.Cues)
+	}
+	afterClean, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterClean.Timeline.Cues) != 1 || afterClean.Timeline.Cues[0].Text != "今天" {
+		t.Fatalf("deleted text recreated: %+v", afterClean.Timeline.Cues)
+	}
+	if afterClean.Timeline.Stats.OutputDurationMs >= 10000 {
+		t.Fatalf("deleted piece was not cut: %+v", afterClean.Timeline.Stats)
+	}
+}
