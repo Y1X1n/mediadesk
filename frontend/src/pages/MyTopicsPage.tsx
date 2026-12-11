@@ -37,6 +37,8 @@ export function MyTopicsPage(): ReactNode {
   const [items, setItems] = useState<TopicItemDto[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TopicCollectionDto | null>(null);
   const [deletingCollection, setDeletingCollection] = useState(false);
 
@@ -47,6 +49,28 @@ export function MyTopicsPage(): ReactNode {
       toast.notify(errorMessage(error), 'error');
     }
   }, [toast]);
+
+  const togglePicked = (id: string): void => {
+    setPicked((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]));
+  };
+
+  const runBatch = async (): Promise<void> => {
+    if (picked.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const result = await unwrap(window.mediadesk.breakdown.runBatch({ referenceIds: picked }));
+      toast.notify(
+        `批量拆解完成：成功 ${result.succeeded} 条，失败 ${result.failed} 条。`,
+        result.failed > 0 ? 'info' : 'success',
+      );
+      setPicked([]);
+      await loadItems();
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
   const removeCollection = async (): Promise<void> => {
     if (deleteTarget === null) return;
@@ -75,6 +99,7 @@ export function MyTopicsPage(): ReactNode {
         }),
       );
       setItems(rows);
+      setPicked([]);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -212,6 +237,15 @@ export function MyTopicsPage(): ReactNode {
             </select>
             <span className="text-xs muted">共 {items.length} 条 · 缺失指标显示 —
             </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="topics-batch-breakdown"
+              disabled={picked.length === 0 || batchBusy}
+              onClick={() => void runBatch()}
+            >
+              {batchBusy ? '拆解中…' : `批量拆解（${picked.length}）`}
+            </Button>
             {collectionId !== null ? (
               <Button
                 variant="ghost"
@@ -256,7 +290,16 @@ export function MyTopicsPage(): ReactNode {
             <div className="topic-grid">
               {items.map((item) => (
                 <div key={item.id} className="topic-card">
-                  <div className="topic-card-title">{item.title}</div>
+                  <div className="topic-card-title">
+                    <input
+                      type="checkbox"
+                      data-testid={`topic-pick-${item.id}`}
+                      checked={picked.includes(item.id)}
+                      onChange={() => togglePicked(item.id)}
+                      aria-label="选择批量拆解"
+                    />{' '}
+                    {item.title}
+                  </div>
                   <div className="topic-card-meta">
                     <span className="badge is-accent">{item.platform}</span>
                     {item.collectionIds.map((id) => {

@@ -410,6 +410,11 @@ func (s *Server) runBreakdownForReference(ctx context.Context, ref Reference) (m
 	if err != nil {
 		return nil, err
 	}
+	// Auto-deposit angles so a fresh breakdown is immediately usable from
+	// the radar/topcis angle lists. Best-effort: never fail the breakdown.
+	anglesCtx, cancelAngles := context.WithTimeout(context.Background(), 90*time.Second)
+	_, _ = s.AI.ExtractAngles(anglesCtx, ref.ID)
+	cancelAngles()
 	updated, err := s.getReference(ref.ID)
 	if err != nil {
 		return nil, err
@@ -684,4 +689,48 @@ func normalizeTopics(items []any) []any {
 		})
 	}
 	return out
+}
+
+// handleBreakdownRunBatch runs deep breakdowns sequentially for a small
+// batch (max 10), returning per-item results. Angle auto-deposit happens
+// inside runBreakdownForReference.
+func (s *Server) handleBreakdownRunBatch(w http.ResponseWriter, args []json.RawMessage) {
+	if !s.aiOrErr(w) {
+		return
+	}
+	obj := argObject(args, 0)
+	ids := []string{}
+	for _, raw := range anySlice(obj["referenceIds"]) {
+		if id, ok := raw.(string); ok && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择至少一条素材进行批量拆解。")
+		return
+	}
+	if len(ids) > 10 {
+		ids = ids[:10]
+	}
+	results := []map[string]any{}
+	succeeded := 0
+	for _, id := range ids {
+		ref, err := s.getReference(id)
+		if err != nil {
+			results = append(results, map[string]any{"referenceId": id, "ok": false, "error": "素材不存在"})
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+		_, err = s.runBreakdownForReference(ctx, ref)
+		cancel()
+		if err != nil {
+			results = append(results, map[string]any{"referenceId": id, "ok": false, "error": s.sanitizeSecrets(err.Error())})
+			continue
+		}
+		succeeded++
+		results = append(results, map[string]any{"referenceId": id, "ok": true})
+	}
+	writeOK(w, map[string]any{
+		"results": results, "succeeded": succeeded, "failed": len(results) - succeeded,
+	})
 }

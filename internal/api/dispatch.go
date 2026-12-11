@@ -26,6 +26,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleBreakdownSendToCopy(w, args)
 	case "breakdown.analyzeComments":
 		s.handleBreakdownAnalyzeComments(w, args)
+	case "breakdown.runBatch":
+		s.handleBreakdownRunBatch(w, args)
 	case "copy.state":
 		s.handleCopyState(w, args)
 	case "copy.setStep":
@@ -268,6 +270,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleTopicsCreateCollection(w, args)
 	case "topics.deleteCollection":
 		s.handleTopicsDeleteCollection(w, args)
+	case "topics.todayPicks":
+		s.handleTopicsTodayPicks(w, args)
 	case "topics.list":
 		s.handleTopicsList(w, args)
 	case "topics.assign":

@@ -227,6 +227,9 @@ export interface CreateProjectDto {
   title: string;
   accountId?: string | null;
   goal?: string;
+  platform?: string;
+  originMode?: string;
+  sourceRefId?: string | null;
 }
 
 export type ScriptOrigin = 'ai' | 'human' | 'deai' | 'import';
@@ -1145,6 +1148,23 @@ export interface BreakdownSummaryDto {
   sourceUrl: string | null;
   updatedAt: string;
 }
+export interface TodayOutlierWorkDto {
+  id: string;
+  title: string;
+  url: string | null;
+  views: number | null;
+  likes: number | null;
+  publishedAt: string | null;
+  creatorName: string;
+  outlierScore: number | null;
+}
+
+export interface TodayPicksDto {
+  hotspots: NewsItemDto[];
+  lowFanRefs: ReferenceDto[];
+  outlierWorks: TodayOutlierWorkDto[];
+}
+
 export interface TopicCollectionDto {
   id: string;
   name: string;
@@ -1598,6 +1618,13 @@ export interface MediadeskApi {
       referenceId: string;
       text?: string;
     }): Promise<IpcResult<{ analysis: CommentAnalysisDto; stored: boolean }>>;
+    runBatch(input: { referenceIds: string[] }): Promise<
+      IpcResult<{
+        results: Array<{ referenceId: string; ok: boolean; error?: string }>;
+        succeeded: number;
+        failed: number;
+      }>
+    >;
   };
   topics: {
     collections(): Promise<IpcResult<TopicCollectionDto[]>>;
@@ -1612,6 +1639,7 @@ export interface MediadeskApi {
       keyword?: string;
     }): Promise<IpcResult<TopicItemDto[]>>;
     assign(referenceId: string, collectionId: string): Promise<IpcResult<{ assigned: boolean }>>;
+    todayPicks(): Promise<IpcResult<TodayPicksDto>>;
     remove(referenceId: string, collectionId: string): Promise<IpcResult<{ removed: boolean }>>;
   };
   accounts: {

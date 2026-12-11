@@ -216,6 +216,45 @@ export function VideoBreakdownPage(): ReactNode {
     }
   };
 
+  const saveTopicToLibrary = async (title: string, text: string): Promise<void> => {
+    try {
+      await unwrap(window.mediadesk.radar.importText({ title, text }));
+      toast.notify('已加入选题素材库。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const createProjectFromText = async (title: string, content: string): Promise<void> => {
+    if (reference === null) return;
+    setBusy('topic-create');
+    try {
+      const project = await unwrap(
+        window.mediadesk.projects.create({
+          title: title.slice(0, 60),
+          goal: content.slice(0, 200),
+          platform: reference.platform,
+          originMode: 'comment-topic',
+          sourceRefId: reference.id,
+        }),
+      );
+      await unwrap(
+        window.mediadesk.script.save({
+          projectId: project.id,
+          content,
+          origin: 'human',
+          label: '评论选题立项',
+        }),
+      );
+      await refreshProjects();
+      openStudio(project.id);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const analyzeComments = async (): Promise<void> => {
     if (reference === null) return;
     if (commentText.trim().length === 0) {
@@ -693,14 +732,46 @@ export function VideoBreakdownPage(): ReactNode {
                   <div className="analysis-panel" style={{ marginTop: 12 }}>
                     <div className="text-sm">样本 {commentAnalysis.sampleCount} 条</div>
                     {commentAnalysis.painPoints.map((pain) => (
-                      <div key={pain.keyword} className="text-xs">
-                        痛点 {pain.keyword}（{pain.frequencyHint}）：「{pain.representativeQuote}」→{' '}
-                        {pain.angleOpportunity}
+                      <div key={pain.keyword} className="text-xs row" style={{ justifyContent: 'space-between' }}>
+                        <span>
+                          痛点 {pain.keyword}（{pain.frequencyHint}）：「{pain.representativeQuote}」→{' '}
+                          {pain.angleOpportunity}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-testid={`comment-pain-create-${pain.keyword}`}
+                          disabled={busy === 'topic-create'}
+                          onClick={() =>
+                            void createProjectFromText(
+                              pain.keyword,
+                              `${pain.representativeQuote}\n切入角度：${pain.angleOpportunity}`,
+                            )
+                          }
+                        >
+                          去创作室
+                        </Button>
                       </div>
                     ))}
                     {commentAnalysis.unansweredQuestions.map((question) => (
-                      <div key={question.question} className="text-xs">
-                        未答：{question.question} → {question.suggestedVideoTitle}
+                      <div key={question.question} className="text-xs row" style={{ justifyContent: 'space-between' }}>
+                        <span>
+                          未答：{question.question} → {question.suggestedVideoTitle}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-testid="comment-question-create"
+                          disabled={busy === 'topic-create'}
+                          onClick={() =>
+                            void createProjectFromText(
+                              question.suggestedVideoTitle || question.question,
+                              `${question.question}\n建议标题：${question.suggestedVideoTitle}`,
+                            )
+                          }
+                        >
+                          去创作室
+                        </Button>
                       </div>
                     ))}
                     {commentAnalysis.recommendedTopics.map((topic) => (
@@ -708,6 +779,32 @@ export function VideoBreakdownPage(): ReactNode {
                         <div className="deconstruct-label">{topic.title}</div>
                         <div className="text-xs">
                           {topic.hook}｜{topic.whyItWorks}
+                        </div>
+                        <div className="row" style={{ marginTop: 6 }}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid={`comment-topic-save-${topic.title}`}
+                            onClick={() =>
+                              void saveTopicToLibrary(topic.title, `${topic.hook}\n${topic.whyItWorks}`)
+                            }
+                          >
+                            加入选题库
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            data-testid={`comment-topic-create-${topic.title}`}
+                            disabled={busy === 'topic-create'}
+                            onClick={() =>
+                              void createProjectFromText(
+                                topic.title,
+                                `${topic.hook}\n${topic.whyItWorks}`,
+                              )
+                            }
+                          >
+                            去创作室
+                          </Button>
                         </div>
                       </div>
                     ))}
