@@ -210,6 +210,52 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
     ];
   })();
 
+  const coldStartRecord = ((): PublishRecordDto | null => {
+    let best: PublishRecordDto | null = null;
+    let bestTime = 0;
+    for (const record of records) {
+      const raw = record.publishedAt ?? record.createdAt;
+      const t = Date.parse(raw);
+      if (!Number.isNaN(t) && t > bestTime) {
+        bestTime = t;
+        best = record;
+      }
+    }
+    if (best === null) return null;
+    return Date.now() - bestTime < 2 * 3600 * 1000 ? best : null;
+  })();
+  const [coldChecks, setColdChecks] = useState<Record<string, boolean>>(() => {
+    if (coldStartRecord === null) return {};
+    try {
+      const raw = window.localStorage.getItem(`mediadesk.coldstart.${coldStartRecord.id}`);
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    if (coldStartRecord === null) return;
+    try {
+      const raw = window.localStorage.getItem(`mediadesk.coldstart.${coldStartRecord.id}`);
+      setColdChecks(raw ? (JSON.parse(raw) as Record<string, boolean>) : {});
+    } catch {
+      setColdChecks({});
+    }
+    // 只在目标记录变化时重新读取本地提醒状态
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coldStartRecord?.id]);
+
+  const toggleColdCheck = (key: string, checked: boolean): void => {
+    if (coldStartRecord === null) return;
+    const next = { ...coldChecks, [key]: checked };
+    setColdChecks(next);
+    try {
+      window.localStorage.setItem(`mediadesk.coldstart.${coldStartRecord.id}`, JSON.stringify(next));
+    } catch {
+      // localStorage 仅作本机提醒状态，失败不打扰
+    }
+  };
+
   const prepareVideo = useCallback(async () => {
     if (activeProjectId === null) {
       return;
@@ -756,6 +802,39 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
           </div>
         </section>
       )}
+
+      {coldStartRecord !== null ? (
+        <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-coldstart">
+          <div className="card-body">
+            <div className="row-between">
+              <span className="card-title">冷启动窗口（发布后 2 小时）</span>
+              <span className="text-xs muted">
+                {coldStartRecord.projectTitle} · {coldStartRecord.platform}
+              </span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+              {(
+                [
+                  ['reply', '发布后 30 分钟内回复前排评论'],
+                  ['pin', '置顶一条引导讨论（提问或补充信息）'],
+                  ['data1h', '1 小时后看首轮数据：播放 / 完播 / 互动'],
+                  ['data24h', '24 小时决定是否投流放大或改标题封面'],
+                ] as Array<[string, string]>
+              ).map(([key, label]) => (
+                <label key={key} className="text-sm row" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    data-testid={`coldstart-${key}`}
+                    checked={coldChecks[key] === true}
+                    onChange={(event) => toggleColdCheck(key, event.target.checked)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <div className="page-canvas" style={{ display: 'flex', minHeight: 0 }}>
         {tab === 'wechat' ? (
