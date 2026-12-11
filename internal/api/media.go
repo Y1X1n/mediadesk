@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -188,23 +189,22 @@ func probeMediaFile(path, ffprobePath string) (durationMs, width, height *int64,
 	}
 	var parsed struct {
 		Streams []struct {
-			Width     *int64  `json:"width"`
-			Height    *int64  `json:"height"`
-			CodecType string  `json:"codec_type"`
-			Duration  float64 `json:"duration"`
+			Width     *int64 `json:"width"`
+			Height    *int64 `json:"height"`
+			CodecType string `json:"codec_type"`
+			// ffprobe emits duration as a JSON string ("8.000000") in most
+			// builds, but some return a number; accept both.
+			Duration any `json:"duration"`
 		} `json:"streams"`
 		Format struct {
-			Duration float64 `json:"duration"`
+			Duration any `json:"duration"`
 		} `json:"format"`
 	}
 	if json.Unmarshal(out, &parsed) != nil {
 		return nil, nil, nil, meta
 	}
 	meta["probed"] = true
-	var durSeconds float64
-	if parsed.Format.Duration > 0 {
-		durSeconds = parsed.Format.Duration
-	}
+	durSeconds := jsonSeconds(parsed.Format.Duration)
 	for _, st := range parsed.Streams {
 		if st.Width != nil && width == nil {
 			width = st.Width
@@ -212,8 +212,8 @@ func probeMediaFile(path, ffprobePath string) (durationMs, width, height *int64,
 		if st.Height != nil && height == nil {
 			height = st.Height
 		}
-		if durSeconds == 0 && st.Duration > 0 {
-			durSeconds = st.Duration
+		if durSeconds == 0 {
+			durSeconds = jsonSeconds(st.Duration)
 		}
 	}
 	if durSeconds > 0 {
@@ -221,6 +221,20 @@ func probeMediaFile(path, ffprobePath string) (durationMs, width, height *int64,
 		durationMs = &ms
 	}
 	return durationMs, width, height, meta
+}
+
+// jsonSeconds accepts ffprobe's string-or-number duration representation.
+func jsonSeconds(v any) float64 {
+	switch value := v.(type) {
+	case float64:
+		return value
+	case string:
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err == nil {
+			return parsed
+		}
+	}
+	return 0
 }
 
 func uniqueFileName(dir, fileName string) string {

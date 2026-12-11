@@ -75,6 +75,7 @@ func rootHandler(apiHandler http.Handler) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", apiHandler)
 	mux.Handle("/media-covers/", apiHandler)
+	mux.Handle("/project-media/", apiHandler)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(r.URL.Path, "/")
 		if clean != "" {

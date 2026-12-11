@@ -4,6 +4,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
@@ -16,13 +17,16 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
+	"mediadesk-go/internal/edit"
 	"mediadesk-go/internal/store"
 )
 
 type Manager struct {
 	Store   *store.Store
 	Secrets *store.Secrets
+	Edit    *edit.Manager
 
 	mu       sync.Mutex
 	server   *http.Server
@@ -31,7 +35,14 @@ type Manager struct {
 }
 
 func NewManager(st *store.Store, secrets *store.Secrets) *Manager {
-	return &Manager{Store: st, Secrets: secrets}
+	return &Manager{Store: st, Secrets: secrets, Edit: edit.NewManager(st)}
+}
+
+func (m *Manager) editManager() *edit.Manager {
+	if m.Edit == nil {
+		m.Edit = edit.NewManager(m.Store)
+	}
+	return m.Edit
 }
 
 // Apply starts or stops the server to match the saved MCP configuration.
@@ -173,6 +184,9 @@ func toolDefinitions() []map[string]any {
 	}
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "number"}
+	boolean := map[string]any{"type": "boolean"}
+	obj := map[string]any{"type": "object", "additionalProperties": true}
+	arr := map[string]any{"type": "array", "items": map[string]any{}}
 	return []map[string]any{
 		{"name": "list_references", "description": "列出参考素材条目（可按关键词过滤）", "inputSchema": schema(map[string]any{"keyword": str, "source": str, "limit": num})},
 		{"name": "resolve_link", "description": "解析分享链接为结构化内容（里程碑 5 接入解析服务）", "inputSchema": schema(map[string]any{"url": str}, "url")},
@@ -182,6 +196,21 @@ func toolDefinitions() []map[string]any {
 		{"name": "read_script", "description": "读取项目主稿内容", "inputSchema": schema(map[string]any{"projectId": str}, "projectId")},
 		{"name": "save_draft_version", "description": "把给定内容保存为项目的一个新版本快照", "inputSchema": schema(map[string]any{"projectId": str, "content": str, "label": str}, "projectId", "content")},
 		{"name": "create_card_deck", "description": "为项目创建贴图卡片组（封面页）", "inputSchema": schema(map[string]any{"projectId": str, "themeId": str, "title": str}, "projectId")},
+		{"name": "get_edit_timeline", "description": "读取项目剪辑时间线（轨/片段/字幕/清理与渲染设置），返回 timeline、cutList 与 outputCues", "inputSchema": schema(map[string]any{"projectId": str}, "projectId")},
+		{"name": "update_edit_timeline", "description": "更新项目剪辑时间线。可传完整 timeline，或只传 cues/removed/silences/cleanOptions/subtitleStyle/render；默认重建 cut list，rebuild=false 时保留显式 clips", "inputSchema": schema(map[string]any{
+			"projectId": str, "timeline": obj, "cues": arr, "removed": arr, "silences": arr,
+			"cleanOptions": obj, "subtitleStyle": obj, "render": obj, "rebuild": boolean,
+		}, "projectId")},
+		{"name": "auto_clean_transcript", "description": "按词表去口癖并可选 ffmpeg silencedetect 去静音，重建 cut list 并返回清理前后时长", "inputSchema": schema(map[string]any{
+			"projectId": str, "removeFillers": boolean, "removeSilence": boolean,
+			"fillerWords": arr, "silenceThresholdDb": num, "silenceMinDurationMs": num,
+			"silencePaddingMs": num, "fillerPaddingMs": num, "minClipMs": num, "joinGapMs": num,
+			"cues": arr,
+		}, "projectId")},
+		{"name": "render_timeline", "description": "按 cut list 渲染 MP4（H.264/AAC，默认 1080p，可选 ASS 烧录字幕），同步等待完成并返回输出路径", "inputSchema": schema(map[string]any{
+			"projectId": str, "width": num, "height": num, "fps": num, "crf": num,
+			"preset": str, "burnSubtitles": boolean, "outputName": str,
+		}, "projectId")},
 	}
 }
 
@@ -298,9 +327,105 @@ func (m *Manager) callTool(name string, args map[string]any) (string, bool) {
 		return m.saveDraftVersion(args)
 	case "create_card_deck":
 		return m.createCardDeck(args)
+	case "get_edit_timeline":
+		projectID := argStr(args, "projectId")
+		t, err := m.editManager().GetTimeline(projectID)
+		if err != nil {
+			return err.Error(), true
+		}
+		return jsonText(edit.View(t)), false
+	case "update_edit_timeline":
+		return m.updateEditTimeline(args)
+	case "auto_clean_transcript":
+		return m.autoCleanTranscript(args)
+	case "render_timeline":
+		return m.renderTimeline(args)
 	default:
 		return "未知工具: " + name, true
 	}
+}
+
+func decodeInto(v any, out any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, out)
+}
+
+func (m *Manager) updateEditTimeline(args map[string]any) (string, bool) {
+	projectID := argStr(args, "projectId")
+	if projectID == "" {
+		return "缺少 projectId", true
+	}
+	tl, err := m.editManager().GetTimeline(projectID)
+	if err != nil {
+		return err.Error(), true
+	}
+	if raw, ok := args["timeline"]; ok {
+		if err := decodeInto(raw, &tl); err != nil {
+			return "timeline 不是合法的时间线对象: " + err.Error(), true
+		}
+	} else {
+		for key, target := range map[string]any{
+			"cues":          &tl.Cues,
+			"removed":       &tl.Removed,
+			"silences":      &tl.Silences,
+			"cleanOptions":  &tl.CleanOptions,
+			"subtitleStyle": &tl.SubtitleStyle,
+			"render":        &tl.Render,
+		} {
+			if raw, ok := args[key]; ok {
+				if err := decodeInto(raw, target); err != nil {
+					return key + " 格式不合法: " + err.Error(), true
+				}
+			}
+		}
+	}
+	tl.ProjectID = projectID
+	rebuild := true
+	if v, ok := args["rebuild"].(bool); ok {
+		rebuild = v
+	}
+	saved, err := m.editManager().UpdateTimeline(tl, rebuild)
+	if err != nil {
+		return err.Error(), true
+	}
+	return jsonText(edit.View(saved)), false
+}
+
+func (m *Manager) autoCleanTranscript(args map[string]any) (string, bool) {
+	projectID := argStr(args, "projectId")
+	if projectID == "" {
+		return "缺少 projectId", true
+	}
+	var req edit.CleanRequest
+	if err := decodeInto(args, &req); err != nil {
+		return "参数不合法: " + err.Error(), true
+	}
+	view, err := m.editManager().AutoClean(projectID, req)
+	if err != nil {
+		return err.Error(), true
+	}
+	return jsonText(view), false
+}
+
+func (m *Manager) renderTimeline(args map[string]any) (string, bool) {
+	projectID := argStr(args, "projectId")
+	if projectID == "" {
+		return "缺少 projectId", true
+	}
+	var opts edit.RenderOptions
+	if err := decodeInto(args, &opts); err != nil {
+		return "参数不合法: " + err.Error(), true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	result, err := m.editManager().RenderTimeline(ctx, projectID, opts, nil)
+	if err != nil {
+		return err.Error(), true
+	}
+	return jsonText(result), false
 }
 
 func jsonText(v any) string {

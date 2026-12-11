@@ -390,6 +390,30 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaRefreshTools(w)
 	case "media.openPath":
 		s.handleMediaOpenPath(w, args)
+	case "timeline.get":
+		s.handleTimelineGet(w, args)
+	case "timeline.save":
+		s.handleTimelineSave(w, args)
+	case "timeline.setSource":
+		s.handleTimelineSetSource(w, args)
+	case "timeline.autoClean":
+		s.handleTimelineAutoClean(w, args)
+	case "timeline.setCueEnabled":
+		s.handleTimelineSetCueEnabled(w, args)
+	case "timeline.deleteCue":
+		s.handleTimelineDeleteCue(w, args)
+	case "timeline.removeCueText":
+		s.handleTimelineRemoveCueText(w, args)
+	case "timeline.exportSrt":
+		s.handleTimelineExportSrt(w, args)
+	case "timeline.presets":
+		s.handleTimelinePresets(w, args)
+	case "timeline.render":
+		s.handleTimelineRender(w, args)
+	case "timeline.renderStatus":
+		s.handleTimelineRenderStatus(w, args)
+	case "timeline.cancelRender":
+		s.handleTimelineCancelRender(w, args)
 	case "writing.variants":
 		s.handleWritingVariants(w, args)
 	case "writing.abort":
