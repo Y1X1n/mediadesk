@@ -1,7 +1,10 @@
 // Package numparse holds the shared Chinese-magnitude number parsing used
-// across collectors and the API layer. Two entry semantics are kept:
-// Compact (extract-first-number, rounding) for messy page text, and Strict
-// (whole-string suffix, truncating) for trusted CSV cells.
+// across collectors and the API layer. Four entry points are kept:
+// Compact (extract-first-number, rounding) for messy page text, Strict
+// (whole-string suffix, truncating) for trusted CSV cells, Truncate
+// (suffix-then-Sscan tolerance, truncating) for legacy collector cells,
+// and LeadingToken (leading numeric token with trailing unit) for
+// follower-stat strings scraped from page text.
 package numparse
 
 import (

@@ -77,6 +77,8 @@ func parseCountToken(text string) *int64 {
 	return numparse.LeadingToken(text)
 }
 
+// ---------- Douyin ----------
+
 type douyinSnapshot struct {
 	Error     string                   `json:"error"`
 	Videos    []analytics.CollectedRow `json:"videos"`
