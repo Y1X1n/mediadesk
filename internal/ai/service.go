@@ -341,7 +341,7 @@ func (s *Service) TestProvider(ctx context.Context, providerID, modelID string) 
 			return nil, fmt.Errorf("供应商 %s 没有可用模型，请先填写自定义模型列表。", providerID)
 		}
 		key, authType, accountID := s.providerCredential(providerID)
-		if strings.TrimSpace(key) == "" {
+		if strings.TrimSpace(key) == "" && !p.NoKeyAllowed {
 			return nil, fmt.Errorf("供应商 %s 尚未配置 API Key 或 OAuth 登录。", providerID)
 		}
 		resolved = ResolvedModel{Provider: p, ModelID: mid, APIKey: key, AuthType: authType, AccountID: accountID}

@@ -83,6 +83,52 @@ var builtinProviderDefs = []ProviderDef{
 		ID: "openrouter", DisplayName: "OpenRouter", AuthType: "api-key",
 		DefaultBaseURL: "https://openrouter.ai/api/v1", Protocol: "openai-completions",
 	},
+	{
+		ID: "dashscope", DisplayName: "通义千问 (DashScope)", AuthType: "api-key",
+		DefaultBaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("qwen-plus"), chatModel("qwen-turbo"), chatModel("qwen-max")},
+	},
+	{
+		ID: "zhipu", DisplayName: "智谱 GLM", AuthType: "api-key",
+		DefaultBaseURL: "https://open.bigmodel.cn/api/paas/v4", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("glm-4-flash"), chatModel("glm-4-plus")},
+	},
+	{
+		ID: "moonshot", DisplayName: "Kimi (Moonshot)", AuthType: "api-key",
+		DefaultBaseURL: "https://api.moonshot.cn/v1", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("moonshot-v1-8k"), chatModel("moonshot-v1-32k")},
+	},
+	{
+		ID: "siliconflow", DisplayName: "SiliconFlow", AuthType: "api-key",
+		DefaultBaseURL: "https://api.siliconflow.cn/v1", Protocol: "openai-completions",
+	},
+	{
+		ID: "groq", DisplayName: "Groq", AuthType: "api-key",
+		DefaultBaseURL: "https://api.groq.com/openai/v1", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("llama-3.3-70b-versatile"), chatModel("llama-3.1-8b-instant")},
+	},
+	{
+		ID: "mistral", DisplayName: "Mistral", AuthType: "api-key",
+		DefaultBaseURL: "https://api.mistral.ai/v1", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("mistral-large-latest"), chatModel("mistral-small-latest")},
+	},
+	{
+		ID: "together", DisplayName: "Together AI", AuthType: "api-key",
+		DefaultBaseURL: "https://api.together.xyz/v1", Protocol: "openai-completions",
+	},
+	{
+		ID: "fireworks", DisplayName: "Fireworks AI", AuthType: "api-key",
+		DefaultBaseURL: "https://api.fireworks.ai/inference/v1", Protocol: "openai-completions",
+	},
+	{
+		ID: "minimax", DisplayName: "MiniMax", AuthType: "api-key",
+		DefaultBaseURL: "https://api.minimax.chat/v1", Protocol: "openai-completions",
+		Models: []ModelDef{chatModel("abab6.5s-chat")},
+	},
+	{
+		ID: "ollama", DisplayName: "Ollama (本地)", AuthType: "none",
+		DefaultBaseURL: "http://localhost:11434/v1", Protocol: "openai-completions",
+	},
 }
 
 // BuiltinProviderDef looks up a builtin definition by id.
@@ -117,11 +163,12 @@ func (d ProviderDef) entry() ProviderConfig {
 		models = append(models, m.ID)
 	}
 	entry := ProviderConfig{
-		Headers: sanitizeProviderHeaders(d.Headers),
-		Source:  "builtin",
-		ID:      d.ID,
-		Name:    d.DisplayName,
-		BaseURL: d.DefaultBaseURL,
+		NoKeyAllowed: d.AuthType == "none",
+		Headers:      sanitizeProviderHeaders(d.Headers),
+		Source:       "builtin",
+		ID:           d.ID,
+		Name:         d.DisplayName,
+		BaseURL:      d.DefaultBaseURL,
 		// Protocol is the wire protocol name (see ProviderConfig).
 		Protocol: d.Protocol,
 		Models:   models,

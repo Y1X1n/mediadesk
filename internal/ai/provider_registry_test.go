@@ -22,6 +22,16 @@ func TestBuiltinEntriesGolden(t *testing.T) {
 		{Source: "builtin", ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", Protocol: "codex-responses", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
 		{Source: "builtin", ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", Protocol: "google-generate", Models: []string{"gemini-2.0-flash"}},
 		{Source: "builtin", ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", Protocol: "openai-completions", Models: []string{}},
+		{Source: "builtin", ID: "dashscope", Name: "通义千问 (DashScope)", BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1", Protocol: "openai-completions", Models: []string{"qwen-plus", "qwen-turbo", "qwen-max"}},
+		{Source: "builtin", ID: "zhipu", Name: "智谱 GLM", BaseURL: "https://open.bigmodel.cn/api/paas/v4", Protocol: "openai-completions", Models: []string{"glm-4-flash", "glm-4-plus"}},
+		{Source: "builtin", ID: "moonshot", Name: "Kimi (Moonshot)", BaseURL: "https://api.moonshot.cn/v1", Protocol: "openai-completions", Models: []string{"moonshot-v1-8k", "moonshot-v1-32k"}},
+		{Source: "builtin", ID: "siliconflow", Name: "SiliconFlow", BaseURL: "https://api.siliconflow.cn/v1", Protocol: "openai-completions", Models: []string{}},
+		{Source: "builtin", ID: "groq", Name: "Groq", BaseURL: "https://api.groq.com/openai/v1", Protocol: "openai-completions", Models: []string{"llama-3.3-70b-versatile", "llama-3.1-8b-instant"}},
+		{Source: "builtin", ID: "mistral", Name: "Mistral", BaseURL: "https://api.mistral.ai/v1", Protocol: "openai-completions", Models: []string{"mistral-large-latest", "mistral-small-latest"}},
+		{Source: "builtin", ID: "together", Name: "Together AI", BaseURL: "https://api.together.xyz/v1", Protocol: "openai-completions", Models: []string{}},
+		{Source: "builtin", ID: "fireworks", Name: "Fireworks AI", BaseURL: "https://api.fireworks.ai/inference/v1", Protocol: "openai-completions", Models: []string{}},
+		{Source: "builtin", ID: "minimax", Name: "MiniMax", BaseURL: "https://api.minimax.chat/v1", Protocol: "openai-completions", Models: []string{"abab6.5s-chat"}},
+		{Source: "builtin", ID: "ollama", Name: "Ollama (本地)", BaseURL: "http://localhost:11434/v1", Protocol: "openai-completions", Models: []string{}, NoKeyAllowed: true},
 	}
 	if got := BuiltinProviders(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("builtin entries mismatch:\ngot  %+v\nwant %+v", got, want)
@@ -45,8 +55,8 @@ func TestAllProvidersMergesCustoms(t *testing.T) {
 	}
 	svc := NewService(st, store.NewSecrets(dir), dir)
 	all := svc.allProviders()
-	if len(all) != 7 { // 6 builtins + 1 valid custom
-		t.Fatalf("allProviders len=%d, want 7: %+v", len(all), all)
+	if len(all) != 17 { // 16 builtins + 1 valid custom
+		t.Fatalf("allProviders len=%d, want 17: %+v", len(all), all)
 	}
 	custom, found := svc.providerByID("my-proxy")
 	if !found {
@@ -70,6 +80,8 @@ func TestSupportsOAuthFromDef(t *testing.T) {
 		"openai":       false,
 		"google":       false,
 		"openrouter":   false,
+		"dashscope":    false,
+		"ollama":       false,
 		"unknown-id":   false,
 	}
 	for id, want := range cases {
@@ -323,5 +335,32 @@ func TestUsageLedgerAggregates(t *testing.T) {
 	}
 	if rows[0].ProviderID != "openai-codex" || rows[0].Requests != 2 || rows[0].TotalTokens != 155 {
 		t.Fatalf("top row mismatch: %+v", rows[0])
+	}
+}
+
+func TestNoKeyProviderResolvesAndReports(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, store.NewSecrets(dir), dir)
+	// Give ollama a model via override; no credential anywhere.
+	if err := st.SetSetting("models.provider_overrides", map[string]any{
+		"ollama": map[string]any{"models": []any{"llama3.1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	configured, authType, _ := svc.CredentialStatus("ollama")
+	if !configured || authType != "none" {
+		t.Fatalf("ollama status = (%v,%q) want (true,none)", configured, authType)
+	}
+	resolved, err := svc.Resolve("chat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Provider.ID != "ollama" || resolved.ModelID != "llama3.1" {
+		t.Fatalf("Resolve picked %s/%s, want ollama/llama3.1", resolved.Provider.ID, resolved.ModelID)
 	}
 }

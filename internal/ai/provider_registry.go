@@ -31,6 +31,9 @@ type ProviderConfig struct {
 	// Headers are user-declared extra request headers (credential-bearing
 	// names are filtered at merge time).
 	Headers map[string]string
+	// NoKeyAllowed marks local/keyless providers (e.g. Ollama): resolution
+	// and tests may proceed without any stored credential.
+	NoKeyAllowed bool
 }
 
 // credentialHeaderNames are never taken from user header config.

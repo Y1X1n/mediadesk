@@ -93,13 +93,13 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 		return ResolvedModel{}, false
 	}
 	if resolved, ok := pick(cfg[kind]); ok && resolved.ModelID != "" {
-		if strings.TrimSpace(resolved.APIKey) != "" {
+		if strings.TrimSpace(resolved.APIKey) != "" || resolved.Provider.NoKeyAllowed {
 			return resolved, nil
 		}
 		// configured selection without a key: fall through to a keyed provider if one exists
 		for _, p := range providers {
 			key, authType, accountID := s.providerCredential(p.ID)
-			if p.ID != resolved.Provider.ID && strings.TrimSpace(key) != "" && len(p.Models) > 0 {
+			if p.ID != resolved.Provider.ID && (strings.TrimSpace(key) != "" || p.NoKeyAllowed) && len(p.Models) > 0 {
 				return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil
 			}
 		}
@@ -107,7 +107,7 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 	}
 	for _, p := range providers {
 		key, authType, accountID := s.providerCredential(p.ID)
-		if strings.TrimSpace(key) == "" || len(p.Models) == 0 {
+		if (strings.TrimSpace(key) == "" && !p.NoKeyAllowed) || len(p.Models) == 0 {
 			continue
 		}
 		return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil

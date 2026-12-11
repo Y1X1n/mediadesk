@@ -105,6 +105,9 @@ func (s *Service) CredentialStatus(providerID string) (configured bool, authType
 	if strings.TrimSpace(key) != "" {
 		return true, "api_key", store.MaskKey(key)
 	}
+	if p, found := s.providerByID(providerID); found && p.NoKeyAllowed {
+		return true, "none", ""
+	}
 	return false, "none", ""
 }
 
