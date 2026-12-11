@@ -13,6 +13,20 @@ type ProviderDef struct {
 	Protocol       string // openai-completions | anthropic-messages | google-generate | codex-responses
 	OAuthFlow      string // flow key for oauth.go dispatch; "" when unsupported
 	Models         []ModelDef
+	Capabilities   Capabilities
+}
+
+// Capabilities declares non-chat abilities of a provider. A nil
+// ImageGeneration means the provider does not serve generated images.
+type Capabilities struct {
+	ImageGeneration *ImageCapability
+}
+
+// ImageCapability is the declared image-generation surface: the default
+// model plus the full model list image resolution may pick from.
+type ImageCapability struct {
+	DefaultModelID string
+	Models         []ModelDef
 }
 
 // ModelDef is one declared model. Kind is "chat" (default) or "image".
@@ -34,6 +48,16 @@ var builtinProviderDefs = []ProviderDef{
 		ID: "openai", DisplayName: "OpenAI", AuthType: "api-key",
 		DefaultBaseURL: "https://api.openai.com/v1", Protocol: "openai-completions",
 		Models: []ModelDef{chatModel("gpt-4o-mini"), chatModel("gpt-4o")},
+		Capabilities: Capabilities{
+			ImageGeneration: &ImageCapability{
+				DefaultModelID: "gpt-image-1",
+				Models: []ModelDef{
+					{ID: "gpt-image-1", Kind: "image"},
+					{ID: "gpt-image-1-mini", Kind: "image"},
+					{ID: "dall-e-3", Kind: "image"},
+				},
+			},
+		},
 	},
 	{
 		ID: "anthropic", DisplayName: "Anthropic", AuthType: "optional",
@@ -89,7 +113,7 @@ func (d ProviderDef) entry() ProviderConfig {
 		}
 		models = append(models, m.ID)
 	}
-	return ProviderConfig{
+	entry := ProviderConfig{
 		ID:      d.ID,
 		Name:    d.DisplayName,
 		BaseURL: d.DefaultBaseURL,
@@ -97,4 +121,14 @@ func (d ProviderDef) entry() ProviderConfig {
 		Protocol: d.Protocol,
 		Models:   models,
 	}
+	if cap := d.Capabilities.ImageGeneration; cap != nil {
+		for _, m := range cap.Models {
+			entry.ImageModels = append(entry.ImageModels, m.ID)
+		}
+		entry.ImageDefaultModel = cap.DefaultModelID
+		if entry.ImageDefaultModel == "" && len(entry.ImageModels) > 0 {
+			entry.ImageDefaultModel = entry.ImageModels[0]
+		}
+	}
+	return entry
 }

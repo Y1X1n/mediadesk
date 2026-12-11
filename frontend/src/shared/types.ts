@@ -291,6 +291,7 @@ export interface ProviderCardDto {
   baseUrl?: string;
   models: string[];
   imageModels: string[];
+  hidden: boolean;
 }
 
 export interface ProviderOAuthEventDto {
@@ -1224,6 +1225,11 @@ export interface MediadeskApi {
     catalog(): Promise<IpcResult<ModelCatalogDto>>;
     saveDefaults(config: ModelsConfigDto): Promise<IpcResult<ModelCatalogDto>>;
     saveCustomProviders(list: CustomProviderDto[]): Promise<IpcResult<ModelCatalogDto>>;
+    saveProviderOverride(input: {
+      id: string;
+      baseUrl?: string;
+      hidden?: boolean;
+    }): Promise<IpcResult<ModelCatalogDto>>;
     saveKey(input: { providerId: string; key: string }): Promise<IpcResult<{ maskedKey: string }>>;
     deleteKey(providerId: string): Promise<IpcResult<ModelCatalogDto>>;
     testProvider(input: {

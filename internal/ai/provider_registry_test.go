@@ -12,7 +12,7 @@ import (
 func TestBuiltinEntriesGolden(t *testing.T) {
 	want := []ProviderConfig{
 		{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", Protocol: "openai-completions", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
-		{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Protocol: "openai-completions", Models: []string{"gpt-4o-mini", "gpt-4o"}},
+		{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Protocol: "openai-completions", Models: []string{"gpt-4o-mini", "gpt-4o"}, ImageModels: []string{"gpt-image-1", "gpt-image-1-mini", "dall-e-3"}, ImageDefaultModel: "gpt-image-1"},
 		{ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", Protocol: "anthropic-messages", Models: []string{"claude-sonnet-4-5"}},
 		{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", Protocol: "codex-responses", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
 		{ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", Protocol: "google-generate", Models: []string{"gemini-2.0-flash"}},
@@ -87,5 +87,83 @@ func TestOAuthFlowKey(t *testing.T) {
 		if got := oauthFlowKey(id); got != want {
 			t.Errorf("oauthFlowKey(%s)=%q want %q", id, got, want)
 		}
+	}
+}
+
+func TestProviderOverridesHideAndEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, store.NewSecrets(dir), dir)
+	if err := st.SetSetting("models.provider_overrides", map[string]any{
+		"deepseek": map[string]any{"baseUrl": "https://mirror.example.com", "hidden": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range svc.allProviders() {
+		if p.ID == "deepseek" {
+			t.Fatal("hidden provider must be excluded from allProviders")
+		}
+	}
+	found := false
+	for _, p := range svc.CatalogProviders() {
+		if p.ID == "deepseek" {
+			found = true
+			if !p.Hidden || p.BaseURL != "https://mirror.example.com" {
+				t.Fatalf("override not applied: %+v", p)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("hidden provider must remain in catalog")
+	}
+	if p, ok := svc.providerByID("deepseek"); !ok || p.BaseURL != "https://mirror.example.com" {
+		t.Fatalf("providerByID must still resolve hidden provider: %+v ok=%v", p, ok)
+	}
+}
+
+func TestResolveImageModelCapability(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	secrets := store.NewSecrets(dir)
+	svc := NewService(st, secrets, dir)
+	if err := secrets.Set("openai", map[string]any{"type": "api_key", "key": "sk-test"}); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := svc.ResolveImageModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Provider.ID != "openai" || resolved.ModelID != "gpt-image-1" {
+		t.Fatalf("expected openai/gpt-image-1, got %s/%s", resolved.Provider.ID, resolved.ModelID)
+	}
+	// Hide openai; a keyed custom provider becomes the image fallback using
+	// its own model list (legacy custom behavior).
+	if err := st.SetSetting("models.provider_overrides", map[string]any{
+		"openai": map[string]any{"hidden": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting("models.custom_providers", []map[string]any{
+		{"id": "imgproxy", "name": "ImgProxy", "baseUrl": "https://img.example.com/v1", "modelIds": []any{"img-x"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := secrets.Set("imgproxy", map[string]any{"type": "api_key", "key": "sk-img"}); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err = svc.ResolveImageModel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Provider.ID != "imgproxy" || resolved.ModelID != "img-x" {
+		t.Fatalf("expected imgproxy/img-x fallback, got %s/%s", resolved.Provider.ID, resolved.ModelID)
 	}
 }

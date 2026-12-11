@@ -53,6 +53,7 @@ export function SettingsPage(): ReactNode {
     image: null,
   });
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
+  const [overrideInputs, setOverrideInputs] = useState<Record<string, string>>({});
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [savingDefaults, setSavingDefaults] = useState(false);
@@ -249,6 +250,39 @@ export function SettingsPage(): ReactNode {
     })),
   );
 
+  const saveOverride = async (provider: ProviderCardDto): Promise<void> => {
+    try {
+      await unwrap(
+        window.mediadesk.settings.saveProviderOverride({
+          id: provider.id,
+          baseUrl: (overrideInputs[provider.id] ?? '').trim(),
+        }),
+      );
+      await refreshCatalog();
+      toast.notify('供应商端点已更新（留空则恢复默认端点）。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const toggleHidden = async (provider: ProviderCardDto): Promise<void> => {
+    try {
+      await unwrap(
+        window.mediadesk.settings.saveProviderOverride({
+          id: provider.id,
+          hidden: !provider.hidden,
+        }),
+      );
+      await refreshCatalog();
+      toast.notify(
+        provider.hidden ? `${provider.name} 已显示。` : `${provider.name} 已隐藏，自动解析将跳过它。`,
+        'success',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
   const renderProviderCard = (provider: ProviderCardDto): ReactNode => {
     const result = testResults[provider.id];
     return (
@@ -266,6 +300,7 @@ export function SettingsPage(): ReactNode {
           </div>
           <span className="row">
             {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
+            {provider.hidden ? <span className="badge">已隐藏</span> : null}
             {provider.configured ? (
               <button
                 type="button"
@@ -289,6 +324,38 @@ export function SettingsPage(): ReactNode {
               : '尚未保存密钥'}
           {provider.baseUrl !== undefined ? `\nBase URL：${provider.baseUrl}` : ''}
           {`\n模型：${provider.models.length} 个对话${provider.imageModels.length > 0 ? ` · ${provider.imageModels.length} 个生图` : ''}`}
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          {provider.kind === 'builtin' ? (
+            <>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 180 }}
+                data-testid={`provider-override-baseurl-${provider.id}`}
+                value={overrideInputs[provider.id] ?? ''}
+                placeholder={provider.baseUrl ?? '默认端点'}
+                onChange={(event) => {
+                  setOverrideInputs((current) => ({ ...current, [provider.id]: event.target.value }));
+                }}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid={`provider-override-save-${provider.id}`}
+                onClick={() => void saveOverride(provider)}
+              >
+                保存端点
+              </Button>
+            </>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid={`provider-hide-${provider.id}`}
+            onClick={() => void toggleHidden(provider)}
+          >
+            {provider.hidden ? '显示供应商' : '隐藏供应商'}
+          </Button>
         </div>
         <div className="provider-key-row">
           <input

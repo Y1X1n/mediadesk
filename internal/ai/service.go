@@ -262,32 +262,63 @@ func truncateRunes(s string, max int) string {
 }
 
 // ResolveImageModel picks the configured image selection or the first
-// OpenAI-compatible provider with a key.
+// provider that declares image generation (custom providers without a
+// capability declaration keep the legacy behavior: their model list doubles
+// as the image list).
 func (s *Service) ResolveImageModel() (ResolvedModel, error) {
+	imageModelsOf := func(p ProviderConfig) []string {
+		if len(p.ImageModels) > 0 {
+			return p.ImageModels
+		}
+		if _, isBuiltin := builtinDefByID(p.ID); !isBuiltin {
+			return p.Models
+		}
+		return nil
+	}
+	defaultOf := func(p ProviderConfig, imgs []string) string {
+		for _, id := range imgs {
+			if id == p.ImageDefaultModel {
+				return id
+			}
+		}
+		if p.ImageDefaultModel != "" {
+			return p.ImageDefaultModel
+		}
+		return imgs[0]
+	}
+	entries := s.allProviders()
 	cfg := s.modelsConfig()
 	if sel, ok := cfg["image"].(map[string]any); ok && sel != nil {
 		pid, _ := sel["provider"].(string)
 		mid, _ := sel["id"].(string)
-		if p, found := s.providerByID(pid); found {
-			if mid == "" {
-				mid = "gpt-image-1"
+		for _, p := range entries {
+			if p.ID != pid {
+				continue
 			}
-			return ResolvedModel{Provider: p, ModelID: mid, APIKey: s.Secrets.KeyOf(pid)}, nil
+			imgs := imageModelsOf(p)
+			if len(imgs) == 0 {
+				break
+			}
+			model := defaultOf(p, imgs)
+			for _, id := range imgs {
+				if id == mid {
+					model = id
+					break
+				}
+			}
+			return ResolvedModel{Provider: p, ModelID: model, APIKey: s.Secrets.KeyOf(pid)}, nil
 		}
 	}
-	for _, p := range s.allProviders() {
-		if p.Protocol != "openai-completions" {
+	for _, p := range entries {
+		imgs := imageModelsOf(p)
+		if len(imgs) == 0 {
 			continue
 		}
 		key := s.Secrets.KeyOf(p.ID)
 		if strings.TrimSpace(key) == "" {
 			continue
 		}
-		model := "gpt-image-1"
-		if p.ID != "openai" && len(p.Models) > 0 {
-			model = p.Models[0]
-		}
-		return ResolvedModel{Provider: p, ModelID: model, APIKey: key}, nil
+		return ResolvedModel{Provider: p, ModelID: defaultOf(p, imgs), APIKey: key}, nil
 	}
 	return ResolvedModel{}, fmt.Errorf("尚未配置封面与配图模型，请先在设置页配置生图模型，或添加 OpenAI 兼容生图端点。")
 }

@@ -60,37 +60,40 @@ func providerSupportsOAuth(id string) bool {
 
 func (s *Server) catalog() map[string]any {
 	providers := []any{}
-	for _, p := range ai.BuiltinProviders() {
+	var entries []ai.ProviderConfig
+	if s.AI != nil {
+		entries = s.AI.CatalogProviders()
+	}
+	for _, p := range entries {
+		_, isBuiltin := ai.BuiltinProviderDef(p.ID)
+		kind := "custom"
+		if isBuiltin {
+			kind = "builtin"
+		}
 		configured, authType, masked := false, "none", ""
 		if s.AI != nil {
 			configured, authType, masked = s.AI.CredentialStatus(p.ID)
 		} else if key := s.Secrets.KeyOf(p.ID); strings.TrimSpace(key) != "" {
 			configured, authType, masked = true, "api_key", store.MaskKey(key)
 		}
+		imageModels := p.ImageModels
+		if imageModels == nil {
+			imageModels = []string{}
+		}
+		models := p.Models
+		if models == nil {
+			models = []string{}
+		}
 		providers = append(providers, map[string]any{
-			"id": p.ID, "name": p.Name, "kind": "builtin",
+			"id": p.ID, "name": p.Name, "kind": kind,
 			"configured":    configured,
 			"authType":      authType,
 			"supportsOAuth": providerSupportsOAuth(p.ID),
 			"maskedKey":     masked,
-			"models":        p.Models,
-			"imageModels":   []string{},
-		})
-	}
-	for _, raw := range s.customProviders() {
-		entry, _ := raw.(map[string]any)
-		id, _ := entry["id"].(string)
-		key := s.Secrets.KeyOf(id)
-		models, _ := entry["modelIds"].([]any)
-		providers = append(providers, map[string]any{
-			"id": id, "name": entry["name"], "kind": "custom",
-			"configured":    strings.TrimSpace(key) != "",
-			"authType":      "api_key",
-			"supportsOAuth": false,
-			"maskedKey":     store.MaskKey(key),
-			"baseUrl":       entry["baseUrl"],
+			"baseUrl":       p.BaseURL,
 			"models":        models,
-			"imageModels":   []string{},
+			"imageModels":   imageModels,
+			"hidden":        p.Hidden,
 		})
 	}
 	return map[string]any{
@@ -133,6 +136,71 @@ func (s *Server) handleSaveCustomProviders(w http.ResponseWriter, args []json.Ra
 		list = []any{}
 	}
 	if err := s.Store.SetSetting("models.custom_providers", list); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, s.catalog())
+}
+
+// handleSaveProviderOverride applies a user override (endpoint replacement
+// and/or hidden flag) for one provider. Absent fields keep their current
+// override value; an empty baseUrl clears the endpoint override.
+func (s *Server) handleSaveProviderOverride(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	id := strField(obj, "id")
+	if id == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少供应商 id")
+		return
+	}
+	if s.AI == nil {
+		s.writeErr(w, "ERR_UNAVAILABLE", "AI 服务未初始化。")
+		return
+	}
+	found := false
+	for _, p := range s.AI.CatalogProviders() {
+		if p.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		s.writeErr(w, "ERR_NOT_FOUND", "供应商不存在。")
+		return
+	}
+	var overrides map[string]map[string]any
+	if ok, _ := s.Store.GetSetting("models.provider_overrides", &overrides); !ok || overrides == nil {
+		overrides = map[string]map[string]any{}
+	}
+	current := overrides[id]
+	if current == nil {
+		current = map[string]any{}
+	}
+	if _, present := obj["baseUrl"]; present {
+		base := strings.TrimSpace(strField(obj, "baseUrl"))
+		if base != "" {
+			parsed, err := url.Parse(base)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "Base URL 不合法。")
+				return
+			}
+			current["baseUrl"] = strings.TrimRight(base, "/")
+		} else {
+			delete(current, "baseUrl")
+		}
+	}
+	if _, present := obj["hidden"]; present {
+		if obj["hidden"] == true {
+			current["hidden"] = true
+		} else {
+			delete(current, "hidden")
+		}
+	}
+	if len(current) == 0 {
+		delete(overrides, id)
+	} else {
+		overrides[id] = current
+	}
+	if err := s.Store.SetSetting("models.provider_overrides", overrides); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
