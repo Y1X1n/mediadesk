@@ -77,6 +77,19 @@ func TestProjectsScriptLifecycle(t *testing.T) {
 		t.Fatalf("script read mismatch: %v", read)
 	}
 
+	// frontend single-object form ({projectId, content, ...}) must work too
+	env = call(t, handler, "script.save", map[string]any{
+		"projectId": id, "content": "# 单对象表单", "origin": "human", "label": "人工保存",
+	})
+	saved = mustData(t, env)
+	if saved["saved"] != true {
+		t.Fatalf("single-object script save not saved: %v", saved)
+	}
+	env = call(t, handler, "script.read", id)
+	if read = mustData(t, env); read["content"] != "# 单对象表单" {
+		t.Fatalf("single-object read mismatch: %v", read)
+	}
+
 	// stale expectedUpdatedAt -> conflict, not saved
 	env = call(t, handler, "script.save", id, map[string]any{
 		"content": "覆盖", "expectedUpdatedAt": "2020-01-01T00:00:00.000Z",

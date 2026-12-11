@@ -480,8 +480,17 @@ func (s *Server) handleScriptRead(w http.ResponseWriter, args []json.RawMessage)
 }
 
 func (s *Server) handleScriptSave(w http.ResponseWriter, args []json.RawMessage) {
+	// Accept both the frontend single-object form
+	// ({projectId, content, expectedUpdatedAt, origin, label, forceSnapshot})
+	// and the legacy two-arg form (projectId, {...}).
 	id := argString(args, 0)
 	req := argObject(args, 1)
+	if obj := argObject(args, 0); obj != nil {
+		if pid := strField(obj, "projectId"); pid != "" {
+			id = pid
+			req = obj
+		}
+	}
 	var expected *string
 	if v, ok := req["expectedUpdatedAt"].(string); ok && v != "" {
 		expected = &v
