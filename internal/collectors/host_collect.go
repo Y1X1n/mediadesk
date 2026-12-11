@@ -167,7 +167,7 @@ func collectDouyin(ctx context.Context, ex *executor) (analytics.CollectResultRo
 	}{byID: map[string]analytics.CollectedRow{}, seenPages: map[string]bool{}}
 	waitFresh := func() (douyinSnapshot, bool, error) {
 		var last douyinSnapshot
-		for attempt := 0; attempt < 30; attempt++ {
+		for attempt := 0; attempt < 120; attempt++ {
 			raw, err := ex.call(ctx, "readDouyinPage")
 			if err != nil {
 				return last, false, err
@@ -188,7 +188,7 @@ func collectDouyin(ctx context.Context, ex *executor) (analytics.CollectResultRo
 			if string(raw) != "null" && snap.Signature != state.lastSig {
 				return snap, true, nil
 			}
-			ex.driver.Sleep(1000)
+			ex.driver.Sleep(250)
 		}
 		return last, false, nil
 	}
@@ -214,7 +214,7 @@ func collectDouyin(ctx context.Context, ex *executor) (analytics.CollectResultRo
 				return analytics.CollectResultRows{Rows: rowsFromMap(state.byID)}, nil
 			}
 			_, _ = ex.call(ctx, "scrollWorkList")
-			ex.driver.Sleep(1000)
+			ex.driver.Sleep(500)
 			continue
 		}
 		state.stalls = 0
@@ -236,7 +236,8 @@ func collectDouyin(ctx context.Context, ex *executor) (analytics.CollectResultRo
 		} else {
 			_, _ = ex.call(ctx, "clickDouyinNext")
 		}
-		ex.driver.Sleep(1000)
+		// No fixed post-click sleep: waitFresh polls at 250ms until the
+		// signature flips (same 30s overall cap).
 	}
 	return analytics.CollectResultRows{}, fmt.Errorf("抖音作品页数超过安全上限，本次采集未保存")
 }
@@ -295,8 +296,8 @@ func collectXhs(ctx context.Context, ex *executor) (analytics.CollectResultRows,
 	if err != nil {
 		return analytics.CollectResultRows{}, err
 	}
-	for i := 0; i < 30 && snap.Error == "" && len(snap.Cards) == 0 && !snap.Empty; i++ {
-		ex.driver.Sleep(1000)
+	for i := 0; i < 120 && snap.Error == "" && len(snap.Cards) == 0 && !snap.Empty; i++ {
+		ex.driver.Sleep(250)
 		snap, err = readSnap()
 		if err != nil {
 			return analytics.CollectResultRows{}, err
@@ -356,8 +357,8 @@ func collectXhs(ctx context.Context, ex *executor) (analytics.CollectResultRows,
 		if snap.Next {
 			_, _ = ex.call(ctx, "clickXhsNext")
 			advanced := false
-			for i := 0; i < 10; i++ {
-				ex.driver.Sleep(1000)
+			for i := 0; i < 40; i++ {
+				ex.driver.Sleep(250)
 				snap, err = readSnap()
 				if err != nil {
 					return analytics.CollectResultRows{}, err
@@ -384,7 +385,7 @@ func collectXhs(ctx context.Context, ex *executor) (analytics.CollectResultRows,
 				return analytics.CollectResultRows{}, fmt.Errorf("小红书列表已没有新笔记且未出现结束标记（共读到 %d 篇），无法确认采全", len(encountered))
 			}
 			_, _ = ex.call(ctx, "xhsScroll")
-			ex.driver.Sleep(1000)
+			ex.driver.Sleep(600)
 			snap, err = readSnap()
 			if err != nil {
 				return analytics.CollectResultRows{}, err
@@ -619,6 +620,8 @@ func collectByScrolling(ctx context.Context, ex *executor, readFn string, args [
 	var followers *int64
 	previousSignature := ""
 	idleRounds := 0
+	waitMs := 250
+	unchangedWaitMs := 0
 	for round := 0; round < 500; round++ {
 		raw, err := ex.call(ctx, readFn, args...)
 		if err != nil {
@@ -628,8 +631,8 @@ func collectByScrolling(ctx context.Context, ex *executor, readFn string, args [
 		if err != nil {
 			return analytics.CollectResultRows{}, err
 		}
-		for i := 0; i < 15 && state.Error == "" && len(state.Rows) == 0 && !state.Empty; i++ {
-			ex.driver.Sleep(1000)
+		for i := 0; i < 40 && state.Error == "" && len(state.Rows) == 0 && !state.Empty; i++ {
+			ex.driver.Sleep(250)
 			raw, err = ex.call(ctx, readFn, args...)
 			if err != nil {
 				return analytics.CollectResultRows{}, err
@@ -655,17 +658,28 @@ func collectByScrolling(ctx context.Context, ex *executor, readFn string, args [
 		if isComplete(state) {
 			return analytics.CollectResultRows{Rows: rowsFromMap(byKey), Followers: followers}, nil
 		}
-		if signature != "" && signature == previousSignature {
-			idleRounds++
-			if idleRounds >= 3 {
-				return analytics.CollectResultRows{Rows: rowsFromMap(byKey), Followers: followers}, nil
-			}
-		} else {
+		// Adaptive pacing: short waits while content is still arriving,
+		// backing off when the list stops changing. Stopping requires both
+		// repeated unchanged signatures and >=2s of cumulative idle wait,
+		// replacing the fixed 1s-per-round sleep of the previous loop.
+		changed := signature == "" || signature != previousSignature
+		if changed {
 			idleRounds = 0
+			unchangedWaitMs = 0
+			waitMs = 250
+		} else {
+			idleRounds++
+			unchangedWaitMs += waitMs
+		}
+		if idleRounds >= 3 && unchangedWaitMs >= 2000 {
+			return analytics.CollectResultRows{Rows: rowsFromMap(byKey), Followers: followers}, nil
 		}
 		previousSignature = signature
 		_, _ = ex.call(ctx, "scrollWorkList")
-		ex.driver.Sleep(1000)
+		ex.driver.Sleep(waitMs)
+		if !changed && waitMs < 1000 {
+			waitMs *= 2
+		}
 	}
 	return analytics.CollectResultRows{}, fmt.Errorf("%s滚动超过安全上限，本次采集未保存", label)
 }
@@ -781,7 +795,18 @@ func collectFollowers(ctx context.Context, ex *executor, platform string) (analy
 			return analytics.FollowerCollectResult{}, err
 		}
 		ex.invalidate()
-		ex.driver.Sleep(9000)
+		// Poll until the follower total renders (was a fixed 9s sleep).
+		for poll := 0; poll < 30; poll++ {
+			rawText, callErr := ex.call(ctx, "channelsFollowersText")
+			if callErr == nil {
+				var s string
+				_ = json.Unmarshal(rawText, &s)
+				if strings.Contains(s, "关注者总数 |") {
+					break
+				}
+			}
+			ex.driver.Sleep(300)
+		}
 		if err := checkHumanGate(ctx, ex); err != nil {
 			return analytics.FollowerCollectResult{}, err
 		}
@@ -1129,7 +1154,19 @@ func CollectYoutubeWorks(ctx context.Context, driver *ChromeCdpDriver, channelUI
 	} else {
 		_ = driver.Evaluate(ctx, `(location.href = location.href.replace(/(\/channel\/[^/]+).*/, '$1/videos/upload'), 1)`, nil)
 		ex.invalidate()
-		driver.Sleep(10000)
+		for poll := 0; poll < 33; poll++ {
+			rawProbe, callErr := ex.call(ctx, "readYoutubeWorks")
+			if callErr == nil {
+				var probe struct {
+					Rows []youtubeWorkRow `json:"rows"`
+				}
+				_ = json.Unmarshal(rawProbe, &probe)
+				if len(probe.Rows) > 0 {
+					break
+				}
+			}
+			driver.Sleep(300)
+		}
 	}
 	if err := checkHumanGate(ctx, ex); err != nil {
 		return analytics.CollectResultRows{}, err
@@ -1149,8 +1186,8 @@ func CollectYoutubeWorks(ctx context.Context, driver *ChromeCdpDriver, channelUI
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return analytics.CollectResultRows{}, err
 		}
-		for i := 0; i < 15 && len(page.Rows) == 0; i++ {
-			driver.Sleep(1000)
+		for i := 0; i < 40 && len(page.Rows) == 0; i++ {
+			driver.Sleep(250)
 			raw, _ = ex.call(ctx, "readYoutubeWorks")
 			_ = json.Unmarshal(raw, &page)
 		}
@@ -1201,7 +1238,19 @@ func CollectXWorks(ctx context.Context, driver *ChromeCdpDriver, profileURL stri
 		return analytics.CollectResultRows{}, err
 	}
 	ex.invalidate()
-	driver.Sleep(6000)
+	for poll := 0; poll < 20; poll++ {
+		rawProbe, callErr := ex.call(ctx, "readXWorks")
+		if callErr == nil {
+			var probe struct {
+				Rows []xWorkRow `json:"rows"`
+			}
+			_ = json.Unmarshal(rawProbe, &probe)
+			if len(probe.Rows) > 0 {
+				break
+			}
+		}
+		driver.Sleep(300)
+	}
 	if err := checkHumanGate(ctx, ex); err != nil {
 		return analytics.CollectResultRows{}, err
 	}
@@ -1220,8 +1269,8 @@ func CollectXWorks(ctx context.Context, driver *ChromeCdpDriver, profileURL stri
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return analytics.CollectResultRows{}, err
 		}
-		for i := 0; i < 15 && len(page.Rows) == 0; i++ {
-			driver.Sleep(1000)
+		for i := 0; i < 40 && len(page.Rows) == 0; i++ {
+			driver.Sleep(250)
 			raw, _ = ex.call(ctx, "readXWorks")
 			_ = json.Unmarshal(raw, &page)
 		}

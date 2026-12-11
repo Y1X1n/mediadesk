@@ -732,7 +732,7 @@ func waitForSelectorCount(ctx context.Context, driver *ChromeCdpDriver, selector
 				return true
 			}
 		}
-		driver.Sleep(800)
+		driver.Sleep(300)
 	}
 	return false
 }
@@ -749,7 +749,7 @@ func gateAfterWait(ctx context.Context, ex *executor) error {
 func scrollBenchmark(ctx context.Context, ex *executor, times int) {
 	for i := 0; i < times; i++ {
 		_, _ = ex.call(ctx, "scrollWorkList")
-		ex.driver.Sleep(900)
+		ex.driver.Sleep(500)
 	}
 }
 

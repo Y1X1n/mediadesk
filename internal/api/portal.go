@@ -32,9 +32,7 @@ type resolvedTarget struct {
 }
 
 // resolvePortalTarget resolves a channel/creator from the request object.
-func (s *Server) resolvePortalTarget(obj map[string]any) (resolvedTarget, string) {
-	id := strField(obj, "id")
-	benchmark := obj["benchmark"] == true
+func (s *Server) resolvePortalTarget(id string, benchmark bool) (resolvedTarget, string) {
 	if benchmark {
 		var platform, profileURL string
 		var profile sql.NullString
@@ -147,8 +145,24 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		return
 	}
 	obj := argObject(args, 0)
+	// Accept both the object form {id,benchmark,action} and the frontend's
+	// bare-arg form collect(id, benchmark, action).
+	id := strField(obj, "id")
+	if id == "" {
+		id = argString(args, 0)
+	}
+	benchmark := obj["benchmark"] == true
+	if len(args) > 1 {
+		var benchFlag bool
+		if json.Unmarshal(args[1], &benchFlag) == nil {
+			benchmark = benchFlag
+		}
+	}
 	action := strField(obj, "action")
-	resolved, errMsg := s.resolvePortalTarget(obj)
+	if action == "" && len(args) > 2 {
+		action = argString(args, 2)
+	}
+	resolved, errMsg := s.resolvePortalTarget(id, benchmark)
 	if errMsg != "" {
 		s.writeErr(w, "ERR_NOT_FOUND", errMsg)
 		return
