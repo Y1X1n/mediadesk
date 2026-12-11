@@ -125,6 +125,8 @@ type chatRequest struct {
 	MaxTokens int
 	Stream    bool
 	OnDelta   func(string)
+	// Mode is "chat" or "utility"; consumed by the compat layer.
+	Mode string
 }
 
 func (s *Service) Complete(ctx context.Context, resolved ResolvedModel, req chatRequest) (Message, Usage, error) {
@@ -145,9 +147,14 @@ func (s *Service) CompleteText(ctx context.Context, kind, system, user string, m
 	if err != nil {
 		return "", Usage{}, err
 	}
+	mode := "chat"
+	if kind == "utility" {
+		mode = "utility"
+	}
 	msg, usage, err := s.Complete(ctx, resolved, chatRequest{
 		Messages:  []Message{{Role: "system", Content: system}, {Role: "user", Content: user}},
 		MaxTokens: maxTokens,
+		Mode:      mode,
 	})
 	if err != nil {
 		return "", usage, err
@@ -280,6 +287,7 @@ func (s *Service) completeOpenAI(ctx context.Context, resolved ResolvedModel, re
 	if req.Stream {
 		body["stream"] = true
 	}
+	body = normalizePayload(body, resolved, req.Mode)
 	payload, _ := json.Marshal(body)
 	httpReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(payload))
 	if reqErr != nil {
