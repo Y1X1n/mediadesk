@@ -10,33 +10,31 @@ import (
 
 func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) {
 	filter := argObject(args, 0)
-	refs, err := s.listAllReferences()
+	conds := []string{}
+	params := []any{}
+	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
+		pattern := "%" + likeEscape(keyword) + "%"
+		conds = append(conds, `(lower(title) LIKE ? ESCAPE '\' OR lower(author) LIKE ? ESCAPE '\' OR lower(content_text) LIKE ? ESCAPE '\')`)
+		params = append(params, pattern, pattern, pattern)
+	}
+	if source := strField(filter, "source"); source != "" {
+		conds = append(conds, "source = ?")
+		params = append(params, source)
+	}
+	if filter["starredOnly"] == true {
+		conds = append(conds, "is_starred = 1")
+	}
+	if filter["lowFansHighLikes"] == true {
+		conds = append(conds, "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500")
+	}
+	queryLimit := 2000
+	if limit, ok := filter["limit"].(float64); ok && limit > 0 {
+		queryLimit = int(limit)
+	}
+	out, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
-	}
-	keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword")))
-	source := strField(filter, "source")
-	out := []Reference{}
-	for _, r := range refs {
-		if keyword != "" && !strings.Contains(strings.ToLower(r.Title+" "+r.Author+" "+r.ContentText), keyword) {
-			continue
-		}
-		if source != "" && r.Source != source {
-			continue
-		}
-		if filter["starredOnly"] == true && !r.IsStarred {
-			continue
-		}
-		if filter["lowFansHighLikes"] == true {
-			if r.Fans == nil || *r.Fans >= 5000 || r.Likes == nil || *r.Likes < 500 {
-				continue
-			}
-		}
-		out = append(out, r)
-	}
-	if limit, ok := filter["limit"].(float64); ok && limit > 0 && float64(len(out)) > limit {
-		out = out[:int(limit)]
 	}
 	writeOK(w, out)
 }

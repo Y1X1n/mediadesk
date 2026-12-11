@@ -5,15 +5,15 @@ import (
 	"testing"
 )
 
-func TestOpenFreshDatabaseMigratesToV7(t *testing.T) {
+func TestOpenFreshDatabaseMigratesToV8(t *testing.T) {
 	dir := t.TempDir()
 	st, err := Open(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer st.Close()
-	if st.SchemaVersion != 7 {
-		t.Fatalf("schema version = %d, want 7", st.SchemaVersion)
+	if st.SchemaVersion != 8 {
+		t.Fatalf("schema version = %d, want 8", st.SchemaVersion)
 	}
 	for _, table := range []string{
 		"accounts", "projects", "settings", "channel_accounts",
@@ -46,13 +46,13 @@ func TestSettingsRoundTripAndReopen(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// Reopen the same file: data must persist and version stays 7.
+	// Reopen the same file: data must persist and version stays 8.
 	st2, err := Open(filepath.Clean(dir))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st2.Close()
-	if st2.SchemaVersion != 7 {
+	if st2.SchemaVersion != 8 {
 		t.Fatalf("reopen schema = %d", st2.SchemaVersion)
 	}
 	var out2 map[string]any

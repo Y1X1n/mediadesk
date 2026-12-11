@@ -36,4 +36,8 @@ var migrations = []migration{
 		version: 7,
 		sql:     "-- Migration v7: 对标横向对比与单集复盘（上游 v6.1 benchmark_comparisons / episode_reviews 同构 additive 表）\nCREATE TABLE IF NOT EXISTS benchmark_comparisons (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  creator_ids_json TEXT NOT NULL,\n  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,\n  metrics_matrix_json TEXT NOT NULL,\n  ai_report_json TEXT NOT NULL,\n  created_at TEXT NOT NULL\n);\n\nCREATE TABLE IF NOT EXISTS episode_reviews (\n  id TEXT PRIMARY KEY,\n  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,\n  milestone_day INTEGER NOT NULL,\n  summary_json TEXT NOT NULL,\n  ai_insight_json TEXT,\n  notified_feishu INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n);",
 	},
+	{
+		version: 8,
+		sql:     "-- Migration v8: 列表查询索引（过滤下推后按 status/platform/source + 时间排序走索引）\nCREATE INDEX IF NOT EXISTS idx_ref_status_created ON references_items(status, created_at DESC);\nCREATE INDEX IF NOT EXISTS idx_ref_platform_status ON references_items(platform, status);\nCREATE INDEX IF NOT EXISTS idx_ref_source_status ON references_items(source, status);\nCREATE INDEX IF NOT EXISTS idx_ref_published ON references_items(published_at DESC);\nCREATE INDEX IF NOT EXISTS idx_news_feed_published ON news_items(feed_id, published_at DESC);\nCREATE INDEX IF NOT EXISTS idx_creator_works_creator_published ON creator_works(creator_id, published_at DESC);\nCREATE INDEX IF NOT EXISTS idx_channel_works_channel_published ON channel_works(channel_account_id, published_at DESC);\nCREATE INDEX IF NOT EXISTS idx_topic_items_ref ON topic_collection_items(reference_id);",
+	},
 }

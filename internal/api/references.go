@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"mediadesk-go/internal/store"
@@ -112,8 +113,26 @@ func (s *Server) getReference(id string) (Reference, error) {
 }
 
 func (s *Server) listAllReferences() ([]Reference, error) {
-	rows, err := s.Store.DB.Query(
-		`SELECT ` + referenceSelect + ` FROM references_items ORDER BY created_at DESC LIMIT 2000`)
+	return s.queryReferencesWhere("", nil, 2000)
+}
+
+// queryReferencesWhere runs the reference list query with SQL-side filtering
+// (status/platform/source/starred/keyword pushed into WHERE) so narrow
+// filters search the whole table instead of only the newest 2000 rows.
+func (s *Server) queryReferencesWhere(where string, params []any, limit ...int) ([]Reference, error) {
+	effectiveLimit := 2000
+	if len(limit) > 0 && limit[0] > 0 {
+		effectiveLimit = limit[0]
+		if effectiveLimit > 2000 {
+			effectiveLimit = 2000
+		}
+	}
+	query := `SELECT ` + referenceSelect + ` FROM references_items`
+	if where != "" {
+		query += ` WHERE ` + where
+	}
+	query += fmt.Sprintf(` ORDER BY created_at DESC LIMIT %d`, effectiveLimit)
+	rows, err := s.Store.DB.Query(query, params...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +146,11 @@ func (s *Server) listAllReferences() ([]Reference, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func likeEscape(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
 }
 
 type parsedRef struct {

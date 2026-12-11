@@ -31,68 +31,36 @@ func (s *Server) handleDiscoverColumns(w http.ResponseWriter) {
 func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessage) {
 	filter := argObject(args, 0)
 	status := strFieldDef(filter, "status", "active")
-	refs, err := s.listAllReferences()
+	conds := []string{"status = ?"}
+	params := []any{status}
+	if filter["starredOnly"] == true {
+		conds = append(conds, "is_starred = 1")
+	}
+	if filter["lowFansOnly"] == true {
+		conds = append(conds, "fans IS NOT NULL AND fans < 5000")
+	}
+	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
+		pattern := "%" + likeEscape(keyword) + "%"
+		conds = append(conds, `(lower(title) LIKE ? ESCAPE '\' OR lower(author) LIKE ? ESCAPE '\' OR lower(content_text) LIKE ? ESCAPE '\')`)
+		params = append(params, pattern, pattern, pattern)
+	}
+	switch column := strField(filter, "column"); column {
+	case "douyin", "xiaohongshu", "youtube", "github":
+		conds = append(conds, "platform = ?")
+		params = append(params, column)
+	case "lowfan":
+		conds = append(conds, "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500")
+	case "zhishi":
+		conds = append(conds, "collects IS NOT NULL AND likes IS NOT NULL AND likes > 0 AND collects * 2 >= likes")
+	case "aigc":
+		conds = append(conds, `(category = 'aigc' OR lower(title) LIKE '%ai%' OR lower(category) LIKE '%ai%')`)
+	case "checklist":
+		conds = append(conds, `(category = 'checklist' OR title LIKE '%清单%')`)
+	}
+	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, 2000)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
-	}
-	rows := []Reference{}
-	for _, r := range refs {
-		if r.Status == status {
-			rows = append(rows, r)
-		}
-	}
-	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
-		filtered := []Reference{}
-		for _, r := range rows {
-			if strings.Contains(strings.ToLower(r.Title+" "+r.Author+" "+r.ContentText), keyword) {
-				filtered = append(filtered, r)
-			}
-		}
-		rows = filtered
-	}
-	if filter["starredOnly"] == true {
-		filtered := []Reference{}
-		for _, r := range rows {
-			if r.IsStarred {
-				filtered = append(filtered, r)
-			}
-		}
-		rows = filtered
-	}
-	if filter["lowFansOnly"] == true {
-		filtered := []Reference{}
-		for _, r := range rows {
-			if r.Fans != nil && *r.Fans < 5000 {
-				filtered = append(filtered, r)
-			}
-		}
-		rows = filtered
-	}
-	column := strField(filter, "column")
-	if column != "" {
-		filtered := []Reference{}
-		for _, r := range rows {
-			keep := false
-			switch column {
-			case "douyin", "xiaohongshu", "youtube", "github":
-				keep = r.Platform == column
-			case "lowfan":
-				keep = r.Fans != nil && *r.Fans < 5000 && r.Likes != nil && *r.Likes >= 500
-			case "zhishi":
-				keep = r.Collects != nil && r.Likes != nil && *r.Likes > 0 && float64(*r.Collects) >= 0.5*float64(*r.Likes)
-			case "aigc":
-				keep = r.Category == "aigc" || strings.Contains(strings.ToLower(r.Title+" "+r.Category), "ai")
-			case "checklist":
-				keep = r.Category == "checklist" || strings.Contains(r.Title, "清单")
-			default:
-				keep = true
-			}
-			if keep {
-				filtered = append(filtered, r)
-			}
-		}
-		rows = filtered
 	}
 	valueOf := func(r Reference, key string) int64 {
 		var v *int64
@@ -110,7 +78,7 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 		return *v
 	}
 	sortKey := strFieldDef(filter, "sort", "latest")
-	if sortKey != "latest" {
+	if sortKey != "" && sortKey != "latest" {
 		sort.SliceStable(rows, func(i, j int) bool {
 			return valueOf(rows[i], sortKey) > valueOf(rows[j], sortKey)
 		})
