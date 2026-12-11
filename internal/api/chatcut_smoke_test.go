@@ -75,8 +75,10 @@ func TestChatCutSmokeWithFFmpeg(t *testing.T) {
 
 	env = call(t, handler, "media.saveSubtitles", map[string]any{
 		"assetId": assetID,
+		// First cue is ASCII after filler removal so the pixel assertion works
+		// on machines without a CJK font; the other cues keep CJK coverage.
 		"cues": []map[string]any{
-			{"startMs": 200, "endMs": 1800, "text": "嗯 第一段讲话"},
+			{"startMs": 200, "endMs": 1800, "text": "嗯 CUT ONE"},
 			{"startMs": 3500, "endMs": 4800, "text": "第二段内容"},
 			{"startMs": 6500, "endMs": 7800, "text": "第三段"},
 		},
@@ -125,7 +127,7 @@ func TestChatCutSmokeWithFFmpeg(t *testing.T) {
 	if strings.Count(srtContent, "-->") != len(view["outputCues"].([]any)) {
 		t.Fatalf("srt entries (%d) != output cues (%d):\n%s", strings.Count(srtContent, "-->"), len(view["outputCues"].([]any)), srtContent)
 	}
-	if !strings.Contains(srtContent, "第一段讲话") {
+	if !strings.Contains(srtContent, "CUT ONE") {
 		t.Fatalf("srt missing retained cue text:\n%s", srtContent)
 	}
 
