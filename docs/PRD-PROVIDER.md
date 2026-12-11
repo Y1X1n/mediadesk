@@ -1,6 +1,6 @@
 # PRD-PROVIDER：供应商结构改造方案
 
-> 学 HanaAgent（liliMozi/openhanako，Apache-2.0）的组织方法，自有 Go 代码重写（遵循 AGENTS clean-room 铁律：只学结构与接口事实，不抄代码）。本文只是方案，**未批准实施**。
+> 学 HanaAgent（liliMozi/openhanako，Apache-2.0）的组织方法，自有 Go 代码重写（遵循 AGENTS clean-room 铁律：只学结构与接口事实，不抄代码）。状态：**P0–P3 全部已实施**（2026-12-11，提交记录见 WORK.md 里程碑 31）。
 
 ## 1. 现状实测（2026-12-11，internal/ai/providers.go）
 
@@ -84,9 +84,9 @@ type CompatModule interface {
 ## 5. 分期（每期独立验收，make check 全绿才进下一期）
 
 - **P0 结构搬迁（行为零变更）**：ProviderDef + 注册表合并替代 `builtinProviders/allProviders/providerByID`；APIType→Protocol 改名；OAuth 分发查表化。验收：catalog 快照与改造前逐字段一致（金测）；`settings.testProvider` 对 deepseek 与 openai-codex 各真实调用一次成功。
-- **P1 兼容层**：dispatcher + 首批真实模块（随 reasoning 参数引入 DeepSeek 模块）；payload 金测（matches 真值表、apply 在 chat/utility 两模式、输入不可变断言）。
-- **P2 能力面与覆盖层**：image capabilities 查表替换 `ResolveImageModel` 硬编码；provider_overrides 生效（改端点/隐藏内置），设置页补对应入口。
-- **P3（可选、默认不做）**：本地文件式供应商定义（Hana 的 LocalProviderPluginStore 模式）。桌面应用已有前端自定义供应商表单，文件导入是伪需求，除非将来开放自定义供应商导入导出才启动。
+- **P1 compat dispatcher**（已实施）：dispatcher + DeepSeek reasoner 模块（utility 剥 tools + max_tokens 下限 1024）；payload 金测（matches 真值表、apply 在 chat/utility 两模式、输入不可变断言）。
+- **P2 能力面与覆盖层**（已实施）：image capabilities 查表替换 `ResolveImageModel` 硬编码；provider_overrides 生效（改端点/隐藏任意供应商），catalog 统一合并输出，设置页补端点覆盖/隐藏入口。
+- **P3 本地文件式供应商定义**（已实施）：`<用户数据目录>/provider-defs/*.json` 并入注册表（优先级：内置 > 文件定义 > 设置内自定义；协议白名单、禁声明 OAuth、禁影子内置、mtime 缓存）。
 
 ## 6. 非目标
 
