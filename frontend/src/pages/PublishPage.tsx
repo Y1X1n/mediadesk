@@ -21,6 +21,7 @@ import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
+import { applyTitleFormula, formulasForPlatform } from '../lib/titleFormulas';
 import { MaitianExportPanel } from '../components/publish/MaitianExportPanel';
 import { EpisodeReviewsPanel } from '../components/publish/EpisodeReviewsPanel';
 
@@ -104,6 +105,8 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [analysis, setAnalysis] = useState<ReviewAnalysisDto | null>(null);
   const [showCreateRecord, setShowCreateRecord] = useState(false);
   const [preflightChecks, setPreflightChecks] = useState<Record<string, boolean>>({});
+  const [showFormulas, setShowFormulas] = useState(false);
+  const [formulaTopic, setFormulaTopic] = useState('');
   const [scanHitCount, setScanHitCount] = useState<number | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
   const [newRecordPlatform, setNewRecordPlatform] = useState('douyin');
@@ -801,6 +804,19 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   {busy === 'titles' ? '生成中…' : 'AI 生成 6 组标题'}
                 </Button>
                 <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="title-formulas-open"
+                  onClick={() => {
+                    setShowFormulas((v) => !v);
+                    if (formulaTopic.length === 0) {
+                      setFormulaTopic(wechatTitle || activeProject?.title || '');
+                    }
+                  }}
+                >
+                  标题公式库
+                </Button>
+                <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => void renderWechat(themeId, wechatTitle, wechatDigest)}
@@ -808,6 +824,43 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   刷新预览
                 </Button>
               </div>
+              {showFormulas ? (
+                <div className="field" data-testid="title-formulas-panel">
+                  <label className="field-label">标题公式（按当前平台：{tab === 'wechat' ? '公众号' : platformId}）</label>
+                  <input
+                    className="input"
+                    data-testid="title-formula-topic"
+                    value={formulaTopic}
+                    placeholder="话题/关键词，如 手机卡顿清理"
+                    onChange={(event) => setFormulaTopic(event.target.value)}
+                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+                    {formulasForPlatform(tab === 'wechat' ? 'wechat' : platformId).map((formula) => {
+                      const applied = applyTitleFormula(formula, formulaTopic);
+                      return (
+                        <div key={formula.id} className="row" style={{ justifyContent: 'space-between' }}>
+                          <span className="text-sm text-xs">
+                            <span className="badge">{formula.name}</span> {applied}
+                          </span>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid={`title-formula-apply-${formula.id}`}
+                            onClick={() => {
+                              setTitleVariants((current) =>
+                                current.includes(applied) ? current : [applied, ...current].slice(0, 12),
+                              );
+                              toast.notify('已加入标题候选，点候选设为标题后走终检。', 'success');
+                            }}
+                          >
+                            套用
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               {titleVariants.length === 0 ? null : (
                 <div className="title-variants">
                   {titleVariants.map((title) => (
