@@ -31,10 +31,13 @@ type Service struct {
 	OnOAuthEvent func(requestID, providerID string, event map[string]any)
 	Host         HostFuncs
 
-	mu            sync.Mutex
-	cancels       map[string]context.CancelFunc
-	oauthMu       sync.Mutex
-	oauthSessions map[string]*oauthSession
+	mu               sync.Mutex
+	cancels          map[string]context.CancelFunc
+	fileDefsMu       sync.Mutex
+	fileDefsCacheKey int64
+	fileDefsCache    []ProviderDef
+	oauthMu          sync.Mutex
+	oauthSessions    map[string]*oauthSession
 }
 
 func NewService(st *store.Store, secrets *store.Secrets, userData string) *Service {

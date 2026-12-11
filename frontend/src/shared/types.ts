@@ -283,7 +283,7 @@ export interface CustomProviderDto {
 export interface ProviderCardDto {
   id: string;
   name: string;
-  kind: 'builtin' | 'custom';
+  kind: 'builtin' | 'custom' | 'file';
   configured: boolean;
   authType: 'api_key' | 'oauth' | 'none';
   supportsOAuth: boolean;

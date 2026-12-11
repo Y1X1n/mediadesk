@@ -300,6 +300,7 @@ export function SettingsPage(): ReactNode {
           </div>
           <span className="row">
             {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
+            {provider.kind === 'file' ? <span className="badge is-accent">文件定义</span> : null}
             {provider.hidden ? <span className="badge">已隐藏</span> : null}
             {provider.configured ? (
               <button
@@ -491,7 +492,7 @@ export function SettingsPage(): ReactNode {
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>
               <span className="text-xs muted">
-                支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点
+                支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点；也可把 JSON 定义文件放进用户目录的 provider-defs/ 自动注册
               </span>
             </div>
             <div className="card-body">

@@ -114,6 +114,7 @@ func (d ProviderDef) entry() ProviderConfig {
 		models = append(models, m.ID)
 	}
 	entry := ProviderConfig{
+		Source:  "builtin",
 		ID:      d.ID,
 		Name:    d.DisplayName,
 		BaseURL: d.DefaultBaseURL,

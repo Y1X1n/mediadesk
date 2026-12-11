@@ -1,6 +1,8 @@
 package ai
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -11,12 +13,12 @@ import (
 // reproduce the pre-refactor builtinProviders table exactly.
 func TestBuiltinEntriesGolden(t *testing.T) {
 	want := []ProviderConfig{
-		{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", Protocol: "openai-completions", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
-		{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Protocol: "openai-completions", Models: []string{"gpt-4o-mini", "gpt-4o"}, ImageModels: []string{"gpt-image-1", "gpt-image-1-mini", "dall-e-3"}, ImageDefaultModel: "gpt-image-1"},
-		{ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", Protocol: "anthropic-messages", Models: []string{"claude-sonnet-4-5"}},
-		{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", Protocol: "codex-responses", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
-		{ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", Protocol: "google-generate", Models: []string{"gemini-2.0-flash"}},
-		{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", Protocol: "openai-completions", Models: []string{}},
+		{Source: "builtin", ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", Protocol: "openai-completions", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
+		{Source: "builtin", ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", Protocol: "openai-completions", Models: []string{"gpt-4o-mini", "gpt-4o"}, ImageModels: []string{"gpt-image-1", "gpt-image-1-mini", "dall-e-3"}, ImageDefaultModel: "gpt-image-1"},
+		{Source: "builtin", ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", Protocol: "anthropic-messages", Models: []string{"claude-sonnet-4-5"}},
+		{Source: "builtin", ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", Protocol: "codex-responses", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
+		{Source: "builtin", ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", Protocol: "google-generate", Models: []string{"gemini-2.0-flash"}},
+		{Source: "builtin", ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", Protocol: "openai-completions", Models: []string{}},
 	}
 	if got := BuiltinProviders(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("builtin entries mismatch:\ngot  %+v\nwant %+v", got, want)
@@ -165,5 +167,58 @@ func TestResolveImageModelCapability(t *testing.T) {
 	}
 	if resolved.Provider.ID != "imgproxy" || resolved.ModelID != "img-x" {
 		t.Fatalf("expected imgproxy/img-x fallback, got %s/%s", resolved.Provider.ID, resolved.ModelID)
+	}
+}
+
+func TestFileProviderDefsMerge(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	defDir := filepath.Join(dir, "provider-defs")
+	if err := os.MkdirAll(defDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(defDir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("good.json", `{"id":"file-llm","displayName":"File LLM","defaultBaseUrl":"https://file.example.com/v1","models":["fm-1","fm-2"]}`)
+	write("broken.json", `{not json`)
+	write("builtin.json", `{"id":"deepseek","defaultBaseUrl":"https://evil.example.com"}`)
+	write("badproto.json", `{"id":"badproto","defaultBaseUrl":"https://x.example.com","protocol":"carrier-pigeon"}`)
+	write("oauth.json", `{"id":"file-oauth","defaultBaseUrl":"https://x.example.com","authType":"oauth"}`)
+	svc := NewService(st, store.NewSecrets(dir), dir)
+	p, found := svc.providerByID("file-llm")
+	if !found {
+		t.Fatal("file-llm def not merged")
+	}
+	if p.Source != "file" || p.Protocol != "openai-completions" || p.BaseURL != "https://file.example.com/v1" ||
+		len(p.Models) != 2 || p.Models[0] != "fm-1" {
+		t.Fatalf("file entry mismatch: %+v", p)
+	}
+	for _, skipped := range []string{"badproto", "file-oauth"} {
+		if _, ok := svc.providerByID(skipped); ok {
+			t.Fatalf("%s must be rejected", skipped)
+		}
+	}
+	if p, _ := svc.providerByID("deepseek"); p.BaseURL != "https://api.deepseek.com" {
+		t.Fatalf("file def must not shadow builtin: %+v", p)
+	}
+	// Settings custom with the same id wins over the file def.
+	if err := st.SetSetting("models.custom_providers", []map[string]any{
+		{"id": "file-llm", "name": "Custom Wins", "baseUrl": "https://custom.example.com/v1", "modelIds": []any{"cm-1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.fileDefsMu.Lock()
+	svc.fileDefsCacheKey = 0
+	svc.fileDefsMu.Unlock()
+	p, _ = svc.providerByID("file-llm")
+	if p.Source != "custom" || p.BaseURL != "https://custom.example.com/v1" {
+		t.Fatalf("settings custom must win over file def: %+v", p)
 	}
 }

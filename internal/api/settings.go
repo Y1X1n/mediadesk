@@ -65,10 +65,13 @@ func (s *Server) catalog() map[string]any {
 		entries = s.AI.CatalogProviders()
 	}
 	for _, p := range entries {
-		_, isBuiltin := ai.BuiltinProviderDef(p.ID)
-		kind := "custom"
-		if isBuiltin {
-			kind = "builtin"
+		kind := p.Source
+		if kind == "" {
+			if _, isBuiltin := ai.BuiltinProviderDef(p.ID); isBuiltin {
+				kind = "builtin"
+			} else {
+				kind = "custom"
+			}
 		}
 		configured, authType, masked := false, "none", ""
 		if s.AI != nil {

@@ -23,6 +23,8 @@ type ProviderConfig struct {
 	// Hidden marks a user-hidden provider: excluded from automatic
 	// resolution, still listed in the catalog so it can be unhidden.
 	Hidden bool
+	// Source is "builtin" | "file" | "custom".
+	Source string
 }
 
 // BuiltinProviders returns the effective entries for all builtin definitions.
@@ -94,6 +96,22 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 	}
 	var customs []map[string]any
 	if ok, _ := s.Store.GetSetting("models.custom_providers", &customs); ok {
+		customIDs := map[string]bool{}
+		for _, c := range customs {
+			if id, _ := c["id"].(string); id != "" {
+				customIDs[id] = true
+			}
+		}
+		// File defs sit below settings customs: a custom with the same id wins.
+		for _, def := range s.fileProviderDefs() {
+			if known[def.ID] || customIDs[def.ID] {
+				continue
+			}
+			entry := def.entry()
+			entry.Source = "file"
+			out = append(out, entry)
+			known[def.ID] = true
+		}
 		for _, c := range customs {
 			id, _ := c["id"].(string)
 			if id == "" || known[id] {
@@ -110,6 +128,7 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 				}
 			}
 			out = append(out, ProviderConfig{
+				Source:   "custom",
 				ID:       id,
 				Name:     name,
 				BaseURL:  strings.TrimRight(base, "/"),
@@ -117,12 +136,20 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 				Models:   models,
 			})
 		}
+		return out
+	}
+	for _, def := range s.fileProviderDefs() {
+		if known[def.ID] {
+			continue
+		}
+		entry := def.entry()
+		entry.Source = "file"
+		out = append(out, entry)
+		known[def.ID] = true
 	}
 	return out
 }
 
-// providerByID searches merged entries including hidden ones, so explicit
-// selections and provider tests still resolve a hidden provider.
 func (s *Service) providerByID(id string) (ProviderConfig, bool) {
 	for _, p := range s.mergedProviders() {
 		if p.ID == id {
