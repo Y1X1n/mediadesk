@@ -1,1 +1,0 @@
-{"ok":false,"command":"proposal decide","version":"0.1.0","error":{"code":"MD_DIRECTOR_NOT_CHIEF","message":"仅主编可做出裁决","remediation":"由主编（配置 MEDIADESK_CHIEF_EDITOR）执行裁决；AI 不替代","details":{"decided_by":"editor_b","chief_editor":"chief_wang"}},"warnings":[]}

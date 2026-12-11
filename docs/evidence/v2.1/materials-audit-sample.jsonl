@@ -1,3 +1,0 @@
-{"ts":"2026-01-02T03:04:05.000Z","actor":"tester","source_id":"public_meta_fixture","url":"https://example.com/items/1","purpose":"选题参考","license":"public","authorization":"not_required","result":"success","error_code":null}
-{"ts":"2026-01-02T03:04:06.000Z","actor":"tester","source_id":"unregistered_source","url":null,"purpose":"测试未登记源","license":"unknown","authorization":"not_required","result":"denied","error_code":"MD_MATERIAL_SOURCE_DENIED"}
-{"ts":"2026-01-02T03:04:07.000Z","actor":"tester","source_id":"public_meta_fixture","url":"https://example.com/items/2","purpose":"速率限制测试","license":"public","authorization":"not_required","result":"failure","error_code":"MD_MATERIAL_RATE_LIMITED"}

@@ -1,3 +1,0 @@
-$ mdesk script version --account acc_repair --sheet 20261207_144817_ed9a --record --origin human --file inputs/human-edit.md --author editor  --root .
-已记录版本 sv_478646f9（human，revision 2）
-EXIT=0

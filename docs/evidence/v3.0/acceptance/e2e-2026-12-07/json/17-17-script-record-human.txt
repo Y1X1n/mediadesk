@@ -1,2 +1,0 @@
-$ mdesk script version --account acc_repair --sheet 20261207_144756_ba34 --record --origin human --file inputs/human-edit.md --author editor --json --root .
-EXIT=0

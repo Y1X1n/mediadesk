@@ -1,2 +1,0 @@
-$ mdesk doctor --json --root .
-EXIT=0

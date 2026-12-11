@@ -1,6 +1,0 @@
-proposals=1
-title=为什么修灯前先借出一盏灯 · 用借灯建立可信度
-status=reviewing
-evidence=[{"speaker":"维修员","action_object":null,"quote":"为什么修灯前要先借出一盏灯？因为居民家里不能没有光。"}]
-verify=[{"kind":"fact","verdict":"ok","detail":"证据片段未含可核对数字，人物/动作与素材无冲突"}]
-gaps=[]

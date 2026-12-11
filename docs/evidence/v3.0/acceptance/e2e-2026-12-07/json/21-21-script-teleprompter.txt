@@ -1,2 +1,0 @@
-$ mdesk script version --account acc_repair --sheet 20261207_144756_ba34 --teleprompter sv_e28a14d6 --json --root .
-EXIT=0

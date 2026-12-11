@@ -1,4 +1,0 @@
-$ mdesk angle extract --account acc_other --reference ref_2836615f --segments inputs/segments-borrow.json  --root .
-错误 [MD_DIRECTOR_NOT_FOUND]: 参考作品不存在或不属于该账号
-建议: 先用 mdesk radar import / 留作参考写入该账号的参考作品
-EXIT=1

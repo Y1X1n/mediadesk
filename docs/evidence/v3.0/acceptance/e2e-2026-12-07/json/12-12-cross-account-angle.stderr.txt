@@ -1,2 +1,0 @@
-[MD_DIRECTOR_NOT_FOUND] 参考作品不存在或不属于该账号
-EXIT=1

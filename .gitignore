@@ -1,34 +1,9 @@
-node_modules/
+frontend/node_modules/
+frontend/dist/*
+!frontend/dist/.gitkeep
 dist/
-dist-types/
-out/
-coverage/
-release*/
-.worktrees/
-sandbox/
-workspaces/
-public_pool/
-templates/
-.mediadesk/
-e2e/.tmp-*/
-test-results/
-playwright-report/
-
-# 凭证与本地环境：绝不入库
-.env
-.env.*
-*.local
-auth.json
-**/pi-agent/
-**/auth-cache/
-*.pem
-*.key
-
-# 日志与临时产物
-*.log
-*.tsbuildinfo
+mediadesk-go
+build/
+*.db-wal
+*.db-shm
 .DS_Store
-Thumbs.db
-
-# FFmpeg/ffprobe 平台二进制由构建期复制，不入库
-resources/bin/

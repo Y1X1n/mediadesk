@@ -1,2 +1,0 @@
-{"ok":false,"command":"proposal decide","version":"0.1.0","error":{"code":"MD_DIRECTOR_INVALID","message":"证据待补的提案不得直接立项","remediation":"补齐素材并重新送审（reviewing）后再裁决","details":{"status":"needs_evidence"}},"warnings":[]}
-[MD_DIRECTOR_INVALID] 证据待补的提案不得直接立项

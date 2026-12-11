@@ -1,4 +1,0 @@
-$ mdesk sheet new --account acc_repair --idea 历史格式：老张修自行车（无 F05/F06 字段的旧单） --goal traffic  --root .
-已创建制片单 20261207_144822_1e3a（1_brief）
-下一步：mdesk sheet script（S2）
-EXIT=0

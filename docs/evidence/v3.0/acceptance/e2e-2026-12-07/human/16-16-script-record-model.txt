@@ -1,3 +1,0 @@
-$ mdesk script version --account acc_repair --sheet 20261207_144817_ed9a --record --origin model --file inputs/model-v1.md  --root .
-已记录版本 sv_e5e210cc（model，revision 1）
-EXIT=0

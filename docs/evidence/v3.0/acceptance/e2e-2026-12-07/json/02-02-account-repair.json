@@ -1,1 +1,0 @@
-{"ok":true,"command":"account init","version":"0.1.0","data":{"accountId":"acc_repair","mode":1,"paths":{"account":"workspaces/acc_repair","handbook":"workspaces/acc_repair/handbook.json","corpus":"workspaces/acc_repair/corpus","sheets":"workspaces/acc_repair/sheets"}},"warnings":["master_template 目录不存在：templates/acc_repair_master（S3 前可为空）"]}

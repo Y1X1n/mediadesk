@@ -1,2 +1,0 @@
-$ mdesk sheet new --account acc_repair --idea 居民把用了十年的旧台灯送到社区修理站，维修员先借出一盏备用灯，再当面修好旧灯。 --goal conversion --json --root .
-EXIT=0
