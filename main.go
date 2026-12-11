@@ -40,9 +40,15 @@ const appVersion = "5.1.0-go.0.1"
 //go:embed all:frontend/dist
 var frontendFS embed.FS
 
-func defaultWorkspace() string {
+func defaultWorkspace(userData string) string {
 	if v := os.Getenv("MEDIADESK_WORKSPACE"); v != "" {
 		return v
+	}
+	// Persisted via 设置页「选择目录」(settings.pickWorkspace).
+	if data, err := os.ReadFile(filepath.Join(userData, "workspace-root.txt")); err == nil {
+		if picked := strings.TrimSpace(string(data)); picked != "" {
+			return picked
+		}
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, "MediaDeskWorkspace")
@@ -92,13 +98,13 @@ func main() {
 	flag.Parse()
 	_ = *chromeFlag
 
-	st, err := store.Open(defaultWorkspace())
+	userData := defaultUserDataDir()
+	st, err := store.Open(defaultWorkspace(userData))
 	if err != nil {
 		log.Fatalf("打开工作区数据库失败: %v", err)
 	}
 	defer st.Close()
 
-	userData := defaultUserDataDir()
 	analyticsSvc := analytics.New(st)
 	aiSvc := ai.NewService(st, store.NewSecrets(userData), userData)
 	collectorSvc := collectors.NewService(st, store.NewSecrets(userData), userData)

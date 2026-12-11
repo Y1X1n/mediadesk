@@ -203,6 +203,19 @@ export function VideoBreakdownPage(): ReactNode {
     }
   };
 
+  const saveAsFramework = async (): Promise<void> => {
+    if (reference === null) return;
+    setBusy('framework');
+    try {
+      const framework = await unwrap(window.mediadesk.frameworks.fromBreakdown(reference.id));
+      toast.notify(`已沉淀为框架「${framework.name}」，可在文案框架库查看与使用。`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const analyzeComments = async (): Promise<void> => {
     if (reference === null) return;
     if (commentText.trim().length === 0) {
@@ -363,6 +376,15 @@ export function VideoBreakdownPage(): ReactNode {
                   onClick={() => void sendToCopy()}
                 >
                   送入短视频文案画布 →
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy === 'framework'}
+                  data-testid="breakdown-save-framework"
+                  onClick={() => void saveAsFramework()}
+                >
+                  {busy === 'framework' ? '沉淀中…' : '沉淀为框架'}
                 </Button>
               </div>
             </div>

@@ -10,6 +10,7 @@ import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
@@ -36,6 +37,8 @@ export function MyTopicsPage(): ReactNode {
   const [items, setItems] = useState<TopicItemDto[]>([]);
   const [newName, setNewName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TopicCollectionDto | null>(null);
+  const [deletingCollection, setDeletingCollection] = useState(false);
 
   const loadCollections = useCallback(async () => {
     try {
@@ -44,6 +47,22 @@ export function MyTopicsPage(): ReactNode {
       toast.notify(errorMessage(error), 'error');
     }
   }, [toast]);
+
+  const removeCollection = async (): Promise<void> => {
+    if (deleteTarget === null) return;
+    setDeletingCollection(true);
+    try {
+      await unwrap(window.mediadesk.topics.deleteCollection(deleteTarget.id));
+      setDeleteTarget(null);
+      setCollectionId(null);
+      await loadCollections();
+      toast.notify('分组已删除，其中的素材仍保留在全部选题中。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setDeletingCollection(false);
+    }
+  };
 
   const loadItems = useCallback(async () => {
     setLoading(true);
@@ -191,8 +210,40 @@ export function MyTopicsPage(): ReactNode {
                 </option>
               ))}
             </select>
-            <span className="text-xs muted">共 {items.length} 条 · 缺失指标显示 —</span>
+            <span className="text-xs muted">共 {items.length} 条 · 缺失指标显示 —
+            </span>
+            {collectionId !== null ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="topics-delete-collection"
+                onClick={() => {
+                  const found = collections.find((c) => c.id === collectionId);
+                  if (found) setDeleteTarget(found);
+                }}
+              >
+                删除当前分组
+              </Button>
+            ) : null}
           </div>
+          {deleteTarget !== null ? (
+            <Modal
+              title="删除选题分组"
+              onClose={() => setDeleteTarget(null)}
+              footer={
+                <>
+                  <Button variant="ghost" onClick={() => setDeleteTarget(null)}>取消</Button>
+                  <Button variant="primary" disabled={deletingCollection} onClick={() => void removeCollection()}>
+                    {deletingCollection ? '删除中…' : '确认删除'}
+                  </Button>
+                </>
+              }
+            >
+              <p className="text-sm">
+                将删除分组「{deleteTarget.name}」。分组内的素材不会被删除，仍可在「全部选题」中查看。
+              </p>
+            </Modal>
+          ) : null}
           {loading && items.length === 0 ? (
             <div className="trend-empty">正在载入选题…</div>
           ) : items.length === 0 ? (

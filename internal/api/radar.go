@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"mediadesk-go/internal/store"
 )
@@ -278,4 +280,68 @@ func (s *Server) handleRadarImportSearch(w http.ResponseWriter, args []json.RawM
 		})
 	}
 	writeOK(w, s.upsertParsedBatch(items, nil, len(rawItems)))
+}
+
+// ---------- radar external import/search (frontend contract) ----------
+
+func (s *Server) handleRadarSearch(w http.ResponseWriter, args []json.RawMessage) {
+	if !s.aiOrErr(w) {
+		return
+	}
+	obj := argObject(args, 0)
+	query := firstArgString(args, obj, "query")
+	count := 12
+	if len(args) > 1 {
+		var n int
+		if json.Unmarshal(args[1], &n) == nil && n > 0 {
+			count = n
+		}
+	} else if v, ok := obj["count"].(float64); ok && v > 0 {
+		count = int(v)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	items, err := s.AI.SearchHot(ctx, query, count)
+	if err != nil {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
+		return
+	}
+	writeOK(w, items)
+}
+
+func (s *Server) handleRadarImportUrl(w http.ResponseWriter, args []json.RawMessage) {
+	target := argString(args, 0)
+	if target == "" {
+		target = strField(argObject(args, 0), "url")
+	}
+	if strings.TrimSpace(target) == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "URL 不能为空。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	page, err := s.fetchPage(ctx, strings.TrimSpace(target))
+	if err != nil {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
+		return
+	}
+	canonical := page.CanonicalURL
+	if canonical == "" {
+		canonical = strings.TrimSpace(target)
+	}
+	title := page.Title
+	if title == "" || title == "未命名页面" {
+		title = "网页抓取：" + canonical
+	}
+	urlPtr := canonical
+	ref, isNew, err := s.upsertParsedRef(parsedRef{
+		Source: "url_fetch", SourceItemID: &urlPtr, URL: &urlPtr,
+		Title: title, Author: page.Author, PublishedAt: page.PublishedAt,
+		ContentText: page.ContentMarkdown, Platform: platformOfResearchURL(canonical),
+	})
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"item": ref, "created": isNew})
 }

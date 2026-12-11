@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -221,4 +222,86 @@ func jsonNumber(v int64) string {
 func jsonNumberRaw(v int64) string {
 	data, _ := json.Marshal(v)
 	return string(data)
+}
+
+// ---------- discover sync (refresh hotspot source, then import into references) ----------
+
+func (s *Server) handleDiscoverSync(w http.ResponseWriter, args []json.RawMessage) {
+	column := argString(args, 0)
+	if column == "" {
+		column = strField(argObject(args, 0), "column")
+	}
+	sourceKeys := map[string][]string{
+		"douyin": {"douyin"},
+		"github": {"github"},
+	}
+	keys, mapped := sourceKeys[column]
+	if !mapped {
+		notes := map[string]string{
+			"xiaohongshu": "小红书栏目数据源为明日之星导入，请使用“导入明日之星数据”，或在资料搜索/口令解析里抓取。",
+			"youtube":     "YouTube 栏目暂无自动拉取源，请用口令解析或资料搜索导入。",
+			"checklist":   "清单类来自明日之星子集，请使用“导入明日之星数据”。",
+			"aigc":        "AIGC 栏目来自明日之星子集，请使用“导入明日之星数据”。",
+			"zhishi":      "知识大赏来自明日之星子集，请使用“导入明日之星数据”。",
+			"lowfan":      "低粉爆款来自明日之星子集，请使用“导入明日之星数据”。",
+		}
+		note := notes[column]
+		if note == "" {
+			note = "该栏目暂无自动拉取源。"
+		}
+		writeOK(w, map[string]any{"fetched": 0, "inserted": 0, "updated": 0, "note": note})
+		return
+	}
+	if err := s.ensureHotspotSources(); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	fetched, inserted, updated := 0, 0, 0
+	for _, key := range keys {
+		var feedID, feedName, feedURL string
+		err := s.Store.DB.QueryRow(
+			`SELECT id, name, url FROM news_feeds WHERE category = ?`, "hotspot-"+key).
+			Scan(&feedID, &feedName, &feedURL)
+		if err != nil {
+			continue
+		}
+		added, _ := s.refreshOneHotspotSource(feedID, feedName, feedURL, key)
+		fetched += added
+		rows, err := s.Store.DB.Query(
+			`SELECT title, url, summary, source_name, published_at FROM news_items
+			 WHERE feed_id = ? ORDER BY published_at DESC LIMIT 100`, feedID)
+		if err != nil {
+			continue
+		}
+		type newsRow struct{ title, url, summary, sourceName, published string }
+		items := []newsRow{}
+		for rows.Next() {
+			var nr newsRow
+			if rows.Scan(&nr.title, &nr.url, &nr.summary, &nr.sourceName, &nr.published) == nil {
+				items = append(items, nr)
+			}
+		}
+		rows.Close()
+		for _, item := range items {
+			urlVal := item.url
+			published := item.published
+			_, isNew, uerr := s.upsertParsedRef(parsedRef{
+				Source: "discover_sync", SourceItemID: &urlVal, URL: &urlVal,
+				Title: item.title, Author: item.sourceName, PublishedAt: &published,
+				ContentText: item.summary, Platform: column, Category: column,
+			})
+			if uerr != nil {
+				continue
+			}
+			if isNew {
+				inserted++
+			} else {
+				updated++
+			}
+		}
+	}
+	writeOK(w, map[string]any{
+		"fetched": fetched, "inserted": inserted, "updated": updated,
+		"note": fmt.Sprintf("已刷新 %d 个来源并同步 %d 条到发现库", len(keys), inserted+updated),
+	})
 }

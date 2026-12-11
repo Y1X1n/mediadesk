@@ -1375,7 +1375,10 @@ export interface MediadeskApi {
       reads?: number | null;
       plays?: number | null;
     }): Promise<IpcResult<ChannelSnapshotDto>>;
-    importFile(): Promise<IpcResult<SnapshotImportResultDto | null>>;
+    importFileContent(input: {
+      name: string;
+      text: string;
+    }): Promise<IpcResult<SnapshotImportResultDto>>;
     syncOfficial(
       id: string,
     ): Promise<IpcResult<{ account: ChannelAccountDto; snapshot: ChannelSnapshotDto }>>;

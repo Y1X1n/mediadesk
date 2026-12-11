@@ -33,6 +33,7 @@ export function CardsStudioPage(): ReactNode {
   const [busy, setBusy] = useState<string | null>(null);
   const [exportResult, setExportResult] = useState<CardExportResultDto | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [createTitle, setCreateTitle] = useState('');
   const [createCount, setCreateCount] = useState(4);
   const [genText, setGenText] = useState('');
@@ -194,7 +195,53 @@ export function CardsStudioPage(): ReactNode {
     }
   };
 
-  const updateSlide = (patch: Partial<CardSlideDto>): void => {
+  const exportMarkdown = async (): Promise<void> => {
+      if (deck === null) return;
+      setBusy('export-md');
+      try {
+        await persist();
+        const result = await unwrap(window.mediadesk.cards.exportMarkdown(deck.id));
+        const blob = new Blob([result.markdown], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${deck.title || '贴图'}.md`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        toast.notify('Markdown 已下载。', 'success');
+      } catch (error) {
+        toast.notify(errorMessage(error), 'error');
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const removeDeck = async (): Promise<void> => {
+      if (deck === null) return;
+      setBusy('delete');
+      try {
+        await unwrap(window.mediadesk.cards.delete(deck.id));
+        setConfirmDelete(false);
+        const list = await unwrap(window.mediadesk.cards.list());
+        setDecks(list);
+        const first = list[0];
+        if (first === undefined) {
+          setDeck(null);
+          setSlides([]);
+          setPreviewHtml('');
+          setExportResult(null);
+        } else {
+          await loadDeck(first.id);
+        }
+        toast.notify('贴图作品已删除。', 'success');
+      } catch (error) {
+        toast.notify(errorMessage(error), 'error');
+      } finally {
+        setBusy(null);
+      }
+    };
+
+    const updateSlide = (patch: Partial<CardSlideDto>): void => {
     setSlides((current) =>
       current.map((slide, index) => (index === activeIndex ? { ...slide, ...patch } : slide)),
     );
@@ -233,6 +280,24 @@ export function CardsStudioPage(): ReactNode {
               onClick={() => void exportPng()}
             >
               {busy === 'export' ? '导出中…' : '导出 1080×1440 PNG'}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={deck === null || busy === 'export-md'}
+              data-testid="cards-export-md"
+              onClick={() => void exportMarkdown()}
+            >
+              {busy === 'export-md' ? '导出中…' : '导出 Markdown'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={deck === null || busy === 'delete'}
+              data-testid="cards-delete"
+              onClick={() => setConfirmDelete(true)}
+            >
+              删除贴图
             </Button>
             <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>
               新建贴图
@@ -486,6 +551,25 @@ export function CardsStudioPage(): ReactNode {
           )}
         </section>
       </div>
+
+      {confirmDelete && deck !== null ? (
+        <Modal
+          title="删除贴图作品"
+          onClose={() => setConfirmDelete(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmDelete(false)}>取消</Button>
+              <Button variant="primary" disabled={busy === 'delete'} onClick={() => void removeDeck()}>
+                {busy === 'delete' ? '删除中…' : '确认删除'}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            将永久删除贴图「{deck.title}」及其全部卡片，此操作不可恢复。已导出的 PNG 文件不受影响。
+          </p>
+        </Modal>
+      ) : null}
 
       {showCreate ? (
         <Modal

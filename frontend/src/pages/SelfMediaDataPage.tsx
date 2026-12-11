@@ -1,7 +1,7 @@
 import { CollectionDialog } from '../components/CollectionDialog';
 import { WorksDetailModal } from '../components/WorksDetailModal';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AnalyticsOverviewDto,
   ChannelAccountDto,
@@ -70,6 +70,7 @@ function parseOptional(value: string): number | null {
 export function SelfMediaDataPage(): ReactNode {
   const { accounts } = useApp();
   const toast = useToast();
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [collect, setCollect] = useState<{ id: string; name: string } | null>(null);
   const [worksTarget, setWorksTarget] = useState<{ id: string; name: string } | null>(null);
   const [channels, setChannels] = useState<
@@ -219,17 +220,58 @@ export function SelfMediaDataPage(): ReactNode {
     }
   };
 
-  const importFile = async (): Promise<void> => {
+  const onImportFileChosen = async (file: File | undefined): Promise<void> => {
+    if (file === undefined) return;
+    if (/\.xlsx$/i.test(file.name)) {
+      toast.notify('当前仅支持 CSV 导入，请将 Excel 另存为 .csv 后再导入。', 'error');
+      return;
+    }
     setBusy('import');
     try {
-      const result = await unwrap(window.mediadesk.analytics.importFile());
-      if (result === null) {
-        return;
-      }
+      const text = await file.text();
+      const result = await unwrap(
+        window.mediadesk.analytics.importFileContent({ name: file.name, text }),
+      );
       await load();
       toast.notify(
         `导入完成：${result.snapshots} 条快照，新建 ${result.createdChannels} 个渠道，失败 ${result.failed.length} 行。`,
         result.failed.length > 0 ? 'info' : 'success',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const platformDoctor = async (channel: ChannelAccountDto): Promise<void> => {
+    setBusy(`doctor-${channel.id}`);
+    try {
+      const result = await unwrap(
+        window.mediadesk.analytics.platformDoctor({
+          platform: channel.platform,
+          channelId: channel.id,
+        }),
+      );
+      toast.notify(
+        `平台体检 · ${result.platform}：${result.state}${result.reason ? ` — ${result.reason}` : ''}`,
+        result.state === 'ok' ? 'success' : 'info',
+      );
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const syncAll = async (channel: ChannelAccountDto): Promise<void> => {
+    setBusy(`syncall-${channel.id}`);
+    try {
+      const result = await unwrap(window.mediadesk.analytics.syncAll({ channelId: channel.id }));
+      await load();
+      toast.notify(
+        `全量同步完成：${result.handleName} 共 ${result.worksCount} 条作品${result.followers === null ? '' : `，粉丝 ${result.followers}` }。`,
+        'success',
       );
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -326,11 +368,23 @@ export function SelfMediaDataPage(): ReactNode {
         size="sm"
         data-testid="selfmedia-import"
         disabled={busy === 'import'}
-        onClick={() => void importFile()}
+        onClick={() => importInputRef.current?.click()}
       >
         <Icon name="file" size={13} />
-        导入 CSV / Excel
+        导入 CSV
       </Button>
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".csv,.tsv,.txt,text/csv"
+        hidden
+        data-testid="selfmedia-import-input"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          void onImportFileChosen(file);
+        }}
+      />
       <Button
         variant="secondary"
         size="sm"
@@ -508,6 +562,16 @@ export function SelfMediaDataPage(): ReactNode {
                     >
                       作品明细
                     </button>
+                    <button
+                      className="chip"
+                      disabled={busy === `syncall-${channel.id}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void syncAll(channel);
+                      }}
+                    >
+                      {busy === `syncall-${channel.id}` ? '同步中…' : '全量同步'}
+                    </button>
                   </>
                 )}
                 <div className="channel-stats">
@@ -546,6 +610,17 @@ export function SelfMediaDataPage(): ReactNode {
                     }}
                   >
                     {busy === `diagnose-${channel.id}` ? '诊断中…' : 'AI 诊断'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy === `doctor-${channel.id}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void platformDoctor(channel);
+                    }}
+                  >
+                    {busy === `doctor-${channel.id}` ? '体检中…' : '平台体检'}
                   </Button>
                   <Button
                     variant="ghost"

@@ -48,6 +48,7 @@ export function FrameworksPage(): ReactNode {
   const [busy, setBusy] = useState<string | null>(null);
   const [detail, setDetail] = useState<CopyFrameworkDto | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [generateTarget, setGenerateTarget] = useState<CopyFrameworkDto | null>(null);
   const [generateProjectId, setGenerateProjectId] = useState('');
   const [generateFacts, setGenerateFacts] = useState<Record<string, string>>({});
@@ -149,7 +150,47 @@ export function FrameworksPage(): ReactNode {
     }
   };
 
-  const createFramework = async (): Promise<void> => {
+  const openCreate = (): void => {
+    setEditingId(null);
+    setDraft({
+      name: '', category: 'case_demo', summary: '', platformFit: ['douyin'],
+      targetDurationSec: 60,
+      slots: [emptySlot(1), emptySlot(2), emptySlot(3)],
+      requiredFacts: [
+        { key: 'case', label: '真实案例', placeholder: '填写你的真实案例', required: true },
+        { key: 'numbers', label: '具体数字', placeholder: '填写真实数字', required: true },
+      ],
+      constraints: [],
+    });
+    setConstraintsText('');
+    setCreateOpen(true);
+  };
+
+  const openEdit = (framework: CopyFrameworkDto): void => {
+    setEditingId(framework.id);
+    setDraft({
+      name: framework.name, category: framework.category, summary: framework.summary,
+      platformFit: [...framework.platformFit], targetDurationSec: framework.targetDurationSec,
+      slots: framework.slots.map((slot) => ({ ...slot })),
+      requiredFacts: framework.requiredFacts.map((fact) => ({ ...fact })),
+      constraints: [...framework.constraints],
+    });
+    setConstraintsText(framework.constraints.join('\n'));
+    setCreateOpen(true);
+  };
+
+  const openDetail = async (framework: CopyFrameworkDto): Promise<void> => {
+    setBusy(`view-${framework.id}`);
+    try {
+      setDetail(await unwrap(window.mediadesk.frameworks.get(framework.id)));
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveFramework = async (): Promise<void> => {
     setBusy('create');
     try {
       const input: FrameworkDraftDto = {
@@ -157,10 +198,16 @@ export function FrameworksPage(): ReactNode {
         slots: draft.slots.map((slot, index) => ({ ...slot, stepNo: index + 1 })),
         constraints: constraintsText.split('\n').map((s) => s.trim()).filter(Boolean),
       };
-      await unwrap(window.mediadesk.frameworks.create(input));
+      if (editingId !== null) {
+        await unwrap(window.mediadesk.frameworks.update(editingId, input));
+        toast.notify('框架修改已保存。', 'success');
+      } else {
+        await unwrap(window.mediadesk.frameworks.create(input));
+        toast.notify('框架已创建。', 'success');
+      }
       setCreateOpen(false);
+      setEditingId(null);
       await load();
-      toast.notify('框架已创建。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -188,7 +235,7 @@ export function FrameworksPage(): ReactNode {
         title="文案框架库"
         subtitle="编导框架 = 槽位占比 + 公式 + 必填真实事实；生成时只用你提供的事实填空"
         actions={
-          <Button variant="primary" size="sm" data-testid="framework-create-open" onClick={() => setCreateOpen(true)}>
+          <Button variant="primary" size="sm" data-testid="framework-create-open" onClick={openCreate}>
             新建框架
           </Button>
         }
@@ -246,7 +293,10 @@ export function FrameworksPage(): ReactNode {
                   {framework.slots.map((slot) => `${slot.name} ${slot.pct}%`).join(' → ')}
                 </div>
                 <div className="channel-actions">
-                  <Button variant="ghost" size="sm" onClick={() => setDetail(framework)}>查看结构</Button>
+                  <Button variant="ghost" size="sm" disabled={busy === `view-${framework.id}`} onClick={() => void openDetail(framework)}>查看结构</Button>
+                  {!framework.isBuiltin ? (
+                    <Button variant="ghost" size="sm" onClick={() => openEdit(framework)}>编辑</Button>
+                  ) : null}
                   <Button variant="ghost" size="sm" disabled={busy === `dup-${framework.id}`} onClick={() => void duplicate(framework)}>
                     复制副本
                   </Button>
@@ -349,13 +399,13 @@ export function FrameworksPage(): ReactNode {
 
       {createOpen ? (
         <Modal
-          title="新建文案框架"
+          title={editingId !== null ? "编辑文案框架" : "新建文案框架"}
           onClose={() => setCreateOpen(false)}
           footer={
             <>
               <Button variant="ghost" onClick={() => setCreateOpen(false)}>取消</Button>
-              <Button variant="primary" disabled={busy === 'create'} onClick={() => void createFramework()}>
-                {busy === 'create' ? '保存中…' : '保存框架'}
+              <Button variant="primary" disabled={busy === 'create'} onClick={() => void saveFramework()}>
+                {busy === 'create' ? '保存中…' : editingId !== null ? '保存修改' : '保存框架'}
               </Button>
             </>
           }

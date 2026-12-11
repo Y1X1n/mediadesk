@@ -12,6 +12,50 @@ import (
 
 func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawMessage) {
 	switch method {
+	case "breakdown.list":
+		s.handleBreakdownList(w, args)
+	case "breakdown.get":
+		s.handleBreakdownGet(w, args)
+	case "breakdown.runFromText":
+		s.handleBreakdownRunFromText(w, args)
+	case "breakdown.runFromInput":
+		s.handleBreakdownRunFromInput(w, args)
+	case "breakdown.rewriteForProduct":
+		s.handleBreakdownRewriteForProduct(w, args)
+	case "breakdown.sendToCopy":
+		s.handleBreakdownSendToCopy(w, args)
+	case "breakdown.analyzeComments":
+		s.handleBreakdownAnalyzeComments(w, args)
+	case "copy.state":
+		s.handleCopyState(w, args)
+	case "copy.setStep":
+		s.handleCopySetStep(w, args)
+	case "copy.scan":
+		s.handleCopyScan(w, args)
+	case "copy.applyFixes":
+		s.handleCopyApplyFixes(w, args)
+	case "copy.score":
+		s.handleCopyScore(w, args)
+	case "copy.optimize":
+		s.handleCopyOptimize(w, args)
+	case "discover.sync":
+		s.handleDiscoverSync(w, args)
+	case "radar.importUrl":
+		s.handleRadarImportUrl(w, args)
+	case "radar.search":
+		s.handleRadarSearch(w, args)
+	case "analytics.importFileContent":
+		s.handleAnalyticsImportFileContent(w, args)
+	case "settings.copyMcpConfig":
+		s.handleSettingsCopyMcpConfig(w, args)
+	case "settings.saveAsrKey":
+		s.handleSettingsSaveAsrKey(w, args)
+	case "settings.saveYtdlpPath":
+		s.handleSettingsSaveYtdlpPath(w, args)
+	case "settings.testParser":
+		s.handleSettingsTestParser(w, args)
+	case "settings.testYoutube":
+		s.handleSettingsTestYoutube(w, args)
 	case "settings.updateStatus":
 		s.handleSettingsUpdateStatus(w, args)
 	case "settings.checkUpdate":
@@ -61,6 +105,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		})
 	case "settings.saveYoutubeKey":
 		s.handleSaveYoutubeKey(w, args)
+	case "settings.pickWorkspace":
+		s.handleSettingsPickWorkspace(w, args)
 	case "settings.openWorkspace":
 		s.handleOpenWorkspace(w)
 	case "accounts.list":

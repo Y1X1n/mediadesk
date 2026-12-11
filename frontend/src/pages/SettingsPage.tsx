@@ -888,7 +888,7 @@ export function SettingsPage(): ReactNode {
                 <div>
                   <div className="settings-row-label">工作区根目录</div>
                   <div className="settings-row-desc">
-                    项目文件夹、SQLite 索引与账号资料均保存在这里，可直接用资源管理器打开。
+                    项目文件夹、SQLite 索引与账号资料均保存在这里，可直接用资源管理器打开；切换目录后下次启动生效。
                   </div>
                 </div>
                 <div className="row">
@@ -902,7 +902,7 @@ export function SettingsPage(): ReactNode {
                           await unwrap(window.mediadesk.settings.pickWorkspace());
                           await refreshAll();
                           await refreshInfo();
-                          toast.notify('工作区已切换。', 'success');
+                          toast.notify('已记录新工作区，下次启动生效（当前会话仍用原工作区）。', 'success');
                         } catch (error) {
                           toast.notify(errorMessage(error), 'error');
                         }

@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 28 完成：P2 重定基线收尾 + numparse 统一；抖音/Anthropic 实机登录验证待用户在专用窗口完成授权）
+- **当前活动里程碑**：无（里程碑 29 完成：前后端对账收尾——拆解/文案工作流接线 + 全部无入口后端补 UI 入口；抖音/Anthropic 实机登录验证待用户在专用窗口完成授权）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -44,7 +44,8 @@
 - [x] 里程碑 20：订阅 OAuth 原生实现：凭据以 oauth 条目存本地 secrets（0600）、PKCE S256、回环回调服务（Anthropic 53692 / Codex 1455，端口占用顺延）+手动粘码双通道、Codex 设备码轮询、结构化进度事件（oauth kind WS）、catalog 正确报 supportsOAuth/authType、Resolve 自动刷新临期令牌；Anthropic 用 Bearer+oauth beta 头接入既有调用路径，新增 openai-codex 内置厂商与 Responses 完成路径（accountId 取自 JWT）；单测覆盖 PKCE 向量/回调/交换与刷新 mock/JWT 提取/目录守卫（2026-12-11 代码验收通过，Anthropic 实机登录待用户浏览器授权后确认落库）
 - [x] 里程碑 21：OAuth 对齐主流实现（对照 pi-mono/Codex CLI/Gemini CLI 公开做法后用自有代码改写细节）：到期前 60 秒主动刷新（Codex 官方为 5 分钟窗口，Anthropic 沿用存储时 -5 分钟 skew）、刷新被永久拒绝（400/401）自动清除死凭据回落未配置、退出登录先吊销令牌再删凭据；Gemini 订阅 OAuth 不接入（其令牌面向 Code Assist 专用后端而非现有 Google 调用路径）维持 API Key（2026-12-11 验收通过）
 - [x] 里程碑 22：本机 Codex 登录态平移（参考喜鹊 magpie 发现本机 sign-in 的做法）：`settings.importCodexLogin` 只读本地文件 `~/.codex/auth.json`（不碰钥匙串）平移为 oauth 凭据（过期时间取 JWT exp）；Codex 后端强制流式 → SSE 消费实现（delta 文本 + completed 兜底工具调用/用量）、max_output_tokens 下限钳制 16、内置模型更新为当前目录（gpt-6.2-astra 等）；真实验证：导入成功且 catalog 报 oauth/configured，`settings.testProvider` 对 openai-codex 真实调用返回 ok（样本 OK，延迟 3.8s）（2026-12-11 验收通过）
+- [x] 里程碑 29：前后端对账收尾：拆解页 `breakdown.*` 与短视频文案页 `copy.*` 从移植起未注册后端，本次补适配层接线（`breakdown.go` 拆解存储形状→前端 8 章节 DTO、运行/改写/送文案/评论分析；`copy_workflow.go` 步骤状态机+本地合规扫描（AI 复核可选）+修复落盘+爆款评分/优化）+ `analytics.importFileContent`（CSV 文本导入，前端文件选择器)、`discover.sync`、`radar.importUrl/search`、`settings.copyMcpConfig/saveAsrKey/saveYtdlpPath/testParser/testYoutube/pickWorkspace`（macOS 原生目录选择+落盘 `workspace-root.txt`，下次启动生效，环境变量优先）；后端无前端入口补 UI：`analytics.platformDoctor/syncAll`（自媒体数据页）、`cards.delete/exportMarkdown`、`frameworks.get/update`（编辑复用新建弹窗、内置禁编走复制）、`frameworks.fromBreakdown`（拆解页「沉淀为框架」）、`projects.delete`、`topics.deleteCollection`、`materials.status`（发现页状态行）；裁定保留内部接口不加 UI：`radar.get`（列表已返回完整条目）、`media.readSrt`（字幕时间轴已由素材 ASR 驱动、导出走 exportSrt）、`resolver.parse/resolveCreator`（解析工作流内部件）、`materials.localizeCovers`（导入管线自动调用）；页面重复裁定：发现页=栏目流拉新、雷达页=参考库管理+外部搜索导入、首页=概览跳转、自媒体页=明细操作，职责不重叠不合并；对账脚本复验 FE-no-BE 非事件项清零；`make check` 全绿 + 临时工作区冒烟导入/扫描修复/删除全路径通过（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
-- 命令：`make check`（里程碑 6）+ 临时工作区 serve 实测（127.0.0.1:17699，仅本机临时端口）
+- 命令：`make check`（exit 0）+ 临时工作区 serve 冒烟（127.0.0.1:17699）：analytics CSV 导入 2 行/xlsx 拒绝提示、copy.scan 命中根治/百分百/第一名并 applyFixes 替换落盘、topics/cards/frameworks/projects 删除路径、frameworks create→update→get→delete、radar.importUrl 真实抓取、discover.sync 抖音源拉取 50 条；真实工作区只读冒烟：breakdown.list/frameworks.list(8)/materials.status 正常；未配置 AI 时 breakdown.runFromText/copy.score 优雅报错（非 ERR_UNSUPPORTED）
 - 结果：exit 0；tsc+vite 构建通过；go vet/test 全过；真实 launchd 冒烟（临时 label/端口/工作区安装→健康检查与仪表盘正常→`--uninstall` 停服并清 plist 已验证，临时配置已还原）；`make package` 产出 build/MediaDesk-5.2.0-mac.zip（13M，内容：二进制/install.sh/启动器/README）；残留：自动更新后置（麦田式安装本身即更新手段：重跑 install.sh 覆盖二进制）；订阅 OAuth 与 AI 剪辑计划按用户要求暂缓

@@ -33,6 +33,7 @@ export function DiscoverMaterialsPage(): ReactNode {
   const [lowFansOnly, setLowFansOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [materialsStatus, setMaterialsStatus] = useState('');
 
   const [shareInput, setShareInput] = useState('');
   const [resolved, setResolved] = useState<ResolvedContentItemDto | null>(null);
@@ -82,6 +83,27 @@ export function DiscoverMaterialsPage(): ReactNode {
   };
 
   useEffect(() => {
+    void (async () => {
+      try {
+        const status = (await unwrap(window.mediadesk.materials.status())) as {
+          referencesByPlatform?: Record<string, number>;
+          trackedCreators?: number;
+          aihotNewsItems?: number;
+        };
+        const byPlatform = status.referencesByPlatform ?? {};
+        const parts = Object.entries(byPlatform)
+          .filter(([, n]) => n > 0)
+          .map(([platform, n]) => `${platform} ${n}`);
+        const extra: string[] = [];
+        if (status.trackedCreators) extra.push(`追踪创作者 ${status.trackedCreators}`);
+        if (status.aihotNewsItems) extra.push(`AI 热点 ${status.aihotNewsItems}`);
+        if (parts.length > 0 || extra.length > 0) {
+          setMaterialsStatus(`本地素材库：${[...parts, ...extra].join(' · ')}`);
+        }
+      } catch {
+        // 状态行仅作提示，失败不打扰。
+      }
+    })();
     void (async () => {
       try {
         setColumns(await unwrap(window.mediadesk.discover.columns()));
@@ -277,6 +299,11 @@ export function DiscoverMaterialsPage(): ReactNode {
           </Button>
         </div>
 
+        {materialsStatus ? (
+          <p className="text-xs muted" style={{ margin: '0 0 8px' }} data-testid="discover-materials-status">
+            {materialsStatus}
+          </p>
+        ) : null}
         <div className="discover-tabs">
           {columns.map((entry) => (
             <button

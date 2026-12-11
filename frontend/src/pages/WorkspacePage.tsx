@@ -33,10 +33,27 @@ export function WorkspacePage(): ReactNode {
   const [view, setView] = useState<'board' | 'list'>('board');
   const [overStage, setOverStage] = useState<ProjectStage | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectDto | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
   const [goal, setGoal] = useState('');
   const [accountId, setAccountId] = useState('');
+
+  const removeProject = async (): Promise<void> => {
+    if (deleteTarget === null) return;
+    setDeleting(true);
+    try {
+      await unwrap(window.mediadesk.projects.delete(deleteTarget.id));
+      setDeleteTarget(null);
+      await refreshProjects();
+      toast.notify('项目已删除（工作区中的项目文件夹仍保留在磁盘上）。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const accountName = (id: string | null): string => {
     if (id === null) {
@@ -203,6 +220,19 @@ export function WorkspacePage(): ReactNode {
                             更新 {formatDateTime(project.scriptUpdatedAt ?? project.updatedAt)}
                           </span>
                         </div>
+                        <div className="row">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid={`project-delete-${project.id}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setDeleteTarget(project);
+                            }}
+                          >
+                            删除
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -248,11 +278,42 @@ export function WorkspacePage(): ReactNode {
                     </option>
                   ))}
                 </select>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid={`project-delete-${project.id}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setDeleteTarget(project);
+                  }}
+                >
+                  删除
+                </Button>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {deleteTarget !== null ? (
+        <Modal
+          title="删除项目"
+          onClose={() => setDeleteTarget(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDeleteTarget(null)}>取消</Button>
+              <Button variant="primary" disabled={deleting} onClick={() => void removeProject()}>
+                {deleting ? '删除中…' : '确认删除'}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            将删除项目「{deleteTarget.title}」的索引与主稿记录。工作区 projects
+            目录下的项目文件夹会保留在磁盘上，可手动清理。
+          </p>
+        </Modal>
+      ) : null}
 
       {showCreate ? (
         <Modal
