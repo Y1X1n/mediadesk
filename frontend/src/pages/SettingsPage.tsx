@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type {
   ConnectionTestDto,
+  UsageLedgerDto,
   CustomProviderDto,
   MediaToolsStatusDto,
   ModelSelectionDto,
@@ -18,6 +19,7 @@ import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
+import { formatDateTime } from '../shared/types';
 import { UpdateBanner } from '../components/settings/UpdateBanner';
 import { DeepseekToolsCard } from '../components/settings/DeepseekToolsCard';
 import { AsrCard } from '../components/settings/AsrCard';
@@ -27,6 +29,31 @@ import { FeishuCard } from '../components/settings/FeishuCard';
 interface TestResult {
   ok: boolean;
   text: string;
+}
+
+const PROTOCOL_LABELS: Record<string, string> = {
+  'openai-completions': 'OpenAI 兼容',
+  'anthropic-messages': 'Anthropic Messages',
+  'google-generate': 'Google Gemini',
+  'codex-responses': 'OpenAI Responses (Codex)',
+};
+
+function serializeHeaderLines(headers: Record<string, string>): string {
+  return Object.entries(headers)
+    .map(([k, v]) => `${k}: ${v}`)
+    .join('\n');
+}
+
+function parseHeaderLines(text: string): Record<string, string> | null {
+  const out: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+    const idx = trimmed.indexOf(':');
+    if (idx <= 0) return null;
+    out[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
+  }
+  return out;
 }
 
 function parseSelectionValue(value: string): ModelSelectionDto | null {
@@ -60,6 +87,12 @@ export function SettingsPage(): ReactNode {
   const [customProtocol, setCustomProtocol] = useState('openai-completions');
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
   const [overrideInputs, setOverrideInputs] = useState<Record<string, string>>({});
+  const [keyVisible, setKeyVisible] = useState<Record<string, boolean>>({});
+  const [headersInputs, setHeadersInputs] = useState<Record<string, string>>({});
+  const [protocolInputs, setProtocolInputs] = useState<Record<string, string>>({});
+  const [discoverQuery, setDiscoverQuery] = useState('');
+  const [usageData, setUsageData] = useState<UsageLedgerDto | null>(null);
+  const [customHeaders, setCustomHeaders] = useState('');
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [savingDefaults, setSavingDefaults] = useState(false);
@@ -126,6 +159,16 @@ export function SettingsPage(): ReactNode {
         setYoutubeInfo(yt);
       } catch {
         setYoutubeInfo(null);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setUsageData(await unwrap(window.mediadesk.settings.usageLedger({ days: 30 })));
+      } catch {
+        setUsageData(null);
       }
     })();
   }, []);
@@ -228,7 +271,15 @@ export function SettingsPage(): ReactNode {
     setSavingCustom(true);
     try {
       const id = `custom-${Date.now().toString(36)}`;
-      const next: CustomProviderDto[] = [...customProviders, { id, name, baseUrl, modelIds, protocol: customProtocol }];
+      const headers = parseHeaderLines(customHeaders);
+      if (headers === null) {
+        toast.notify('Headers 格式不正确：每行一个 Name: Value。', 'error');
+        return;
+      }
+      const next: CustomProviderDto[] = [
+        ...customProviders,
+        { id, name, baseUrl, modelIds, protocol: customProtocol, headers },
+      ];
       await unwrap(window.mediadesk.settings.saveCustomProviders(next));
       const key = customKey.trim();
       if (key.length > 0) {
@@ -241,6 +292,7 @@ export function SettingsPage(): ReactNode {
       setCustomModels('');
       setCustomKey('');
       setCustomProtocol('openai-completions');
+      setCustomHeaders('');
       toast.notify('自定义端点已添加。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -316,9 +368,9 @@ export function SettingsPage(): ReactNode {
   };
 
   const addManualModel = async (provider: ProviderCardDto): Promise<void> => {
-    const value = (modelInputs[provider.id] ?? '').trim();
+    const value = discoverQuery.trim();
     if (value.length === 0) return;
-    setModelInputs((current) => ({ ...current, [provider.id]: '' }));
+    setDiscoverQuery('');
     await applyModels(provider, [...provider.models, value]);
   };
 
@@ -335,12 +387,59 @@ export function SettingsPage(): ReactNode {
     }
   };
 
+  const saveHeaders = async (provider: ProviderCardDto): Promise<void> => {
+    const text = headersInputs[provider.id] ?? serializeHeaderLines(provider.headers);
+    const parsed = parseHeaderLines(text);
+    if (parsed === null) {
+      toast.notify('Headers 格式不正确：每行一个 Name: Value。', 'error');
+      return;
+    }
+    try {
+      await unwrap(window.mediadesk.settings.saveProviderOverride({ id: provider.id, headers: parsed }));
+      await refreshCatalog();
+      toast.notify('请求头已保存。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const saveProtocol = async (provider: ProviderCardDto): Promise<void> => {
+    const protocol = protocolInputs[provider.id] ?? provider.protocol;
+    try {
+      await unwrap(
+        window.mediadesk.settings.saveCustomProviders(
+          customProviders.map((p) => (p.id === provider.id ? { ...p, protocol } : p)),
+        ),
+      );
+      await refreshCatalog();
+      toast.notify('协议已更新。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const loadUsage = async (): Promise<void> => {
+    try {
+      setUsageData(await unwrap(window.mediadesk.settings.usageLedger({ days: 30 })));
+    } catch {
+      // 台账仅作参考，失败不打扰
+    }
+  };
+
   const renderProviderCard = (provider: ProviderCardDto): ReactNode => {
     const result = testResults[provider.id];
+    const oauthOnly = provider.protocol === 'codex-responses';
+    const discovered = (discoveredByProvider[provider.id] ?? []).filter(
+      (mid) => !provider.models.includes(mid) && mid.toLowerCase().includes(discoverQuery.toLowerCase()),
+    );
     return (
       <div key={provider.id} className="provider-card" data-testid={`provider-card-${provider.id}`}>
         <div className="provider-card-head">
           <div className="row">
+            <span
+              className={`status-dot ${provider.configured ? 'is-on' : 'is-off'}`}
+              aria-hidden="true"
+            />
             <span className="provider-card-name">{provider.name}</span>
             <span className={`badge${provider.configured ? ' is-success' : ''}`}>
               {provider.authType === 'oauth'
@@ -349,17 +448,34 @@ export function SettingsPage(): ReactNode {
                   ? '已连接'
                   : '未配置'}
             </span>
-          </div>
-          <span className="row">
             {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
             {provider.kind === 'file' ? <span className="badge is-accent">文件定义</span> : null}
             {provider.hidden ? <span className="badge">已隐藏</span> : null}
-            {provider.configured ? (
+          </div>
+          <span className="row">
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid={`provider-hide-${provider.id}`}
+              onClick={() => void toggleHidden(provider)}
+            >
+              {provider.hidden ? '显示供应商' : '隐藏供应商'}
+            </Button>
+            {provider.kind !== 'builtin' ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid={`provider-delete-provider-${provider.id}`}
+                onClick={() => setDeleteTarget(provider)}
+              >
+                删除供应商
+              </Button>
+            ) : provider.configured ? (
               <button
                 type="button"
                 className="icon-btn"
                 style={{ width: 24, height: 24 }}
-                title={provider.kind === 'custom' ? '删除端点与密钥' : '删除密钥'}
+                title="删除密钥"
                 onClick={() => {
                   setDeleteTarget(provider);
                 }}
@@ -369,204 +485,206 @@ export function SettingsPage(): ReactNode {
             ) : null}
           </span>
         </div>
-        <div className="provider-meta">
-          {provider.authType === 'oauth'
-            ? 'OAuth 订阅凭据已加密保存'
-            : provider.maskedKey.length > 0
-              ? `密钥：${provider.maskedKey}`
-              : '尚未保存密钥'}
-          {provider.baseUrl !== undefined ? `\nBase URL：${provider.baseUrl}` : ''}
-          {`\n模型：${provider.models.length} 个对话${provider.imageModels.length > 0 ? ` · ${provider.imageModels.length} 个生图` : ''}`}
-        </div>
-        <div className="field" style={{ marginTop: 8 }}>
-          <label className="field-label">模型（{provider.models.length}）</label>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            {provider.models.map((mid) => (
-              <span key={mid} className="chip">
-                {mid}
-                <button
-                  type="button"
-                  data-testid={`provider-model-remove-${provider.id}-${mid}`}
-                  aria-label={`移除模型 ${mid}`}
-                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '0 2px', fontSize: 12 }}
-                  onClick={() => void applyModels(provider, provider.models.filter((m) => m !== mid))}
+
+        <div className="section-title" style={{ marginTop: 10 }}>凭据与连接</div>
+        {provider.supportsOAuth ? (
+          <div className="field">
+            <label className="field-label">OAuth 订阅</label>
+            <div className="row">
+              {provider.authType === 'oauth' ? (
+                <>
+                  <span className="badge is-success">已登录</span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid={`provider-oauth-${provider.id}`}
+                    disabled={oauthBusy}
+                    onClick={() => {
+                      void (async () => {
+                        try {
+                          await unwrap(window.mediadesk.settings.logoutProvider(provider.id));
+                          await refreshCatalog();
+                          toast.notify('已退出 OAuth 订阅登录。', 'success');
+                        } catch (error) {
+                          toast.notify(errorMessage(error), 'error');
+                        }
+                      })();
+                    }}
+                  >
+                    退出登录
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid={`provider-oauth-${provider.id}`}
+                  disabled={oauthBusy && oauthProvider?.id === provider.id}
+                  onClick={() => {
+                    setOauthProvider(provider);
+                    setOauthEvent(null);
+                    setOauthBusy(true);
+                    void (async () => {
+                      try {
+                        await unwrap(window.mediadesk.settings.startProviderOAuth(provider.id));
+                        await refreshCatalog();
+                        setOauthProvider(null);
+                        toast.notify(`${provider.name} OAuth 订阅登录成功。`, 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                        setOauthProvider(null);
+                      } finally {
+                        setOauthBusy(false);
+                      }
+                    })();
+                  }}
                 >
-                  ×
-                </button>
-              </span>
-            ))}
-            {provider.models.length === 0 ? (
-              <span className="text-xs muted">暂无模型，用下方自动发现或手动添加</span>
-            ) : null}
+                  OAuth 订阅登录
+                </Button>
+              )}
+              {provider.id === 'openai-codex' && provider.authType !== 'oauth' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="provider-import-codex"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        await unwrap(window.mediadesk.settings.importCodexLogin());
+                        await refreshCatalog();
+                        toast.notify('已导入本机 Codex 登录，订阅凭据生效。', 'success');
+                      } catch (error) {
+                        toast.notify(errorMessage(error), 'error');
+                      }
+                    })();
+                  }}
+                >
+                  导入本机 Codex 登录
+                </Button>
+              ) : null}
+            </div>
           </div>
-          <div className="row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+        ) : null}
+        {oauthOnly ? null : (
+          <>
+            <div className="field">
+              <label className="field-label">API Key</label>
+              <div className="provider-key-row">
+                <input
+                  className="input"
+                  type={keyVisible[provider.id] ? 'text' : 'password'}
+                  data-testid={`provider-key-${provider.id}`}
+                  value={keyInputs[provider.id] ?? ''}
+                  placeholder={
+                    provider.configured
+                      ? `已保存 ${provider.maskedKey}，输入新 Key 替换`
+                      : '粘贴 API Key'
+                  }
+                  onChange={(event) => {
+                    setKeyInputs((current) => ({ ...current, [provider.id]: event.target.value }));
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid={`provider-key-visibility-${provider.id}`}
+                  onClick={() => {
+                    setKeyVisible((current) => ({ ...current, [provider.id]: !current[provider.id] }));
+                  }}
+                >
+                  {keyVisible[provider.id] ? '隐藏' : '显示'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid={`provider-save-key-${provider.id}`}
+                  onClick={() => void saveKey(provider)}
+                >
+                  保存
+                </Button>
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label">Headers（每行一个 Name: Value）</label>
+              <textarea
+                className="textarea"
+                rows={2}
+                data-testid={`provider-headers-${provider.id}`}
+                value={headersInputs[provider.id] ?? serializeHeaderLines(provider.headers)}
+                placeholder="如 X-Custom-Flag: on"
+                onChange={(event) => {
+                  setHeadersInputs((current) => ({ ...current, [provider.id]: event.target.value }));
+                }}
+              />
+              <div className="row">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid={`provider-headers-save-${provider.id}`}
+                  onClick={() => void saveHeaders(provider)}
+                >
+                  保存 Headers
+                </Button>
+                <span className="text-xs muted">Authorization、X-Api-Key 等凭据类请求头不允许自定义</span>
+              </div>
+            </div>
+          </>
+        )}
+        <div className="field">
+          <label className="field-label">Base URL</label>
+          <div className="row">
             <input
               className="input"
-              style={{ flex: 1, minWidth: 160 }}
-              data-testid={`provider-model-input-${provider.id}`}
-              placeholder="手动添加模型 ID，如 deepseek-chat"
-              value={modelInputs[provider.id] ?? ''}
+              style={{ flex: 1, minWidth: 180 }}
+              data-testid={`provider-override-baseurl-${provider.id}`}
+              value={overrideInputs[provider.id] ?? ''}
+              placeholder={provider.baseUrl ?? '默认端点'}
               onChange={(event) => {
-                setModelInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void addManualModel(provider);
+                setOverrideInputs((current) => ({ ...current, [provider.id]: event.target.value }));
               }}
             />
             <Button
               variant="secondary"
               size="sm"
-              data-testid={`provider-model-add-${provider.id}`}
-              onClick={() => void addManualModel(provider)}
+              data-testid={`provider-override-save-${provider.id}`}
+              onClick={() => void saveOverride(provider)}
             >
-              添加
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid={`provider-discover-${provider.id}`}
-              disabled={discoveringId === provider.id}
-              onClick={() => void discoverModels(provider)}
-            >
-              {discoveringId === provider.id ? '发现中…' : '自动发现'}
+              保存端点
             </Button>
           </div>
-          {(discoveredByProvider[provider.id] ?? []).length > 0 ? (
-            <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-              <span className="text-xs muted">发现的模型（点 + 添加）：</span>
-              {(discoveredByProvider[provider.id] ?? [])
-                .filter((mid) => !provider.models.includes(mid))
-                .map((mid) => (
-                  <button
-                    key={mid}
-                    type="button"
-                    className="chip"
-                    data-testid={`provider-discovered-add-${provider.id}-${mid}`}
-                    onClick={() => void applyModels(provider, [...provider.models, mid])}
-                  >
-                    + {mid}
-                  </button>
-                ))}
-            </div>
-          ) : null}
-          {provider.imageModels.length > 0 ? (
-            <div className="field-hint">生图模型：{provider.imageModels.join('、')}</div>
-          ) : null}
+          <div className="field-hint">留空保存恢复默认端点；自定义端点改这里会覆盖表单里的地址。</div>
         </div>
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          {provider.kind === 'builtin' ? (
-            <>
-              <input
-                className="input"
-                style={{ flex: 1, minWidth: 180 }}
-                data-testid={`provider-override-baseurl-${provider.id}`}
-                value={overrideInputs[provider.id] ?? ''}
-                placeholder={provider.baseUrl ?? '默认端点'}
+        <div className="field">
+          <label className="field-label">API 协议</label>
+          {provider.kind === 'custom' ? (
+            <div className="row">
+              <select
+                className="select"
+                data-testid={`provider-protocol-${provider.id}`}
+                value={protocolInputs[provider.id] ?? provider.protocol}
                 onChange={(event) => {
-                  setOverrideInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-                }}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid={`provider-override-save-${provider.id}`}
-                onClick={() => void saveOverride(provider)}
-              >
-                保存端点
-              </Button>
-            </>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid={`provider-hide-${provider.id}`}
-            onClick={() => void toggleHidden(provider)}
-          >
-            {provider.hidden ? '显示供应商' : '隐藏供应商'}
-          </Button>
-        </div>
-        <div className="provider-key-row">
-          <input
-            className="input"
-            type="password"
-            data-testid={`provider-key-${provider.id}`}
-            value={keyInputs[provider.id] ?? ''}
-            placeholder={provider.configured ? '输入新 Key 替换' : '粘贴 API Key'}
-            onChange={(event) => {
-              setKeyInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-            }}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid={`provider-save-key-${provider.id}`}
-            onClick={() => void saveKey(provider)}
-          >
-            保存
-          </Button>
-        </div>
-        {provider.supportsOAuth ? (
-          <div className="row">
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid={`provider-oauth-${provider.id}`}
-              disabled={oauthBusy && oauthProvider?.id === provider.id}
-              onClick={() => {
-                if (provider.authType === 'oauth') {
-                  void (async () => {
-                    try {
-                      await unwrap(window.mediadesk.settings.logoutProvider(provider.id));
-                      await refreshCatalog();
-                      toast.notify('已退出 OAuth 订阅登录。', 'success');
-                    } catch (error) {
-                      toast.notify(errorMessage(error), 'error');
-                    }
-                  })();
-                  return;
-                }
-                setOauthProvider(provider);
-                setOauthEvent(null);
-                setOauthBusy(true);
-                void (async () => {
-                  try {
-                    await unwrap(window.mediadesk.settings.startProviderOAuth(provider.id));
-                    await refreshCatalog();
-                    setOauthProvider(null);
-                    toast.notify(`${provider.name} OAuth 订阅登录成功。`, 'success');
-                  } catch (error) {
-                    toast.notify(errorMessage(error), 'error');
-                    setOauthProvider(null);
-                  } finally {
-                    setOauthBusy(false);
-                  }
-                })();
-              }}
-            >
-              {provider.authType === 'oauth' ? '退出 OAuth' : 'OAuth 订阅登录'}
-            </Button>
-            {provider.id === 'openai-codex' && provider.authType !== 'oauth' ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="provider-import-codex"
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      await unwrap(window.mediadesk.settings.importCodexLogin());
-                      await refreshCatalog();
-                      toast.notify('已导入本机 Codex 登录，订阅凭据生效。', 'success');
-                    } catch (error) {
-                      toast.notify(errorMessage(error), 'error');
-                    }
-                  })();
+                  setProtocolInputs((current) => ({ ...current, [provider.id]: event.target.value }));
                 }}
               >
-                导入本机 Codex 登录
+                {Object.entries(PROTOCOL_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid={`provider-protocol-save-${provider.id}`}
+                onClick={() => void saveProtocol(provider)}
+              >
+                保存协议
               </Button>
-            ) : null}
-          </div>
-        ) : null}
+            </div>
+          ) : (
+            <div className="text-sm">{PROTOCOL_LABELS[provider.protocol] ?? provider.protocol}</div>
+          )}
+        </div>
         <div className="row">
           <Button
             variant="ghost"
@@ -577,15 +695,89 @@ export function SettingsPage(): ReactNode {
           >
             {testingId === provider.id ? '测试中…' : '测试连接'}
           </Button>
+          {result === undefined ? null : (
+            <span className={`provider-test-result ${result.ok ? 'test-ok' : 'test-fail'}`}>
+              {result.text}
+            </span>
+          )}
         </div>
-        {result === undefined ? null : (
-          <div
-            className={`provider-test-result ${result.ok ? 'test-ok' : 'test-fail'}`}
-            data-testid={`provider-test-result-${provider.id}`}
+
+        <div className="section-title" style={{ marginTop: 14 }}>
+          模型（{provider.models.length}）
+        </div>
+        <div>
+          {provider.models.map((mid) => (
+            <div
+              key={mid}
+              className="row"
+              style={{ justifyContent: 'space-between', padding: '3px 0' }}
+            >
+              <span className="text-sm">{mid}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                data-testid={`provider-model-remove-${provider.id}-${mid}`}
+                aria-label={`移除模型 ${mid}`}
+                style={{ width: 22, height: 22 }}
+                onClick={() => void applyModels(provider, provider.models.filter((m) => m !== mid))}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </div>
+          ))}
+          {provider.models.length === 0 ? (
+            <div className="text-xs muted">暂无模型，用下方拉取或手动添加</div>
+          ) : null}
+        </div>
+        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+          <input
+            className="input"
+            style={{ flex: 1, minWidth: 150 }}
+            data-testid={`provider-model-search-${provider.id}`}
+            placeholder="搜索已发现模型，或输入新模型 ID 回车添加"
+            value={provider.id === selectedProvider?.id ? discoverQuery : ''}
+            onChange={(event) => setDiscoverQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void addManualModel(provider);
+            }}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid={`provider-model-add-${provider.id}`}
+            onClick={() => void addManualModel(provider)}
           >
-            {result.text}
+            添加
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-testid={`provider-discover-${provider.id}`}
+            disabled={discoveringId === provider.id}
+            onClick={() => void discoverModels(provider)}
+          >
+            {discoveringId === provider.id ? '拉取中…' : '拉取模型'}
+          </Button>
+        </div>
+        {discovered.length > 0 ? (
+          <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+            <span className="text-xs muted">发现的模型（点 + 添加）：</span>
+            {discovered.map((mid) => (
+              <button
+                key={mid}
+                type="button"
+                className="chip"
+                data-testid={`provider-discovered-add-${provider.id}-${mid}`}
+                onClick={() => void applyModels(provider, [...provider.models, mid])}
+              >
+                + {mid}
+              </button>
+            ))}
           </div>
-        )}
+        ) : null}
+        {provider.imageModels.length > 0 ? (
+          <div className="field-hint">生图模型：{provider.imageModels.join('、')}</div>
+        ) : null}
       </div>
     );
   };
@@ -647,29 +839,35 @@ export function SettingsPage(): ReactNode {
               <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
                 <div className="creator-list" style={{ width: 230, flexShrink: 0 }}>
                   <div className="section-title">全部供应商</div>
-                  {[...providers]
-                    .sort(
-                      (a, b) =>
-                        Number(b.configured) - Number(a.configured) || Number(a.hidden) - Number(b.hidden),
-                    )
-                    .map((provider) => (
-                      <button
-                        key={provider.id}
-                        type="button"
-                        data-testid={`provider-item-${provider.id}`}
-                        className={`creator-item${provider.id === selectedProvider?.id ? ' is-active' : ''}`}
-                        style={provider.hidden ? { opacity: 0.55 } : undefined}
-                        onClick={() => setSelectedProviderId(provider.id)}
-                      >
-                        <span className="creator-item-main">
-                          <span className="creator-name">{provider.name}</span>
-                          <span className="creator-meta">
-                            {provider.configured ? '已连接' : '未配置'} · {provider.models.length} 模型
-                            {provider.hidden ? ' · 已隐藏' : ''}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
+                  {([
+                    ['OAuth 订阅', providers.filter((p) => p.supportsOAuth && p.configured && !p.hidden)],
+                    ['已配置', providers.filter((p) => !p.supportsOAuth && p.configured && !p.hidden)],
+                    ['待接入', providers.filter((p) => !p.configured && !p.hidden)],
+                    ['已隐藏', providers.filter((p) => p.hidden)],
+                  ] as Array<[string, ProviderCardDto[]]>).map(([label, items]) =>
+                    items.length === 0 ? null : (
+                      <div key={label}>
+                        <div className="section-title">{label}</div>
+                        {items.map((provider) => (
+                          <button
+                            key={provider.id}
+                            type="button"
+                            data-testid={`provider-item-${provider.id}`}
+                            className={`creator-item${provider.id === selectedProvider?.id ? ' is-active' : ''}`}
+                            style={provider.hidden ? { opacity: 0.55 } : undefined}
+                            onClick={() => setSelectedProviderId(provider.id)}
+                          >
+                            <span className="creator-item-main">
+                              <span className="creator-name">{provider.name}</span>
+                              <span className="creator-meta">
+                                {provider.configured ? '已连接' : '未配置'} · {provider.models.length} 模型
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ),
+                  )}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {selectedProvider ? (
@@ -678,6 +876,40 @@ export function SettingsPage(): ReactNode {
                     <div className="text-xs muted">暂无供应商</div>
                   )}
                 </div>
+              </div>
+              <div style={{ marginTop: 18 }}>
+                <div className="row-between">
+                  <span className="section-title">用量台账（近 30 天）</span>
+                  <Button variant="ghost" size="sm" data-testid="usage-refresh" onClick={() => void loadUsage()}>
+                    刷新
+                  </Button>
+                </div>
+                {usageData === null ? (
+                  <div className="text-xs muted">暂无记录——配置好模型并完成一次对话后，这里会出现逐模型用量。</div>
+                ) : usageData.rows.length === 0 ? (
+                  <div className="text-xs muted">暂无记录——配置好模型并完成一次对话后，这里会出现逐模型用量。</div>
+                ) : (
+                  <>
+                    <div className="text-xs muted" style={{ marginBottom: 8 }}>
+                      共 {usageData.totalRequests} 次请求 · 输入 {usageData.totalInputTokens} · 输出{' '}
+                      {usageData.totalOutputTokens} tokens
+                    </div>
+                    {usageData.rows.map((row) => (
+                      <div
+                        key={`${row.providerId}/${row.modelId}`}
+                        className="row"
+                        style={{ justifyContent: 'space-between', padding: '3px 0' }}
+                      >
+                        <span className="text-sm">
+                          {row.providerId} · {row.modelId}
+                        </span>
+                        <span className="text-xs muted">
+                          {row.requests} 次 · {row.totalTokens} tokens · 最后 {formatDateTime(row.lastUsedAt)}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
             </div>
           </section>
@@ -1291,6 +1523,17 @@ export function SettingsPage(): ReactNode {
               onChange={(event) => {
                 setCustomModels(event.target.value);
               }}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label">Headers（可选，每行一个 Name: Value）</label>
+            <textarea
+              className="textarea"
+              rows={2}
+              data-testid="custom-provider-headers"
+              value={customHeaders}
+              placeholder="如 X-Custom-Flag: on"
+              onChange={(event) => setCustomHeaders(event.target.value)}
             />
           </div>
           <div className="field">

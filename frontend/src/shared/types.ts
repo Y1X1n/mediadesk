@@ -279,6 +279,7 @@ export interface CustomProviderDto {
   baseUrl: string;
   modelIds: string[];
   protocol?: string;
+  headers?: Record<string, string>;
 }
 
 export interface ProviderCardDto {
@@ -293,6 +294,26 @@ export interface ProviderCardDto {
   models: string[];
   imageModels: string[];
   hidden: boolean;
+  protocol: string;
+  headers: Record<string, string>;
+}
+
+export interface UsageRowDto {
+  providerId: string;
+  modelId: string;
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastUsedAt: string;
+}
+
+export interface UsageLedgerDto {
+  rows: UsageRowDto[];
+  totalRequests: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  days: number;
 }
 
 export interface ProviderOAuthEventDto {
@@ -1231,10 +1252,12 @@ export interface MediadeskApi {
       baseUrl?: string;
       hidden?: boolean;
       models?: string[];
+      headers?: Record<string, string>;
     }): Promise<IpcResult<ModelCatalogDto>>;
     discoverModels(input: {
       provider: string;
     }): Promise<IpcResult<{ models: string[] }>>;
+    usageLedger(input?: { days?: number }): Promise<IpcResult<UsageLedgerDto>>;
     saveKey(input: { providerId: string; key: string }): Promise<IpcResult<{ maskedKey: string }>>;
     deleteKey(providerId: string): Promise<IpcResult<ModelCatalogDto>>;
     testProvider(input: {

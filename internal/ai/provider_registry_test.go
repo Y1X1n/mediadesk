@@ -286,3 +286,42 @@ func TestDiscoverModelsOpenAICompatible(t *testing.T) {
 		t.Fatal("codex discovery must error")
 	}
 }
+
+func TestSanitizeProviderHeaders(t *testing.T) {
+	got := sanitizeProviderHeaders(map[string]string{
+		"X-Custom":      "  v1 ",
+		"Authorization": "Bearer secret",
+		"x-api-key":     "nope",
+		"":              "empty-name",
+		"X-Empty":       "",
+	})
+	if got == nil || got["X-Custom"] != "v1" {
+		t.Fatalf("unexpected headers: %v", got)
+	}
+	if _, bad := got["Authorization"]; bad {
+		t.Fatal("credential header must be dropped")
+	}
+	if _, bad := got["x-api-key"]; bad {
+		t.Fatal("x-api-key must be dropped")
+	}
+}
+
+func TestUsageLedgerAggregates(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, store.NewSecrets(dir), dir)
+	svc.recordUsage("openai-codex", "gpt-6.2-astra", Usage{InputTokens: 100, OutputTokens: 40})
+	svc.recordUsage("openai-codex", "gpt-6.2-astra", Usage{InputTokens: 10, OutputTokens: 5})
+	svc.recordUsage("deepseek", "deepseek-chat", Usage{InputTokens: 7, OutputTokens: 3})
+	rows := svc.UsageLedger(30)
+	if len(rows) != 2 {
+		t.Fatalf("rows=%d want 2: %+v", len(rows), rows)
+	}
+	if rows[0].ProviderID != "openai-codex" || rows[0].Requests != 2 || rows[0].TotalTokens != 155 {
+		t.Fatalf("top row mismatch: %+v", rows[0])
+	}
+}

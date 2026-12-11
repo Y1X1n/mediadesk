@@ -34,12 +34,13 @@ var allowedFileProtocols = map[string]bool{
 }
 
 type fileProviderDef struct {
-	ID             string   `json:"id"`
-	DisplayName    string   `json:"displayName"`
-	AuthType       string   `json:"authType"`
-	DefaultBaseURL string   `json:"defaultBaseUrl"`
-	Protocol       string   `json:"protocol"`
-	Models         []string `json:"models"`
+	ID             string            `json:"id"`
+	DisplayName    string            `json:"displayName"`
+	AuthType       string            `json:"authType"`
+	DefaultBaseURL string            `json:"defaultBaseUrl"`
+	Protocol       string            `json:"protocol"`
+	Models         []string          `json:"models"`
+	Headers        map[string]string `json:"headers"`
 }
 
 func safeProviderDefID(id string) bool {
@@ -99,7 +100,8 @@ func parseFileProviderDef(data []byte) (ProviderDef, bool) {
 	return ProviderDef{
 		ID: id, DisplayName: name, AuthType: authType,
 		DefaultBaseURL: strings.TrimRight(base, "/"), Protocol: protocol,
-		Models: models,
+		Models:  models,
+		Headers: raw.Headers,
 	}, true
 }
 

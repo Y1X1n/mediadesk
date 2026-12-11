@@ -35,6 +35,7 @@ func (s *Service) DiscoverModels(ctx context.Context, providerID string) ([]stri
 	if err != nil {
 		return nil, err
 	}
+	applyProviderHeaders(req, entry.Headers)
 	switch entry.Protocol {
 	case "anthropic-messages":
 		req.Header.Set("x-api-key", key)

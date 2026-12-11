@@ -88,8 +88,13 @@ func (s *Server) catalog() map[string]any {
 		if models == nil {
 			models = []string{}
 		}
+		headers := p.Headers
+		if headers == nil {
+			headers = map[string]string{}
+		}
 		providers = append(providers, map[string]any{
 			"id": p.ID, "name": p.Name, "kind": kind,
+			"protocol": p.Protocol, "headers": headers,
 			"configured":    configured,
 			"authType":      authType,
 			"supportsOAuth": providerSupportsOAuth(p.ID),
@@ -225,6 +230,33 @@ func (s *Server) handleSaveProviderOverride(w http.ResponseWriter, args []json.R
 			current["models"] = cleaned
 		}
 	}
+	if rawHeaders, present := obj["headers"]; present {
+		hmap, isMap := rawHeaders.(map[string]any)
+		if !isMap {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "headers 必须是对象。")
+			return
+		}
+		cleaned := map[string]any{}
+		for hk, hv := range hmap {
+			hvStr, isStr := hv.(string)
+			name := strings.TrimSpace(hk)
+			if !isStr || name == "" || len(name) > 100 || len(strings.TrimSpace(hvStr)) > 500 {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "Headers 键值不合法（每行一个 Name: Value）。")
+				return
+			}
+			switch strings.ToLower(name) {
+			case "authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "host", "content-length", "content-type":
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "不允许自定义凭据类请求头："+name)
+				return
+			}
+			cleaned[name] = strings.TrimSpace(hvStr)
+		}
+		if len(cleaned) == 0 {
+			delete(current, "headers")
+		} else {
+			current["headers"] = cleaned
+		}
+	}
 	if _, present := obj["hidden"]; present {
 		if obj["hidden"] == true {
 			current["hidden"] = true
@@ -269,6 +301,34 @@ func (s *Server) handleDiscoverModels(w http.ResponseWriter, args []json.RawMess
 		return
 	}
 	writeOK(w, map[string]any{"models": models})
+}
+
+func (s *Server) handleUsageLedger(w http.ResponseWriter, args []json.RawMessage) {
+	if s.AI == nil {
+		writeOK(w, map[string]any{"rows": []any{}, "totalRequests": 0, "totalInputTokens": 0, "totalOutputTokens": 0, "days": 30})
+		return
+	}
+	days := 30
+	if len(args) > 0 {
+		var n int
+		if json.Unmarshal(args[0], &n) == nil && n > 0 && n <= 365 {
+			days = n
+		} else if v, ok := argObject(args, 0)["days"].(float64); ok && v > 0 && v <= 365 {
+			days = int(v)
+		}
+	}
+	rows := s.AI.UsageLedger(days)
+	var totalReq, totalIn, totalOut int64
+	for _, r := range rows {
+		totalReq += r.Requests
+		totalIn += r.InputTokens
+		totalOut += r.OutputTokens
+	}
+	writeOK(w, map[string]any{
+		"rows": rows, "totalRequests": totalReq,
+		"totalInputTokens": totalIn, "totalOutputTokens": totalOut,
+		"days": days,
+	})
 }
 
 func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {

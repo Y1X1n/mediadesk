@@ -89,6 +89,7 @@ func (s *Service) completeCodex(ctx context.Context, resolved ResolvedModel, req
 		httpReq.Header.Set("ChatGPT-Account-Id", resolved.AccountID)
 	}
 	httpReq.Header.Set("originator", "mediadesk-go")
+	applyProviderHeaders(httpReq, resolved.Provider.Headers)
 
 	resp, err := s.HTTPClient().Do(httpReq)
 	if err != nil {

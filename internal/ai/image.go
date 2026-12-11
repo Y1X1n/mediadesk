@@ -79,6 +79,7 @@ func (s *Service) GenerateCover(ctx context.Context, projectID, prompt, aspectRa
 	if resolved.APIKey != "" {
 		req.Header.Set("authorization", "Bearer "+resolved.APIKey)
 	}
+	applyProviderHeaders(req, resolved.Provider.Headers)
 	client := &http.Client{Timeout: 180 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {

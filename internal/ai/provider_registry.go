@@ -1,6 +1,9 @@
 package ai
 
-import "strings"
+import (
+	"net/http"
+	"strings"
+)
 
 // ProviderConfig is the effective (merged) runtime view of a provider: a
 // builtin definition rendered to an entry, or a user custom provider.
@@ -25,6 +28,49 @@ type ProviderConfig struct {
 	Hidden bool
 	// Source is "builtin" | "file" | "custom".
 	Source string
+	// Headers are user-declared extra request headers (credential-bearing
+	// names are filtered at merge time).
+	Headers map[string]string
+}
+
+// credentialHeaderNames are never taken from user header config.
+var credentialHeaderNames = map[string]bool{
+	"authorization": true, "proxy-authorization": true, "x-api-key": true,
+	"api-key": true, "cookie": true, "host": true,
+	"content-length": true, "content-type": true,
+}
+
+// sanitizeProviderHeaders trims, caps and drops credential-bearing or
+// malformed header entries. Returns nil when nothing survives.
+func sanitizeProviderHeaders(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for k, v := range in {
+		name := strings.TrimSpace(k)
+		value := strings.TrimSpace(v)
+		if name == "" || len(name) > 100 || len(value) > 500 {
+			continue
+		}
+		if credentialHeaderNames[strings.ToLower(name)] {
+			continue
+		}
+		out[name] = value
+		if len(out) >= 20 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func applyProviderHeaders(req *http.Request, headers map[string]string) {
+	for k, v := range sanitizeProviderHeaders(headers) {
+		req.Header.Set(k, v)
+	}
 }
 
 // BuiltinProviders returns the effective entries for all builtin definitions.
@@ -44,6 +90,8 @@ type providerOverride struct {
 	// Models, when non-nil, replaces the entry chat model list outright
 	// (user-curated list: discovered + manual additions/removals).
 	Models []string `json:"models,omitempty"`
+	// Headers, when non-nil, replaces the entry extra headers outright.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 func (s *Service) providerOverrides() map[string]providerOverride {
@@ -67,6 +115,9 @@ func (s *Service) mergedProviders() []ProviderConfig {
 			out[i].Hidden = ov.Hidden
 			if ov.Models != nil {
 				out[i].Models = append([]string{}, ov.Models...)
+			}
+			if ov.Headers != nil {
+				out[i].Headers = sanitizeProviderHeaders(ov.Headers)
 			}
 		}
 	}
@@ -137,6 +188,14 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 			if declared, _ := c["protocol"].(string); allowedFileProtocols[strings.TrimSpace(declared)] {
 				protocol = strings.TrimSpace(declared)
 			}
+			headers := map[string]string{}
+			if rawHeaders, ok := c["headers"].(map[string]any); ok {
+				for hk, hv := range rawHeaders {
+					if hs, ok := hv.(string); ok {
+						headers[hk] = hs
+					}
+				}
+			}
 			out = append(out, ProviderConfig{
 				Source:   "custom",
 				ID:       id,
@@ -144,6 +203,7 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 				BaseURL:  strings.TrimRight(base, "/"),
 				Protocol: protocol,
 				Models:   models,
+				Headers:  sanitizeProviderHeaders(headers),
 			})
 		}
 		return out

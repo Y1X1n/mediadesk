@@ -14,6 +14,9 @@ type ProviderDef struct {
 	OAuthFlow      string // flow key for oauth.go dispatch; "" when unsupported
 	Models         []ModelDef
 	Capabilities   Capabilities
+	// Headers are declared extra request headers (builtins: none; file defs
+	// may declare; sanitized at merge time).
+	Headers map[string]string
 }
 
 // Capabilities declares non-chat abilities of a provider. A nil
@@ -114,6 +117,7 @@ func (d ProviderDef) entry() ProviderConfig {
 		models = append(models, m.ID)
 	}
 	entry := ProviderConfig{
+		Headers: sanitizeProviderHeaders(d.Headers),
 		Source:  "builtin",
 		ID:      d.ID,
 		Name:    d.DisplayName,

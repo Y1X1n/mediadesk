@@ -44,4 +44,8 @@ var migrations = []migration{
 		version: 9,
 		sql:     "-- Migration v9: references 全文检索（FTS5 trigram 外部内容表 + 同步触发器）\nCREATE VIRTUAL TABLE IF NOT EXISTS references_fts USING fts5(title, author, content_text, content='references_items', content_rowid='rowid', tokenize='trigram');\nCREATE TRIGGER IF NOT EXISTS trg_ref_fts_ai AFTER INSERT ON references_items BEGIN INSERT INTO references_fts(rowid, title, author, content_text) VALUES (new.rowid, new.title, new.author, new.content_text); END;\nCREATE TRIGGER IF NOT EXISTS trg_ref_fts_ad AFTER DELETE ON references_items BEGIN INSERT INTO references_fts(references_fts, rowid, title, author, content_text) VALUES ('delete', old.rowid, old.title, old.author, old.content_text); END;\nCREATE TRIGGER IF NOT EXISTS trg_ref_fts_au AFTER UPDATE OF title, author, content_text ON references_items BEGIN INSERT INTO references_fts(references_fts, rowid, title, author, content_text) VALUES ('delete', old.rowid, old.title, old.author, old.content_text); INSERT INTO references_fts(rowid, title, author, content_text) VALUES (new.rowid, new.title, new.author, new.content_text); END;\nINSERT INTO references_fts(references_fts) VALUES('rebuild');",
 	},
+	{
+		version: 10,
+		sql:     "-- Migration v10: provider usage ledger (per-completion token counts)\nCREATE TABLE IF NOT EXISTS provider_usage (\n  id TEXT PRIMARY KEY,\n  provider_id TEXT NOT NULL,\n  model_id TEXT NOT NULL,\n  input_tokens INTEGER NOT NULL DEFAULT 0,\n  output_tokens INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS idx_provider_usage_created ON provider_usage(created_at);\nCREATE INDEX IF NOT EXISTS idx_provider_usage_provider ON provider_usage(provider_id, model_id);",
+	},
 }

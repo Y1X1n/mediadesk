@@ -130,16 +130,23 @@ type chatRequest struct {
 }
 
 func (s *Service) Complete(ctx context.Context, resolved ResolvedModel, req chatRequest) (Message, Usage, error) {
+	var msg Message
+	var usage Usage
+	var err error
 	switch resolved.Provider.Protocol {
 	case "codex-responses":
-		return s.completeCodex(ctx, resolved, req)
+		msg, usage, err = s.completeCodex(ctx, resolved, req)
 	case "anthropic-messages":
-		return s.completeAnthropic(ctx, resolved, req)
+		msg, usage, err = s.completeAnthropic(ctx, resolved, req)
 	case "google-generate":
-		return s.completeGoogle(ctx, resolved, req)
+		msg, usage, err = s.completeGoogle(ctx, resolved, req)
 	default:
-		return s.completeOpenAI(ctx, resolved, req)
+		msg, usage, err = s.completeOpenAI(ctx, resolved, req)
 	}
+	if err == nil && (usage.InputTokens > 0 || usage.OutputTokens > 0) {
+		s.recordUsage(resolved.Provider.ID, resolved.ModelID, usage)
+	}
+	return msg, usage, err
 }
 
 func (s *Service) CompleteText(ctx context.Context, kind, system, user string, maxTokens int) (string, Usage, error) {
@@ -297,6 +304,7 @@ func (s *Service) completeOpenAI(ctx context.Context, resolved ResolvedModel, re
 	if resolved.APIKey != "" {
 		httpReq.Header.Set("authorization", "Bearer "+resolved.APIKey)
 	}
+	applyProviderHeaders(httpReq, resolved.Provider.Headers)
 	resp, err := s.HTTPClient().Do(httpReq)
 	if err != nil {
 		return Message{}, Usage{}, err
@@ -492,6 +500,7 @@ func (s *Service) completeAnthropic(ctx context.Context, resolved ResolvedModel,
 		httpReq.Header.Set("x-api-key", resolved.APIKey)
 	}
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
+	applyProviderHeaders(httpReq, resolved.Provider.Headers)
 	resp, err := s.HTTPClient().Do(httpReq)
 	if err != nil {
 		return Message{}, Usage{}, err
@@ -599,6 +608,7 @@ func (s *Service) completeGoogle(ctx context.Context, resolved ResolvedModel, re
 	}
 	httpReq.Header.Set("content-type", "application/json")
 	httpReq.Header.Set("x-goog-api-key", resolved.APIKey)
+	applyProviderHeaders(httpReq, resolved.Provider.Headers)
 	resp, err := s.HTTPClient().Do(httpReq)
 	if err != nil {
 		return Message{}, Usage{}, err
