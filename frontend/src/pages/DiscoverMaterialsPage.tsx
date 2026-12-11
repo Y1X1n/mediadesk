@@ -14,7 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../state/AppContext';
-import { errorMessage, unwrap } from '../lib/api';
+import { PAGE_SIZE, appendDedup, errorMessage, unwrap } from '../lib/api';
 
 function metricText(value: number | null): string {
   return value === null ? '—' : value.toLocaleString('zh-CN');
@@ -52,11 +52,13 @@ export function DiscoverMaterialsPage(): ReactNode {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const list = await unwrap(
-        window.mediadesk.discover.list({ ...filter, limit: 200, offset: 0 }),
-      );
+      const [list, freshColumns] = await Promise.all([
+        unwrap(window.mediadesk.discover.list({ ...filter, limit: PAGE_SIZE, offset: 0 })),
+        unwrap(window.mediadesk.discover.columns()),
+      ]);
       setItems(list);
-      setHasMore(list.length >= 200);
+      setColumns(freshColumns);
+      setHasMore(list.length >= PAGE_SIZE);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -68,13 +70,10 @@ export function DiscoverMaterialsPage(): ReactNode {
     setLoading(true);
     try {
       const next = await unwrap(
-        window.mediadesk.discover.list({ ...filter, limit: 200, offset: items.length }),
+        window.mediadesk.discover.list({ ...filter, limit: PAGE_SIZE, offset: items.length }),
       );
-      setItems((prev) => {
-        const seen = new Set(prev.map((item) => item.id));
-        return [...prev, ...next.filter((item) => !seen.has(item.id))];
-      });
-      setHasMore(next.length >= 200);
+      setItems((prev) => appendDedup(prev, next));
+      setHasMore(next.length >= PAGE_SIZE);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {

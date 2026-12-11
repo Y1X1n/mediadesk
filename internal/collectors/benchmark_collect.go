@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/numparse"
 	"mediadesk-go/internal/store"
 )
 
@@ -53,47 +54,10 @@ type benchmarkCollectResult struct {
 	Source  string
 }
 
-var compactMultipliers = map[string]int64{
-	"万": 10_000, "w": 10_000, "W": 10_000, "亿": 100_000_000, "千": 1_000, "k": 1_000, "K": 1_000,
-}
-
-// parseCompactNumber 把「1.2万」「3.4w」「10万+」「1,234」稳定解析为整数；无法解析返回 nil。
+// parseCompactNumber delegates to numparse.Compact (kept as a local alias
+// for the many benchmark parse call sites in this file).
 func parseCompactNumber(input any) *int64 {
-	switch v := input.(type) {
-	case float64:
-		n := int64(v + 0.5)
-		if v < 0 {
-			n = int64(v - 0.5)
-		}
-		return &n
-	case int64:
-		return &v
-	case int:
-		n := int64(v)
-		return &n
-	case string:
-		text := strings.TrimSpace(v)
-		text = strings.ReplaceAll(text, ",", "")
-		text = regexp.MustCompile(`\s+`).ReplaceAllString(text, "")
-		if text == "" || regexp.MustCompile(`^[—\-–]+$`).MatchString(text) {
-			return nil
-		}
-		m := regexp.MustCompile(`([\d.]+)\s*([万亿wW千kK]?)`).FindStringSubmatch(text)
-		if m == nil {
-			return nil
-		}
-		value, err := strconv.ParseFloat(m[1], 64)
-		if err != nil {
-			return nil
-		}
-		multiplier := compactMultipliers[m[2]]
-		if multiplier == 0 {
-			multiplier = 1
-		}
-		n := int64(value*float64(multiplier) + 0.5)
-		return &n
-	}
-	return nil
+	return numparse.Compact(input)
 }
 
 func parseBenchmarkRelativeDate(text string, now time.Time) *string {
@@ -193,15 +157,7 @@ func parseBenchmarkDurationLabel(text string) *int64 {
 }
 
 func benchmarkLabelNumber(text, label string) *int64 {
-	before := regexp.MustCompile(regexp.QuoteMeta(label) + `[:：]?\s*([\d.,]+\s*[万亿wW千kK]?)`).FindStringSubmatch(text)
-	if before != nil {
-		return parseCompactNumber(before[1])
-	}
-	after := regexp.MustCompile(`([\d.,]+\s*[万亿wW千kK]?)\s*` + regexp.QuoteMeta(label)).FindStringSubmatch(text)
-	if after == nil {
-		return nil
-	}
-	return parseCompactNumber(after[1])
+	return numparse.LabelNumber(text, label)
 }
 
 func benchmarkUIDFromURL(rawURL, pattern string) *string {

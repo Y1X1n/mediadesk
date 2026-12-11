@@ -31,3 +31,10 @@ export function errorMessage(error: unknown): string {
   }
   return '发生未知错误。';
 }
+
+export const PAGE_SIZE = 200;
+
+export function appendDedup<T extends { id: string }>(prev: T[], next: T[]): T[] {
+  const seen = new Set(prev.map((item) => item.id));
+  return [...prev, ...next.filter((item) => !seen.has(item.id))];
+}

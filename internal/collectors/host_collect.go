@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -869,119 +870,6 @@ func collectFollowers(ctx context.Context, ex *executor, platform string) (analy
 
 // ---------- YouTube / X single-work metrics ----------
 
-func collectYoutubeWork(ctx context.Context, ex *executor, url, title string) (map[string]*int64, bool, error) {
-	videoID := ""
-	if m := mustRegexp(`youtu\.be\/([\w-]+)`).FindStringSubmatch(url); len(m) > 1 {
-		videoID = m[1]
-	}
-	_ = ex.driver.Evaluate(ctx, `(location.href = location.href.replace(/(\/channel\/[^/]+).*/, '$1/videos/upload'), 1)`, nil)
-	ex.invalidate()
-	ex.driver.Sleep(10000)
-	raw, err := ex.call(ctx, "youtubeWorkRead", videoID, title)
-	if err != nil {
-		return nil, false, err
-	}
-	if string(raw) == "null" {
-		return nil, false, nil
-	}
-	var cells struct {
-		Views    string `json:"views"`
-		Comments string `json:"comments"`
-		Likes    string `json:"likes"`
-	}
-	if err := json.Unmarshal(raw, &cells); err != nil {
-		return nil, false, err
-	}
-	return map[string]*int64{
-		"views": parseCountToken(cells.Views), "comments": parseCountToken(cells.Comments), "likes": parseCountToken(cells.Likes),
-	}, true, nil
-}
-
-func collectXWork(ctx context.Context, ex *executor, url, detail string) (analytics.CollectedRow, bool, error) {
-	readPost := func(postURL string) (*analytics.CollectedRow, error) {
-		if !mustRegexp(`status\/\d+`).MatchString(postURL) {
-			return nil, nil
-		}
-		code := fmt.Sprintf("location.href = %s", mustJSON(postURL))
-		_ = ex.driver.Evaluate(ctx, code, nil)
-		ex.invalidate()
-		ex.driver.Sleep(10000)
-		var label *string
-		for i := 0; i < 5 && label == nil; i++ {
-			raw, err := ex.call(ctx, "xWorkRead")
-			if err == nil && string(raw) != "null" {
-				var s string
-				if json.Unmarshal(raw, &s) == nil && s != "" {
-					label = &s
-				}
-			}
-			if label == nil {
-				ex.driver.Sleep(2000)
-			}
-		}
-		if label == nil {
-			return nil, nil
-		}
-		views, likes, comments, favorites, shares := parseXLabel(*label)
-		return &analytics.CollectedRow{
-			Views: &views, Likes: &likes, Comments: &comments, Favorites: &favorites, Shares: &shares,
-			Extra: map[string]any{},
-		}, nil
-	}
-	main, err := readPost(url)
-	if err != nil {
-		return analytics.CollectedRow{}, false, err
-	}
-	longPost := ""
-	if m := mustRegexp(`长文\s*(https:\/\/x\.com\/[^\s（）()]+?\/status\/\d+)`).FindStringSubmatch(detail); len(m) > 1 {
-		longPost = m[1]
-	}
-	if longPost == "" || longPost == url {
-		if main == nil {
-			return analytics.CollectedRow{}, false, nil
-		}
-		return *main, true, nil
-	}
-	ex.driver.Sleep(2000)
-	linked, err := readPost(longPost)
-	if err != nil {
-		return analytics.CollectedRow{}, false, err
-	}
-	if main == nil && linked == nil {
-		return analytics.CollectedRow{}, false, nil
-	}
-	if main == nil {
-		return *linked, true, nil
-	}
-	if linked == nil {
-		return *main, true, nil
-	}
-	sum := func(a, b *int64) *int64 {
-		var av, bv int64
-		if a != nil {
-			av = *a
-		}
-		if b != nil {
-			bv = *b
-		}
-		v := av + bv
-		return &v
-	}
-	return analytics.CollectedRow{
-		Views: sum(main.Views, linked.Views), Likes: sum(main.Likes, linked.Likes),
-		Comments: sum(main.Comments, linked.Comments), Favorites: sum(main.Favorites, linked.Favorites),
-		Shares: sum(main.Shares, linked.Shares),
-		Extra:  map[string]any{"视频帖播放": deref(main.Views), "长文播放": deref(linked.Views)},
-	}, true, nil
-}
-
-func deref(v *int64) any {
-	if v == nil {
-		return nil
-	}
-	return *v
-}
-
 func mustJSON(v any) string {
 	data, _ := json.Marshal(v)
 	return string(data)
@@ -1019,14 +907,6 @@ func CollectFollowersForDriver(ctx context.Context, driver *ChromeCdpDriver, pla
 	return collectFollowers(ctx, newExecutor(driver), platform)
 }
 
-func CollectYoutubeWorkForDriver(ctx context.Context, driver *ChromeCdpDriver, url, title string) (map[string]*int64, bool, error) {
-	return collectYoutubeWork(ctx, newExecutor(driver), url, title)
-}
-
-func CollectXWorkForDriver(ctx context.Context, driver *ChromeCdpDriver, url, detail string) (analytics.CollectedRow, bool, error) {
-	return collectXWork(ctx, newExecutor(driver), url, detail)
-}
-
 // ---------- human gate ----------
 
 type HumanGateError struct{ Reason string }
@@ -1035,23 +915,7 @@ func (e *HumanGateError) Error() string { return e.Reason }
 
 func IsHumanGate(err error) bool {
 	var target *HumanGateError
-	return errorsAs(err, &target)
-}
-
-func errorsAs(err error, target **HumanGateError) bool {
-	for err != nil {
-		if he, ok := err.(*HumanGateError); ok {
-			*target = he
-			return true
-		}
-		type unwrapper interface{ Unwrap() error }
-		u, ok := err.(unwrapper)
-		if !ok {
-			return false
-		}
-		err = u.Unwrap()
-	}
-	return false
+	return errors.As(err, &target)
 }
 
 // CheckHumanGate inspects the current page snapshot for login walls,

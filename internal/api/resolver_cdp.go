@@ -15,6 +15,7 @@ import (
 
 	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/numparse"
 )
 
 // ---------- CDP deep parse (upstream resolver/cdp-parse.ts + cdp-resolver.ts 的 Go 移植) ----------
@@ -260,36 +261,10 @@ func buildItemScript(platform string) string {
 	return script
 }
 
-func compactMetricNumber(value, unit string) *int64 {
-	numStr := strings.ReplaceAll(value, ",", "")
-	n, err := strconv.ParseFloat(numStr, 64)
-	if err != nil {
-		return nil
-	}
-	multiplier := 1.0
-	switch unit {
-	case "亿":
-		multiplier = 100_000_000
-	case "万", "w", "W":
-		multiplier = 10_000
-	}
-	v := int64(n*multiplier + 0.5)
-	return &v
-}
-
 func labelNumberInText(text string, labels []string) *int64 {
 	for _, label := range labels {
-		before := regexp.MustCompile(regexp.QuoteMeta(label) + `[:：]?\s*([\d.,]+)\s*([万亿wW]?)`).FindStringSubmatch(text)
-		if before != nil {
-			if v := compactMetricNumber(before[1], before[2]); v != nil {
-				return v
-			}
-		}
-		after := regexp.MustCompile(`([\d.,]+)\s*([万亿wW]?)\s*` + regexp.QuoteMeta(label)).FindStringSubmatch(text)
-		if after != nil {
-			if v := compactMetricNumber(after[1], after[2]); v != nil {
-				return v
-			}
+		if v := numparse.LabelNumber(text, label); v != nil {
+			return v
 		}
 	}
 	return nil
@@ -300,15 +275,8 @@ func metricPtrOrExtra(text string, labels []string, extraVal string) any {
 		return *v
 	}
 	if extraVal != "" {
-		if v := compactMetricNumber(extraVal, ""); v != nil {
+		if v := numparse.Compact(extraVal); v != nil {
 			return *v
-		}
-		// views extra 可能是 "1,234 views" 这类展示串，取首个数字
-		m := regexp.MustCompile(`([\d.,]+)`).FindStringSubmatch(extraVal)
-		if m != nil {
-			if v := compactMetricNumber(m[1], ""); v != nil {
-				return *v
-			}
 		}
 	}
 	return nil

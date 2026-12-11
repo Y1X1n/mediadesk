@@ -318,8 +318,8 @@ func (s *Server) handleFrameworksList(w http.ResponseWriter, args []json.RawMess
 		params = append(params, category)
 	}
 	if keyword != "" {
-		conds = append(conds, "(name LIKE ? OR summary LIKE ?)")
-		like := "%" + keyword + "%"
+		conds = append(conds, "(name LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')")
+		like := "%" + likeEscape(keyword) + "%"
 		params = append(params, like, like)
 	}
 	if len(conds) > 0 {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -265,7 +266,7 @@ func startOAuthCallback(preferredPort int, path, expectedState, providerName str
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte("<h1>授权失败</h1><p>" + desc + "</p>"))
+			_, _ = w.Write([]byte("<h1>授权失败</h1><p>" + html.EscapeString(desc) + "</p>"))
 			select {
 			case errCh <- fmt.Errorf("%s authorization failed: %s", providerName, desc):
 			default:
@@ -451,13 +452,14 @@ func (s *Service) waitCodeOrManual(ctx context.Context, session *oauthSession, c
 
 func (s *Service) loginAnthropic(ctx context.Context, requestID string) error {
 	verifier, challenge := pkcePair()
-	cb, _ := startOAuthCallback(anthropicCallbackPort, "/callback", verifier, "Anthropic")
+	state := randomHexBytes(16)
+	cb, _ := startOAuthCallback(anthropicCallbackPort, "/callback", state, "Anthropic")
 	redirectURI := "http://localhost:53692/callback"
 	if cb != nil {
 		redirectURI = cb.redirectURI
 		defer cb.close()
 	}
-	session := &oauthSession{providerID: "anthropic", requestID: requestID, verifier: verifier, state: verifier, promptCh: make(chan string, 1)}
+	session := &oauthSession{providerID: "anthropic", requestID: requestID, verifier: verifier, state: state, promptCh: make(chan string, 1)}
 	defer s.unregisterOAuthSession(session)
 	params := url.Values{}
 	params.Set("code", "true")
@@ -467,13 +469,12 @@ func (s *Service) loginAnthropic(ctx context.Context, requestID string) error {
 	params.Set("scope", anthropicScopes)
 	params.Set("code_challenge", challenge)
 	params.Set("code_challenge_method", "S256")
-	params.Set("state", verifier)
+	params.Set("state", state)
 	authURL := anthropicAuthURL + "?" + params.Encode()
 	s.emitOAuthEvent(requestID, "anthropic", map[string]any{
 		"type": "auth_url", "url": authURL,
 		"instructions": "在浏览器完成登录；若浏览器不在本机，也可把最终跳转地址粘贴到下方输入框。",
 	})
-	fmt.Printf("Anthropic OAuth 登录链接（10 分钟内有效）：%s\n", authURL)
 	openBrowserBestEffort(authURL)
 	promptID := s.registerOAuthPrompt(session)
 	s.emitOAuthEvent(requestID, "anthropic", map[string]any{
@@ -487,15 +488,15 @@ func (s *Service) loginAnthropic(ctx context.Context, requestID string) error {
 	if err != nil {
 		return err
 	}
-	state := verifier
+	exchangeState := state
 	if manual != "" {
 		parsedCode, parsedState := parseAuthorizationInput(manual)
-		if parsedState != "" && parsedState != verifier {
+		if parsedState != "" && parsedState != state {
 			return fmt.Errorf("OAuth state 不匹配")
 		}
 		code = parsedCode
 		if parsedState != "" {
-			state = parsedState
+			exchangeState = parsedState
 		}
 	}
 	if code == "" {
@@ -506,7 +507,7 @@ func (s *Service) loginAnthropic(ctx context.Context, requestID string) error {
 		"grant_type":    "authorization_code",
 		"client_id":     anthropicClientID,
 		"code":          code,
-		"state":         state,
+		"state":         exchangeState,
 		"redirect_uri":  redirectURI,
 		"code_verifier": verifier,
 	})
@@ -676,7 +677,6 @@ func (s *Service) loginCodexBrowser(ctx context.Context, requestID string, sessi
 		"type": "auth_url", "url": authURL,
 		"instructions": "浏览器应已打开，完成登录即可回到应用。",
 	})
-	fmt.Printf("OpenAI Codex OAuth 登录链接：%s\n", authURL)
 	openBrowserBestEffort(authURL)
 	promptID := s.registerOAuthPrompt(session)
 	s.emitOAuthEvent(requestID, "openai-codex", map[string]any{
@@ -751,7 +751,6 @@ func (s *Service) loginCodexDevice(ctx context.Context, requestID string, sessio
 		"verificationUri": codexDeviceVerifyURI,
 		"message":         "在浏览器打开验证地址并输入设备码完成授权",
 	})
-	fmt.Printf("OpenAI Codex 设备码：%s（验证地址 %s）\n", device.UserCode, codexDeviceVerifyURI)
 	deadline := time.Now().Add(15 * time.Minute)
 	for time.Now().Before(deadline) {
 		select {

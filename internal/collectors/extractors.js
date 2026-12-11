@@ -522,24 +522,6 @@ function xFollowersText() {
   return anchor?.innerText || '';
 }
 
-function youtubeWorkRead(videoId, title) {
-  const row = Array.from(document.querySelectorAll('ytcp-video-row')).find((candidate) => {
-    const link = candidate.querySelector('a[href*="/video/"]');
-    const rowTitle = (candidate.querySelector('#video-title') || {}).innerText?.trim() || '';
-    return (videoId && link && link.href.includes(videoId)) || rowTitle === title;
-  });
-  if (!row) return null;
-  const cell = (name) =>
-    (row.querySelector(`.tablecell-${name}`)?.innerText || '').trim();
-  return { views: cell('views'), comments: cell('comments'), likes: cell('likes') };
-}
-
-function xWorkRead() {
-  const group = document.querySelector('article')?.querySelector('[role="group"][aria-label]');
-  return group ? group.getAttribute('aria-label') : null;
-}
-
-
 function detectHumanGate() {
   const isVisible = (el) => {
     if (!el) return false;
@@ -790,4 +772,4 @@ function benchmarkBilibiliSpaceRaw() {
 }
 
 
-globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, youtubeWorkRead, xWorkRead, detectHumanGate, readYoutubeWorks, readXWorks, benchmarkDouyinRaw, benchmarkXhsRaw, benchmarkBilibiliSpaceRaw};
+globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, detectHumanGate, readYoutubeWorks, readXWorks, benchmarkDouyinRaw, benchmarkXhsRaw, benchmarkBilibiliSpaceRaw};

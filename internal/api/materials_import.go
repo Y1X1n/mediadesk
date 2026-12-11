@@ -575,13 +575,15 @@ func (s *Server) lwLocalizeCovers(dir string) map[string]any {
 				continue
 			}
 			name := file.Name()
-			byFileName[name] = append(byFileName[name], dataset)
 			srcPath := filepath.Join(srcRoot, dataset, name)
 			dstPath := filepath.Join(dstDir, name)
-			srcInfo, err := os.Stat(srcPath)
-			if err != nil {
+			srcInfo, err := os.Lstat(srcPath)
+			if err != nil || !srcInfo.Mode().IsRegular() || srcInfo.Size() == 0 || srcInfo.Size() > 10<<20 {
+				// Skip symlinks/non-regular and implausibly large files.
+				skippedFiles++
 				continue
 			}
+			byFileName[name] = append(byFileName[name], dataset)
 			if dstInfo, err := os.Stat(dstPath); err == nil && dstInfo.Size() == srcInfo.Size() && srcInfo.Size() > 0 {
 				skippedFiles++
 				continue
@@ -661,16 +663,17 @@ func copyCoverFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	tmp := dst + ".tmp"
-	out, err := os.Create(tmp)
+	tmpFile, err := os.CreateTemp(filepath.Dir(dst), ".tmp-*")
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+	tmp := tmpFile.Name()
+	defer os.Remove(tmp)
+	if _, err := io.Copy(tmpFile, io.LimitReader(in, 10<<20)); err != nil {
+		tmpFile.Close()
 		return err
 	}
-	if err := out.Close(); err != nil {
+	if err := tmpFile.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp, dst)
@@ -692,6 +695,23 @@ func (s *Server) handleMediaCovers(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
 		return
 	}
+	// Resolve symlinks on both sides so a planted link inside the covers
+	// tree cannot escape the workspace when served.
+	evalBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	evalTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	if relCheck, err := filepath.Rel(evalBase, evalTarget); err != nil || strings.HasPrefix(relCheck, "..") {
+		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")
+		return
+	}
+	target = evalTarget
 	info, err := os.Stat(target)
 	if err != nil || info.IsDir() {
 		s.writeErr(w, "ERR_NOT_FOUND", "封面不存在。")

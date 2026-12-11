@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -114,7 +115,15 @@ func (s *Server) CheckForUpdate(ctx context.Context) UpdateStatus {
 	}
 	req.Header.Set("User-Agent", "mediadesk-go/"+s.Version)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return fmt.Errorf("重定向次数过多")
+		}
+		if req.URL.Scheme != "https" && !isLoopbackHost(req.URL.Hostname()) {
+			return fmt.Errorf("更新检查只允许 https 重定向")
+		}
+		return nil
+	}}
 	resp, err := client.Do(req)
 	if err != nil {
 		return persist()
@@ -133,8 +142,9 @@ func (s *Server) CheckForUpdate(ctx context.Context) UpdateStatus {
 	}
 	tag := strings.TrimSpace(payload.TagName)
 	status.LatestVersion = &tag
-	if strings.TrimSpace(payload.HTMLURL) != "" {
-		status.ReleaseURL = &payload.HTMLURL
+	if validReleaseURL(payload.HTMLURL) {
+		releaseURL := strings.TrimSpace(payload.HTMLURL)
+		status.ReleaseURL = &releaseURL
 	}
 	status.Available = isNewerVersion(tag, s.Version)
 	return persist()
@@ -164,4 +174,29 @@ func (s *Server) handleSettingsCheckUpdate(w http.ResponseWriter, args []json.Ra
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	writeOK(w, s.CheckForUpdate(ctx))
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(host)
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+}
+
+// validReleaseURL only accepts https release pages on github.com (or the
+// operator-configured override host), so a hostile/compromised endpoint
+// cannot steer the banner button to a lookalike download.
+func validReleaseURL(raw string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "github.com" {
+		return true
+	}
+	if override := strings.TrimSpace(os.Getenv("MEDIADESK_UPDATE_URL")); override != "" {
+		if ou, err := url.Parse(override); err == nil && strings.EqualFold(ou.Hostname(), host) {
+			return true
+		}
+	}
+	return false
 }

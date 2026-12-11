@@ -5,7 +5,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
-	"sort"
 	"strings"
 
 	"mediadesk-go/internal/store"
@@ -28,31 +27,37 @@ func (s *Server) handleDiscoverColumns(w http.ResponseWriter) {
 	out := make([]map[string]any, 0, len(discoverColumns))
 	for _, col := range discoverColumns {
 		key := col["key"]
-		var cond string
-		switch key {
-		case "douyin", "xiaohongshu", "youtube", "github":
-			cond = "platform = '" + key + "'"
-		case "lowfan":
-			cond = "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500"
-		case "zhishi":
-			cond = "collects IS NOT NULL AND likes IS NOT NULL AND likes > 0 AND collects * 2 >= likes"
-		case "aigc":
-			cond = "(category = 'aigc' OR lower(title) LIKE '%ai%' OR lower(category) LIKE '%ai%')"
-		case "checklist":
-			cond = "(category = 'checklist' OR title LIKE '%清单%')"
-		default:
-			cond = "1 = 1"
-		}
+		cond, condParams := discoverColumnCondition(key)
 		var count int
 		_ = s.Store.DB.QueryRow(
-			`SELECT COUNT(*) FROM references_items WHERE status = 'active' AND ` + cond).Scan(&count)
+			`SELECT COUNT(*) FROM references_items WHERE status = 'active' AND `+cond, condParams...).Scan(&count)
 		out = append(out, map[string]any{"key": key, "label": col["label"], "count": count})
 	}
 	writeOK(w, out)
 }
 
-func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessage) {
-	filter := argObject(args, 0)
+// discoverColumnCondition returns the SQL condition for a discover column
+// key (shared by list filtering and column counting so they cannot drift).
+func discoverColumnCondition(key string) (string, []any) {
+	switch key {
+	case "douyin", "xiaohongshu", "youtube", "github":
+		return "platform = ?", []any{key}
+	case "lowfan":
+		return "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500", nil
+	case "zhishi":
+		return "collects IS NOT NULL AND likes IS NOT NULL AND likes > 0 AND collects * 2 >= likes", nil
+	case "aigc":
+		return "(category = 'aigc' OR lower(title) LIKE '%ai%' OR lower(category) LIKE '%ai%')", nil
+	case "checklist":
+		return "(category = 'checklist' OR title LIKE '%清单%')", nil
+	default:
+		return "1 = 1", nil
+	}
+}
+
+// discoverFilterConditions builds the WHERE conditions for list/export from
+// the same filter object so both paths return identical result sets.
+func discoverFilterConditions(filter map[string]any) ([]string, []any) {
 	status := strFieldDef(filter, "status", "active")
 	conds := []string{"status = ?"}
 	params := []any{status}
@@ -67,19 +72,17 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 		conds = append(conds, cond)
 		params = append(params, kwParams...)
 	}
-	switch column := strField(filter, "column"); column {
-	case "douyin", "xiaohongshu", "youtube", "github":
-		conds = append(conds, "platform = ?")
-		params = append(params, column)
-	case "lowfan":
-		conds = append(conds, "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500")
-	case "zhishi":
-		conds = append(conds, "collects IS NOT NULL AND likes IS NOT NULL AND likes > 0 AND collects * 2 >= likes")
-	case "aigc":
-		conds = append(conds, `(category = 'aigc' OR lower(title) LIKE '%ai%' OR lower(category) LIKE '%ai%')`)
-	case "checklist":
-		conds = append(conds, `(category = 'checklist' OR title LIKE '%清单%')`)
+	if column := strField(filter, "column"); column != "" {
+		cond, colParams := discoverColumnCondition(column)
+		conds = append(conds, cond)
+		params = append(params, colParams...)
 	}
+	return conds, params
+}
+
+func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessage) {
+	filter := argObject(args, 0)
+	conds, params := discoverFilterConditions(filter)
 	queryLimit := 2000
 	if v, ok := filter["limit"].(float64); ok && v > 0 {
 		queryLimit = int(v)
@@ -88,31 +91,19 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 	if v, ok := filter["offset"].(float64); ok && v > 0 {
 		queryOffset = int(v)
 	}
-	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset)
+	orderBy := "created_at DESC"
+	switch strFieldDef(filter, "sort", "latest") {
+	case "likes":
+		orderBy = "(likes IS NULL) ASC, likes DESC, created_at DESC"
+	case "collects":
+		orderBy = "(collects IS NULL) ASC, collects DESC, created_at DESC"
+	case "fans":
+		orderBy = "(fans IS NULL) ASC, fans DESC, created_at DESC"
+	}
+	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset, orderBy)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
-	}
-	valueOf := func(r Reference, key string) int64 {
-		var v *int64
-		switch key {
-		case "likes":
-			v = r.Likes
-		case "collects":
-			v = r.Collects
-		case "fans":
-			v = r.Fans
-		}
-		if v == nil {
-			return -1
-		}
-		return *v
-	}
-	sortKey := strFieldDef(filter, "sort", "latest")
-	if sortKey != "" && sortKey != "latest" {
-		sort.SliceStable(rows, func(i, j int) bool {
-			return valueOf(rows[i], sortKey) > valueOf(rows[j], sortKey)
-		})
 	}
 	writeOK(w, rows)
 }
@@ -191,19 +182,22 @@ func strStringPtr(obj map[string]any, key string) *string {
 
 func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawMessage) {
 	filter := argObject(args, 0)
-	refs, err := s.listAllReferences()
+	conds, params := discoverFilterConditions(filter)
+	refs, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, 100000, 0, "created_at DESC")
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	status := strFieldDef(filter, "status", "active")
+	strOrEmpty := func(v *string) string {
+		if v == nil {
+			return ""
+		}
+		return *v
+	}
 	var buf bytes.Buffer
 	wr := csv.NewWriter(&buf)
 	_ = wr.Write([]string{"id", "title", "url", "author", "platform", "category", "views", "likes", "comments", "shares", "collects", "fans", "publishedAt", "status"})
 	for _, r := range refs {
-		if r.Status != status {
-			continue
-		}
 		num := func(v *int64) string {
 			if v == nil {
 				return ""
@@ -211,9 +205,9 @@ func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawM
 			return jsonNumber(*v)
 		}
 		_ = wr.Write([]string{
-			r.ID, r.Title, strPtrValue(r.URL).(string), r.Author, r.Platform, r.Category,
+			r.ID, r.Title, strOrEmpty(r.URL), r.Author, r.Platform, r.Category,
 			num(r.Views), num(r.Likes), num(r.Comments), num(r.Shares), num(r.Collects), num(r.Fans),
-			strPtrValue(r.PublishedAt).(string), r.Status,
+			strOrEmpty(r.PublishedAt), r.Status,
 		})
 	}
 	wr.Flush()

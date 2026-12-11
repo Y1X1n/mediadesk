@@ -58,14 +58,18 @@ func writeOK(w http.ResponseWriter, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "data": data})
 }
 
-var secretParamRe = regexp.MustCompile(`(?i)(key|access_token|token|secret)=([^&\s"']+)`)
+var secretParamRe = regexp.MustCompile(`(?i)(key|access_token|access|refresh_token|refresh|token|secret)["']?\s*[:=]\s*["']?([^&\s"',}]+)`)
+var bearerTokenRe = regexp.MustCompile(`(?i)Bearer\s+\S+`)
 
 func (s *Server) sanitizeSecrets(text string) string {
-	out := secretParamRe.ReplaceAllString(text, "$1=***")
+	out := bearerTokenRe.ReplaceAllString(text, "Bearer ***")
+	out = secretParamRe.ReplaceAllString(out, "$1=***")
 	if s.Secrets != nil {
 		for _, entry := range s.Secrets.Load() {
-			if k, ok := entry["key"].(string); ok && len(k) > 3 {
-				out = strings.ReplaceAll(out, k, "***")
+			for _, value := range entry {
+				if str, ok := value.(string); ok && len(str) > 3 {
+					out = strings.ReplaceAll(out, str, "***")
+				}
 			}
 		}
 	}

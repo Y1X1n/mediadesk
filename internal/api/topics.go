@@ -95,7 +95,18 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 			}
 		}
 	}
-	refs, err := s.listAllReferences()
+	topicConds := []string{}
+	switch filterName {
+	case "breakdown":
+		topicConds = append(topicConds, "deconstruct_json IS NOT NULL")
+	case "comments":
+		topicConds = append(topicConds, "comment_analysis_json IS NOT NULL")
+	case "both":
+		topicConds = append(topicConds, "deconstruct_json IS NOT NULL", "comment_analysis_json IS NOT NULL")
+	case "pending":
+		topicConds = append(topicConds, "deconstruct_json IS NULL", "comment_analysis_json IS NULL")
+	}
+	refs, err := s.queryReferencesWhere(strings.Join(topicConds, " AND "), nil, 2000, 0)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return

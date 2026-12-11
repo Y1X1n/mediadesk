@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import type { McpInfoDto } from '../../shared/types';
 import { Button } from '../ui/Button';
-import { Icon } from '../Icons';
 import { useToast } from '../ui/Toast';
 import { errorMessage, unwrap } from '../../lib/api';
 

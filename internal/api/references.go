@@ -119,21 +119,25 @@ func (s *Server) listAllReferences() ([]Reference, error) {
 // queryReferencesWhere runs the reference list query with SQL-side filtering
 // (status/platform/source/starred/keyword pushed into WHERE) so narrow
 // filters search the whole table instead of only the newest 2000 rows.
-func (s *Server) queryReferencesWhere(where string, params []any, limit, offset int) ([]Reference, error) {
+func (s *Server) queryReferencesWhere(where string, params []any, limit, offset int, orderBy ...string) ([]Reference, error) {
 	if limit <= 0 {
 		limit = 2000
 	}
-	if limit > 2000 {
-		limit = 2000
+	if limit > 100000 {
+		limit = 100000
 	}
 	if offset < 0 {
 		offset = 0
+	}
+	order := "created_at DESC"
+	if len(orderBy) > 0 && orderBy[0] != "" {
+		order = orderBy[0]
 	}
 	query := `SELECT ` + referenceSelect + ` FROM references_items`
 	if where != "" {
 		query += ` WHERE ` + where
 	}
-	query += fmt.Sprintf(` ORDER BY created_at DESC LIMIT %d OFFSET %d`, limit, offset)
+	query += fmt.Sprintf(` ORDER BY %s LIMIT %d OFFSET %d`, order, limit, offset)
 	rows, err := s.Store.DB.Query(query, params...)
 	if err != nil {
 		return nil, err
@@ -159,6 +163,17 @@ func likeEscape(s string) string {
 // FTS5 trigram MATCH for keywords of 3+ runes (substring-capable and indexed),
 // LIKE fallback for very short keywords.
 func keywordCondition(keyword string) (string, []any) {
+	// Strip control chars (incl. NUL, which breaks FTS5 parsing) and cap
+	// length so a hostile keyword degrades to a harmless short search.
+	keyword = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, keyword)
+	if runes := []rune(keyword); len(runes) > 200 {
+		keyword = string(runes[:200])
+	}
 	if len([]rune(keyword)) >= 3 {
 		match := `"` + strings.ReplaceAll(keyword, `"`, `""`) + `"`
 		return `rowid IN (SELECT rowid FROM references_fts WHERE references_fts MATCH ?)`, []any{match}
