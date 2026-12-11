@@ -139,6 +139,7 @@ func main() {
 	}
 	collectorSvc.StartScheduler()
 	mcpMgr := mcp.NewManager(st, store.NewSecrets(userData))
+	mcpMgr.Edit = srv.TimelineManager()
 	srv.MCPChange = func(enabled bool, port int) { mcpMgr.Apply(enabled, port) }
 	srv.MCPStatus = func() (bool, int) {
 		addr := mcpMgr.Addr()

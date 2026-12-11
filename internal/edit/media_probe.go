@@ -80,17 +80,19 @@ func probeWithFFprobe(ctx context.Context, ffprobePath, input string) (MediaInfo
 			CodecType string `json:"codec_type"`
 			Width     int    `json:"width"`
 			Height    int    `json:"height"`
-			Duration  string `json:"duration"`
+			// ffprobe emits duration as a string in most builds but numbers in
+			// some; accept both without failing the whole probe.
+			Duration any `json:"duration"`
 		} `json:"streams"`
 		Format struct {
-			Duration string `json:"duration"`
+			Duration any `json:"duration"`
 		} `json:"format"`
 	}
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		return MediaInfo{}, err
 	}
 	info := MediaInfo{}
-	if d, err := strconv.ParseFloat(parsed.Format.Duration, 64); err == nil && d > 0 {
+	if d := probeSecondsValue(parsed.Format.Duration); d > 0 {
 		info.DurationMs = int64(d * 1000)
 	}
 	for _, st := range parsed.Streams {
@@ -104,12 +106,30 @@ func probeWithFFprobe(ctx context.Context, ffprobePath, input string) (MediaInfo
 			info.HasAudio = true
 		}
 		if info.DurationMs == 0 {
-			if d, err := strconv.ParseFloat(st.Duration, 64); err == nil && d > 0 {
+			if d := probeSecondsValue(st.Duration); d > 0 {
 				info.DurationMs = int64(d * 1000)
 			}
 		}
 	}
 	return info, nil
+}
+
+func probeSecondsValue(v any) float64 {
+	switch value := v.(type) {
+	case float64:
+		return value
+	case json.Number:
+		parsed, err := value.Float64()
+		if err == nil {
+			return parsed
+		}
+	case string:
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err == nil {
+			return parsed
+		}
+	}
+	return 0
 }
 
 var durationRe = regexp.MustCompile(`Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)`)

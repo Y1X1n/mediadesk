@@ -204,3 +204,160 @@ func TestManagerEmptyProjectTimeline(t *testing.T) {
 		t.Fatal("auto clean without media must fail clearly")
 	}
 }
+
+func TestAutoCleanRecomputesFillerRemovals(t *testing.T) {
+	mgr, projectID, _ := newEditTestManager(t)
+	noSilence := false
+	yes := true
+	cues := []Cue{{ID: "c1", StartMs: 0, EndMs: 3000, Text: "嗯 我觉得很好就是", Enabled: true}}
+	words1 := []string{"嗯"}
+	view, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words1, Cues: &cues,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := view.Timeline.Cues[0].Text; got != "我觉得很好就是" {
+		t.Fatalf("first clean text=%q", got)
+	}
+	if view.Timeline.Stats.FillerCount != 1 {
+		t.Fatalf("first filler count=%+v", view.Timeline.Stats)
+	}
+
+	words2 := []string{"嗯", "就是"}
+	view2, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := view2.Timeline.Cues[0].Text; got != "我觉得很好" {
+		t.Fatalf("second clean text=%q", got)
+	}
+	if view2.Timeline.Stats.FillerCount != 2 {
+		t.Fatalf("second filler count=%+v", view2.Timeline.Stats)
+	}
+
+	// Same settings twice must stay idempotent (old ranges recomputed, not lost).
+	view3, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := view3.Timeline.Cues[0].Text; got != "我觉得很好" {
+		t.Fatalf("idempotent text=%q", got)
+	}
+	if view3.Timeline.Stats.OutputDurationMs != view2.Timeline.Stats.OutputDurationMs ||
+		view3.Timeline.Stats.FillerCount != 2 {
+		t.Fatalf("idempotent stats changed: %+v -> %+v", view2.Timeline.Stats, view3.Timeline.Stats)
+	}
+
+	// Clearing the word list restores the original text and removes the cuts.
+	empty := []string{}
+	view4, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &empty,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := view4.Timeline.Cues[0].Text; got != "嗯 我觉得很好就是" {
+		t.Fatalf("empty word list text=%q", got)
+	}
+	if view4.Timeline.Stats.FillerCount != 0 {
+		t.Fatalf("empty word list still has fillers: %+v", view4.Timeline.Stats)
+	}
+	if view4.Timeline.Stats.OutputDurationMs != 10000 {
+		t.Fatalf("empty word list output=%d", view4.Timeline.Stats.OutputDurationMs)
+	}
+	if len(view4.Timeline.CleanOptions.FillerWords) != 0 {
+		t.Fatalf("empty word list not persisted: %v", view4.Timeline.CleanOptions.FillerWords)
+	}
+
+	// A manual text edit invalidates old filler ranges instead of keeping them.
+	if _, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words2,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := mgr.GetTimeline(projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl.Cues[0].Text = "手动改"
+	if _, err := mgr.SaveTimeline(tl); err != nil {
+		t.Fatal(err)
+	}
+	view5, err := mgr.AutoClean(projectID, CleanRequest{
+		RemoveSilence: &noSilence, RemoveFillers: &yes, FillerWords: &words2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view5.Timeline.Stats.FillerCount != 0 || view5.Timeline.Stats.OutputDurationMs != 10000 {
+		t.Fatalf("manual edit kept stale filler cuts: %+v", view5.Timeline.Stats)
+	}
+}
+
+func TestSetSourceWithoutDurationKeepsTracks(t *testing.T) {
+	mgr, projectID, _ := newEditTestManager(t)
+	now := store.NowISO()
+	if _, err := mgr.Store.DB.Exec(
+		`INSERT INTO media_assets (id, project_id, kind, filename, rel_path, duration_ms, width, height, asr_json, meta_json, created_at)
+		 VALUES ('asset-nodur', ?, 'video', 'missing.mp4', 'media/missing.mp4', NULL, NULL, NULL, NULL, '{}', ?)`,
+		projectID, now); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := mgr.SetSource(projectID, "asset-nodur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.PrimaryAssetID != "asset-nodur" {
+		t.Fatalf("primary=%q", tl.PrimaryAssetID)
+	}
+	if len(tl.Tracks) != 2 {
+		t.Fatalf("tracks=%+v", tl.Tracks)
+	}
+	view := View(tl)
+	if view.CutList == nil || len(view.CutList) != 0 {
+		t.Fatalf("cutList=%v (nil=%v)", view.CutList, view.CutList == nil)
+	}
+}
+
+func TestDefaultTimelineWithoutProbedDurationKeepsTracks(t *testing.T) {
+	workspace := t.TempDir()
+	st, err := store.Open(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := store.NowISO()
+	if _, err := st.DB.Exec(
+		`INSERT INTO projects (id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, platform, origin_mode, copy_step, created_at, updated_at)
+		 VALUES ('p-nodur', NULL, '无时长项目', 'idea', '', 'folder-nodur', NULL, NULL, '[]', NULL, 'douyin', 'manual', 'input', ?, ?)`,
+		now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(
+		`INSERT INTO media_assets (id, project_id, kind, filename, rel_path, duration_ms, width, height, asr_json, meta_json, created_at)
+		 VALUES ('asset-nodur', 'p-nodur', 'video', 'missing.mp4', 'media/missing.mp4', NULL, NULL, NULL, NULL, '{}', ?)`,
+		now); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := NewManager(st).GetTimeline("p-nodur")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.PrimaryAssetID != "asset-nodur" || len(tl.Tracks) != 2 {
+		t.Fatalf("timeline=%+v", tl)
+	}
+	for _, track := range tl.Tracks {
+		if track.Clips == nil {
+			t.Fatalf("track %s clips is nil", track.Kind)
+		}
+	}
+	view := View(tl)
+	if view.CutList == nil || len(view.CutList) != 0 {
+		t.Fatalf("cutList=%v (nil=%v)", view.CutList, view.CutList == nil)
+	}
+}

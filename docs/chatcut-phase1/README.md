@@ -38,7 +38,7 @@ go vet ./...
 go test ./...
 ```
 
-- `internal/edit`：区间合并/切分、口癖匹配（中英文边界）、静音解析、ASS/SRT 转义、cut list 边界、字幕时间重映射。
+- `internal/edit`：区间合并/切分、口癖匹配（中英文边界）、静音解析、ASS/SRT 转义、cut list 边界、字幕时间重映射；另覆盖重叠区间分项统计、口癖重算/清空词表恢复、零时长素材轨、终端渲染任务取消、零描边/阴影/边距样式。
 - `internal/api`：timeline API 全流程、项目媒体 Range 服务、迁移 v13；`TestChatCutSmokeWithFFmpeg` 用 `testsrc2 + sine` 生成 8s 带静音视频，清理后渲染 5.43s MP4，校验 H.264/AAC、可解码、时长变短、烧录字幕与 SRT 一致。
 - `internal/mcp`：四个工具经 Bearer auth 的 tools/list、tools/call 实测。
 - `internal/store`：旧库（模拟 v12）重开后自动补 v13 表且既有设置不丢。

@@ -46,6 +46,13 @@ type Server struct {
 	editMu      sync.Mutex
 }
 
+// TimelineManager exposes the shared timeline/render service so the MCP
+// server uses the same job registry as the HTTP API (renderStatus/cancelRender
+// can see MCP-triggered renders and concurrent timeline writes share one lock).
+func (s *Server) TimelineManager() *edit.Manager {
+	return s.editManager()
+}
+
 // editManager lazily initializes the shared timeline/render service and wires
 // render progress into the existing WebSocket event hub.
 func (s *Server) editManager() *edit.Manager {

@@ -419,13 +419,37 @@ func (m *Manager) renderTimeline(args map[string]any) (string, bool) {
 	if err := decodeInto(args, &opts); err != nil {
 		return "参数不合法: " + err.Error(), true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-	defer cancel()
-	result, err := m.editManager().RenderTimeline(ctx, projectID, opts, nil)
+	// Use the shared job registry (API/MCP use the same edit.Manager in the
+	// app) so the frontend can poll renderStatus and cancel an MCP render.
+	mgr := m.editManager()
+	job, err := mgr.StartRender(projectID, opts)
 	if err != nil {
 		return err.Error(), true
 	}
-	return jsonText(result), false
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			mgr.CancelRender(job.ID)
+			return "渲染超时（30 分钟）。", true
+		case <-ticker.C:
+			current, ok := mgr.RenderJob(job.ID)
+			if !ok {
+				return "渲染任务丢失。", true
+			}
+			switch current.Status {
+			case "succeeded":
+				return jsonText(current), false
+			case "failed":
+				return current.Error, true
+			case "cancelled":
+				return "渲染已取消。", true
+			}
+		}
+	}
 }
 
 func jsonText(v any) string {

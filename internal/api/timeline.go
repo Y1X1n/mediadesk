@@ -124,15 +124,20 @@ func (s *Server) handleTimelineSetSource(w http.ResponseWriter, args []json.RawM
 	writeOK(w, edit.View(t))
 }
 
-func decodeCleanRequest(obj map[string]any) edit.CleanRequest {
+func decodeCleanRequest(obj map[string]any) (edit.CleanRequest, error) {
 	raw := obj
 	if nested, ok := obj["options"].(map[string]any); ok {
 		raw = nested
 	}
-	data, _ := json.Marshal(raw)
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return edit.CleanRequest{}, err
+	}
 	var req edit.CleanRequest
-	_ = json.Unmarshal(data, &req)
-	return req
+	if err := json.Unmarshal(data, &req); err != nil {
+		return edit.CleanRequest{}, err
+	}
+	return req, nil
 }
 
 func (s *Server) handleTimelineAutoClean(w http.ResponseWriter, args []json.RawMessage) {
@@ -141,7 +146,11 @@ func (s *Server) handleTimelineAutoClean(w http.ResponseWriter, args []json.RawM
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 projectId。")
 		return
 	}
-	req := decodeCleanRequest(argObject(args, 0))
+	req, err := decodeCleanRequest(argObject(args, 0))
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "清理参数无效："+err.Error())
+		return
+	}
 	view, err := s.editManager().AutoClean(projectID, req)
 	if err != nil {
 		s.writeEditErr(w, err)
@@ -221,15 +230,20 @@ func (s *Server) handleTimelineExportSrt(w http.ResponseWriter, args []json.RawM
 	})
 }
 
-func decodeRenderOptions(obj map[string]any) edit.RenderOptions {
+func decodeRenderOptions(obj map[string]any) (edit.RenderOptions, error) {
 	raw := obj
 	if nested, ok := obj["options"].(map[string]any); ok {
 		raw = nested
 	}
-	data, _ := json.Marshal(raw)
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return edit.RenderOptions{}, err
+	}
 	var opts edit.RenderOptions
-	_ = json.Unmarshal(data, &opts)
-	return opts
+	if err := json.Unmarshal(data, &opts); err != nil {
+		return edit.RenderOptions{}, err
+	}
+	return opts, nil
 }
 
 func (s *Server) handleTimelineRender(w http.ResponseWriter, args []json.RawMessage) {
@@ -238,7 +252,12 @@ func (s *Server) handleTimelineRender(w http.ResponseWriter, args []json.RawMess
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 projectId。")
 		return
 	}
-	job, err := s.editManager().StartRender(projectID, decodeRenderOptions(argObject(args, 0)))
+	opts, err := decodeRenderOptions(argObject(args, 0))
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "渲染参数无效："+err.Error())
+		return
+	}
+	job, err := s.editManager().StartRender(projectID, opts)
 	if err != nil {
 		s.writeEditErr(w, err)
 		return

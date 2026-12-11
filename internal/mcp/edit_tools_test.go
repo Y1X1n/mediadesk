@@ -208,7 +208,10 @@ func TestMCPRenderTimeline(t *testing.T) {
 		projectID, string(asr), now); err != nil {
 		t.Fatal(err)
 	}
-	handler := NewManager(st, secrets).handler()
+	sharedEdit := edit.NewManager(st)
+	mcpManager := NewManager(st, secrets)
+	mcpManager.Edit = sharedEdit
+	handler := mcpManager.handler()
 	text, isError, parsed := toolCallText(t, handler, "tok-render", "render_timeline", map[string]any{
 		"projectId": projectID, "width": 320, "height": 240, "fps": 24,
 		"crf": 30, "preset": "ultrafast", "burnSubtitles": false, "outputName": "mcp-test",
@@ -227,5 +230,9 @@ func TestMCPRenderTimeline(t *testing.T) {
 	}
 	if duration, _ := parsed["durationMs"].(float64); duration <= 0 {
 		t.Fatalf("duration=%v", parsed["durationMs"])
+	}
+	job, ok := sharedEdit.JobForProject(projectID)
+	if !ok || job.Status != "succeeded" || job.RelPath != relPath {
+		t.Fatalf("MCP render job not visible in shared registry: ok=%v job=%+v", ok, job)
 	}
 }

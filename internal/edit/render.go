@@ -150,6 +150,9 @@ func (m *Manager) RenderTimeline(ctx context.Context, projectID string, opts Ren
 }
 
 func (m *Manager) renderTimeline(ctx context.Context, t Timeline, opts RenderOptions, jobID string, progress func(RenderProgress)) (RenderResult, error) {
+	if ctx.Err() != nil {
+		return RenderResult{}, Errf(CodeCancelled, "渲染已取消。")
+	}
 	ffmpeg := FindFFmpeg()
 	if ffmpeg == "" {
 		return RenderResult{}, ffmpegMissingError()
@@ -198,6 +201,9 @@ func (m *Manager) renderTimeline(ctx context.Context, t Timeline, opts RenderOpt
 		}
 		info, err := ProbeMedia(probeCtx, path)
 		if err != nil {
+			if ctx.Err() != nil {
+				return RenderResult{}, Errf(CodeCancelled, "渲染已取消。")
+			}
 			return RenderResult{}, Errf(CodeRenderFailed, "读取素材 %s 失败：%v", filepath.Base(path), err)
 		}
 		if !info.HasVideo {
@@ -587,18 +593,25 @@ func (m *Manager) JobForProject(projectID string) (RenderJob, bool) {
 }
 
 // CancelRender cancels a running job. It reports whether the job exists.
+// Terminal jobs are left untouched: setting them back to "cancelling" would
+// make the status poll stick forever after a completed/failed render.
 func (m *Manager) CancelRender(id string) bool {
 	m.mu.Lock()
 	state, ok := m.jobs[id]
 	var cancel context.CancelFunc
 	var snapshot RenderJob
+	active := false
 	if ok {
-		cancel = state.cancel
-		state.job.Status = "cancelling"
-		snapshot = state.job
+		switch state.job.Status {
+		case "queued", "running":
+			active = true
+			cancel = state.cancel
+			state.job.Status = "cancelling"
+			snapshot = state.job
+		}
 	}
 	m.mu.Unlock()
-	if ok && cancel != nil {
+	if active && cancel != nil {
 		cancel()
 		m.emit(snapshot)
 	}

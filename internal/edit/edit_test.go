@@ -318,3 +318,86 @@ func TestValidateRenderSettings(t *testing.T) {
 		t.Fatal("unknown preset should be rejected")
 	}
 }
+
+func TestComputeStatsOverlappingReasons(t *testing.T) {
+	tl := Timeline{
+		ProjectID:        "p-overlap",
+		PrimaryAssetID:   "a1",
+		SourceDurationMs: 2000,
+		Cues: []Cue{
+			{ID: "c1", StartMs: 0, EndMs: 1000, Text: "删掉", Enabled: false},
+		},
+		Removed: []Removal{{Range: Range{500, 1500}, Reason: ReasonFiller}},
+		CleanOptions: CleanOptions{
+			RemoveSilence: false, JoinGapMs: 0, MinClipMs: 1, CutPaddingMs: 0,
+			FillerWords: DefaultFillerWords, SilenceMinDurationMs: 450,
+		},
+	}
+	if err := Rebuild(&tl); err != nil {
+		t.Fatal(err)
+	}
+	if tl.Stats.RemovedMs != 1500 {
+		t.Fatalf("RemovedMs=%d", tl.Stats.RemovedMs)
+	}
+	if tl.Stats.RemovedCueMs != 1000 || tl.Stats.RemovedFillerMs != 500 {
+		t.Fatalf("overlap attribution=%+v", tl.Stats)
+	}
+	if sum := tl.Stats.RemovedCueMs + tl.Stats.RemovedFillerMs + tl.Stats.RemovedSilenceMs + tl.Stats.RemovedManualMs; sum != tl.Stats.RemovedMs {
+		t.Fatalf("category sum=%d removed=%d", sum, tl.Stats.RemovedMs)
+	}
+}
+
+func TestFormatASSZeroStyleOverrides(t *testing.T) {
+	style := DefaultSubtitleStyle()
+	style.OutlineWidth = 0
+	style.Shadow = 0
+	style.MarginV = 0
+	ass := FormatASS([]OutputCue{{StartMs: 0, EndMs: 1000, Text: "x"}}, style, 1920, 1080)
+	if !strings.Contains(ass, ",1,0,0,2,40,40,0,1") {
+		t.Fatalf("zero outline/shadow/margin not honored:\n%s", ass)
+	}
+}
+
+func TestProbeSecondsValue(t *testing.T) {
+	cases := []struct {
+		in   any
+		want float64
+	}{
+		{float64(12.5), 12.5},
+		{"8.25", 8.25},
+		{json.Number("3.5"), 3.5},
+		{"bogus", 0},
+		{nil, 0},
+	}
+	for _, c := range cases {
+		if got := probeSecondsValue(c.in); got != c.want {
+			t.Fatalf("probeSecondsValue(%v)=%v want %v", c.in, got, c.want)
+		}
+	}
+}
+
+func TestCancelRenderTerminalJob(t *testing.T) {
+	m := NewManager(nil)
+	called := false
+	m.jobs["done"] = &renderJobState{
+		job:    RenderJob{ID: "done", Status: "succeeded"},
+		cancel: func() { called = true },
+	}
+	if !m.CancelRender("done") {
+		t.Fatal("existing job should report true")
+	}
+	if called {
+		t.Fatal("terminal job must not be cancelled")
+	}
+	if m.jobs["done"].job.Status != "succeeded" {
+		t.Fatalf("terminal status changed to %q", m.jobs["done"].job.Status)
+	}
+
+	m.jobs["running"] = &renderJobState{
+		job:    RenderJob{ID: "running", Status: "running"},
+		cancel: func() { called = true },
+	}
+	if !m.CancelRender("running") || !called || m.jobs["running"].job.Status != "cancelling" {
+		t.Fatalf("running job not cancelled: %+v", m.jobs["running"].job)
+	}
+}

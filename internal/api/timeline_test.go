@@ -180,3 +180,24 @@ func TestTimelineTranscriptFlow(t *testing.T) {
 		t.Fatalf("non-media file should be rejected, body=%q", rec.Body.String())
 	}
 }
+
+func TestTimelineInvalidOptionTypes(t *testing.T) {
+	handler, _ := newTestServer(t)
+	project := createProjectViaAPI(t, handler, "非法参数项目")
+	projectID, _ := project["id"].(string)
+
+	env := call(t, handler, "timeline.autoClean", map[string]any{
+		"projectId": projectID, "removeFillers": "not-a-bool",
+	})
+	if env.OK || env.Error == nil || env.Error.Code != "ERR_INVALID_ARGUMENT" {
+		t.Fatalf("invalid clean option not rejected: ok=%v err=%+v", env.OK, env.Error)
+	}
+
+	env = call(t, handler, "timeline.render", map[string]any{
+		"projectId": projectID,
+		"options":   map[string]any{"width": "wide"},
+	})
+	if env.OK || env.Error == nil || env.Error.Code != "ERR_INVALID_ARGUMENT" {
+		t.Fatalf("invalid render option not rejected: ok=%v err=%+v", env.OK, env.Error)
+	}
+}

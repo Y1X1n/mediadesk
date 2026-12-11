@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"mediadesk-go/internal/store"
 )
@@ -35,6 +36,10 @@ type Manager struct {
 	mu   sync.Mutex
 	jobs map[string]*renderJobState
 	seq  int
+
+	// opMu serializes timeline read-modify-write operations so a render
+	// completion (TouchRendered) cannot overwrite a concurrent save.
+	opMu sync.Mutex
 }
 
 // NewManager creates an edit manager over the shared workspace store.
@@ -229,11 +234,16 @@ func (m *Manager) defaultTimeline(projectID string) (Timeline, error) {
 			}
 		}
 	}
+	// Always materialize both tracks, even when the asset duration could not
+	// be probed. The UI relies on a non-nil track/clip list; zero-duration
+	// media simply has no clips until the user re-imports or probes again.
+	t.Tracks = []Track{
+		{ID: "track-video", Kind: TrackVideo, Name: "视频轨", Clips: []Clip{}},
+		{ID: "track-audio", Kind: TrackAudio, Name: "音频轨", Clips: []Clip{}},
+	}
 	if t.SourceDurationMs > 0 {
-		t.Tracks = []Track{
-			{ID: "track-video", Kind: TrackVideo, Name: "视频轨", Clips: clipsFromRanges(primary.ID, []Range{{StartMs: 0, EndMs: t.SourceDurationMs}}, "clip-v")},
-			{ID: "track-audio", Kind: TrackAudio, Name: "音频轨", Clips: clipsFromRanges(primary.ID, []Range{{StartMs: 0, EndMs: t.SourceDurationMs}}, "clip-a")},
-		}
+		t.Tracks[0].Clips = clipsFromRanges(primary.ID, []Range{{StartMs: 0, EndMs: t.SourceDurationMs}}, "clip-v")
+		t.Tracks[1].Clips = clipsFromRanges(primary.ID, []Range{{StartMs: 0, EndMs: t.SourceDurationMs}}, "clip-a")
 	}
 	RecomputeStatsFromClips(&t)
 	return t, nil
@@ -306,6 +316,8 @@ func (m *Manager) save(t *Timeline) (Timeline, error) {
 // SaveTimeline stores a caller-provided document. Clips are trusted when
 // present; an empty clip list is rebuilt from cues/removals/options.
 func (m *Manager) SaveTimeline(t Timeline) (Timeline, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	if _, err := m.projectFolder(t.ProjectID); err != nil {
 		return Timeline{}, err
 	}
@@ -324,6 +336,8 @@ func (m *Manager) SaveTimeline(t Timeline) (Timeline, error) {
 // the cut list from cues/removals/silences/options; otherwise explicit clips
 // are trusted (and rebuilt only when absent).
 func (m *Manager) UpdateTimeline(t Timeline, rebuild bool) (Timeline, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	if _, err := m.projectFolder(t.ProjectID); err != nil {
 		return Timeline{}, err
 	}
@@ -341,6 +355,8 @@ func (m *Manager) UpdateTimeline(t Timeline, rebuild bool) (Timeline, error) {
 // SetSource resets the timeline to a different primary asset (keeping style,
 // render and clean preferences) and loads that asset's ASR cues.
 func (m *Manager) SetSource(projectID, assetID string) (Timeline, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return Timeline{}, err
@@ -416,7 +432,9 @@ func (r CleanRequest) apply(t *Timeline) {
 		o.RemoveSilence = *r.RemoveSilence
 	}
 	if r.FillerWords != nil {
-		o.FillerWords = append([]string(nil), (*r.FillerWords)...)
+		words := make([]string, len(*r.FillerWords))
+		copy(words, *r.FillerWords)
+		o.FillerWords = words
 	}
 	if r.FillerPaddingMs != nil {
 		o.FillerPaddingMs = *r.FillerPaddingMs
@@ -480,6 +498,8 @@ func normalizeIncomingCues(cues []Cue, assetID string, duration int64) []Cue {
 // AutoClean removes configured fillers and/or detected silences, then rebuilds
 // the cut list and persists the result.
 func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return TimelineView{}, err
@@ -494,10 +514,14 @@ func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, e
 		if err != nil {
 			return TimelineView{}, err
 		}
-		if t.SourceDurationMs == 0 {
-			if info, err := ProbeMedia(context.Background(), path); err == nil {
-				t.SourceDurationMs = info.DurationMs
-			}
+		// Bound the external probe/detect work so a pathological long video
+		// cannot hang the request forever. ProbeMedia is called once and its
+		// duration/audio info is reused for both fallbacks and the silence skip.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		info, probeErr := ProbeMedia(ctx, path)
+		if probeErr == nil && t.SourceDurationMs == 0 {
+			t.SourceDurationMs = info.DurationMs
 		}
 		if t.SourceDurationMs == 0 {
 			t.SourceDurationMs = maxCueEnd(t.Cues)
@@ -507,10 +531,10 @@ func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, e
 		}
 		// A video without an audio stream has no silence to detect; skip the
 		// ffmpeg call instead of surfacing a confusing "stream not found" error.
-		if info, probeErr := ProbeMedia(context.Background(), path); probeErr == nil && !info.HasAudio {
+		if probeErr == nil && !info.HasAudio {
 			t.Silences = []Range{}
 		} else {
-			silences, err := DetectSilences(context.Background(), path,
+			silences, err := DetectSilences(ctx, path,
 				t.CleanOptions.SilenceThresholdDb, t.CleanOptions.SilenceMinDurationMs, t.SourceDurationMs)
 			if err != nil {
 				return TimelineView{}, err
@@ -518,6 +542,11 @@ func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, e
 			t.Silences = silences
 		}
 	}
+	// Filler cuts are derived from the pre-clean text, so every run starts
+	// from a clean slate. Otherwise changing the word list would keep old
+	// ranges while the cue text already changed (and could never be undone).
+	t.Removed = withoutReason(t.Removed, ReasonFiller)
+	t.Cues = regroupCuesForCleaning(t.Cues)
 	if t.CleanOptions.RemoveFillers {
 		cleaned, removals, _ := CleanCues(t.Cues, t.CleanOptions.FillerWords, t.CleanOptions.FillerPaddingMs)
 		t.Cues = cleaned
@@ -534,8 +563,82 @@ func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, e
 	return View(saved), nil
 }
 
+func withoutReason(removals []Removal, reason string) []Removal {
+	out := make([]Removal, 0, len(removals))
+	for _, r := range removals {
+		if r.Reason != reason {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// regroupCuesForCleaning collapses previously cleaned cue pieces back into
+// their original cue so filler cuts can be recomputed with the current word
+// list. Manually edited pieces are treated as new sources and never collapsed.
+func regroupCuesForCleaning(cues []Cue) []Cue {
+	order := []string{}
+	groups := map[string][]int{}
+	for i, cue := range cues {
+		reusable := cue.GroupID != "" && cue.Original != "" && cue.CleanedText != "" && cue.Text == cue.CleanedText
+		key := cue.GroupID
+		if !reusable {
+			key = fmt.Sprintf("\x00%d-%s", i, cue.ID)
+		}
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], i)
+	}
+	out := make([]Cue, 0, len(cues))
+	for _, key := range order {
+		idxs := groups[key]
+		first := cues[idxs[0]]
+		reusable := first.GroupID != "" && first.Original != "" && first.CleanedText != "" && first.Text == first.CleanedText
+		if !reusable {
+			// Reset identity so a manual edit becomes the new baseline.
+			first.Original = ""
+			first.GroupID = ""
+			first.OriginalStartMs = 0
+			first.OriginalEndMs = 0
+			first.CleanedText = ""
+			out = append(out, first)
+			continue
+		}
+		start, end := first.OriginalStartMs, first.OriginalEndMs
+		if end == 0 {
+			start, end = first.StartMs, first.EndMs
+			for _, i := range idxs[1:] {
+				if cues[i].StartMs < start {
+					start = cues[i].StartMs
+				}
+				if cues[i].EndMs > end {
+					end = cues[i].EndMs
+				}
+			}
+		}
+		enabled := false
+		for _, i := range idxs {
+			if cues[i].Enabled {
+				enabled = true
+				break
+			}
+		}
+		out = append(out, Cue{
+			ID: first.GroupID, AssetID: first.AssetID,
+			StartMs: start, EndMs: end, Text: first.Original, Enabled: enabled,
+			Origin: "cleaned", Style: first.Style,
+			Original: first.Original, GroupID: first.GroupID,
+			OriginalStartMs: start, OriginalEndMs: end, CleanedText: first.Original,
+		})
+	}
+	return out
+}
+
 // SetCueEnabled toggles one cue and rebuilds the cut list.
 func (m *Manager) SetCueEnabled(projectID, cueID string, enabled bool) (TimelineView, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return TimelineView{}, err
@@ -563,6 +666,8 @@ func (m *Manager) SetCueEnabled(projectID, cueID string, enabled bool) (Timeline
 
 // DeleteCue removes a cue and cuts its source interval.
 func (m *Manager) DeleteCue(projectID, cueID string) (TimelineView, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return TimelineView{}, err
@@ -595,6 +700,8 @@ func (m *Manager) DeleteCue(projectID, cueID string) (TimelineView, error) {
 
 // RemoveCueText cuts a rune range out of one cue (manual text-fragment edit).
 func (m *Manager) RemoveCueText(projectID, cueID string, startRune, endRune int) (TimelineView, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return TimelineView{}, err
@@ -692,6 +799,8 @@ func (m *Manager) ProjectMediaURLPath(projectID, relPath string) (string, string
 
 // TouchRendered records the last render timestamp and persists it.
 func (m *Manager) TouchRendered(projectID string) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return

@@ -143,7 +143,6 @@ func splitCueBySpans(cue Cue, spans []Span, paddingMs int64, reason string) ([]C
 	}
 	spans = MergeSpans(spans)
 	type segment struct {
-		text            string
 		removal         Range
 		spanStartOffset int
 		spanEndOffset   int
@@ -167,7 +166,7 @@ func splitCueBySpans(cue Cue, spans []Span, paddingMs int64, reason string) ([]C
 	kept := []Cue{}
 	cursorOffset := 0
 	cursorMs := cue.StartMs
-	for i, seg := range segments {
+	for _, seg := range segments {
 		text := trimCueText(string(runes[cursorOffset:seg.spanStartOffset]))
 		if text != "" {
 			endMs := seg.removal.StartMs
@@ -178,9 +177,6 @@ func splitCueBySpans(cue Cue, spans []Span, paddingMs int64, reason string) ([]C
 		}
 		cursorOffset = seg.spanEndOffset
 		cursorMs = seg.removal.EndMs
-		if i == len(segments)-1 {
-			cursorMs = seg.removal.EndMs
-		}
 	}
 	tail := trimCueText(string(runes[cursorOffset:]))
 	if tail != "" {
@@ -237,6 +233,8 @@ func MergeSpans(spans []Span) []Span {
 
 // CleanCues removes fillers from cue text, splitting cues when a filler sits
 // mid-sentence. It returns the rewritten cue list plus the removed ranges.
+// Cleaned cues keep their pre-clean text and original time range so a later
+// clean (after changing the word list) can be recomputed from scratch.
 func CleanCues(cues []Cue, words []string, paddingMs int64) ([]Cue, []Removal, int) {
 	out := make([]Cue, 0, len(cues))
 	removals := []Removal{}
@@ -244,17 +242,32 @@ func CleanCues(cues []Cue, words []string, paddingMs int64) ([]Cue, []Removal, i
 	for _, cue := range cues {
 		spans := FindFillerSpans(cue.Text, words)
 		if len(spans) == 0 {
+			cue.CleanedText = cue.Text
 			out = append(out, cue)
 			continue
 		}
 		if cue.Original == "" {
 			cue.Original = cue.Text
 		}
+		if cue.GroupID == "" {
+			cue.GroupID = cue.ID
+		}
+		if cue.OriginalEndMs == 0 {
+			cue.OriginalStartMs = cue.StartMs
+			cue.OriginalEndMs = cue.EndMs
+		}
 		pieces, removed := splitCueBySpans(cue, spans, paddingMs, ReasonFiller)
 		fillerCount += len(spans)
 		removals = append(removals, removed...)
 		if len(pieces) == 0 {
 			continue
+		}
+		for i := range pieces {
+			pieces[i].GroupID = cue.GroupID
+			pieces[i].Original = cue.Original
+			pieces[i].OriginalStartMs = cue.OriginalStartMs
+			pieces[i].OriginalEndMs = cue.OriginalEndMs
+			pieces[i].CleanedText = pieces[i].Text
 		}
 		// Keep the original ID on the first surviving piece for stable selection.
 		pieces[0].ID = cue.ID

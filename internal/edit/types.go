@@ -90,6 +90,14 @@ type Cue struct {
 	Origin   string         `json:"origin,omitempty"`
 	Style    *SubtitleStyle `json:"style,omitempty"`
 	Original string         `json:"originalText,omitempty"`
+	// GroupID/OriginalStartMs/OriginalEndMs/CleanedText let a later auto-clean
+	// recompute filler cuts from the pre-clean text instead of only appending
+	// new ranges. CleanedText also detects manual edits: when Text differs the
+	// cue is treated as a new source and no longer regroups.
+	GroupID         string `json:"groupId,omitempty"`
+	OriginalStartMs int64  `json:"originalStartMs,omitempty"`
+	OriginalEndMs   int64  `json:"originalEndMs,omitempty"`
+	CleanedText     string `json:"cleanedText,omitempty"`
 }
 
 // UnmarshalJSON makes missing enabled flags default to true so hand-written
@@ -284,6 +292,18 @@ func Normalize(t *Timeline) {
 	if t.SourceDurationMs < 0 {
 		t.SourceDurationMs = 0
 	}
+	if t.Tracks == nil {
+		t.Tracks = []Track{}
+	}
+	if t.Cues == nil {
+		t.Cues = []Cue{}
+	}
+	if t.Removed == nil {
+		t.Removed = []Removal{}
+	}
+	if t.Silences == nil {
+		t.Silences = []Range{}
+	}
 	if t.Render.Width <= 0 || t.Render.Height <= 0 {
 		d := DefaultRenderSettings()
 		t.Render.Width, t.Render.Height = d.Width, d.Height
@@ -318,8 +338,8 @@ func Normalize(t *Timeline) {
 	if t.SubtitleStyle.Position == "" {
 		t.SubtitleStyle.Position = "bottom"
 	}
-	if t.SubtitleStyle.MarginV <= 0 {
-		t.SubtitleStyle.MarginV = DefaultSubtitleStyle().MarginV
+	if t.SubtitleStyle.MarginV < 0 {
+		t.SubtitleStyle.MarginV = 0
 	}
 	for i := range t.Tracks {
 		t.Tracks[i].Clips = normalizeClips(t.Tracks[i].Clips, t.SourceDurationMs)

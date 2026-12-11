@@ -284,7 +284,7 @@ func countReason(removals []Removal, reason string) int {
 	return n
 }
 
-func totalByReason(removals []Removal, reason string, duration int64) int64 {
+func rangesByReason(removals []Removal, reason string, duration int64) []Range {
 	rs := []Range{}
 	for _, r := range removals {
 		if r.Reason != reason {
@@ -294,11 +294,33 @@ func totalByReason(removals []Removal, reason string, duration int64) int64 {
 			rs = append(rs, c)
 		}
 	}
+	return MergeRanges(rs)
+}
+
+func sumRanges(ranges []Range) int64 {
 	var total int64
-	for _, r := range MergeRanges(rs) {
+	for _, r := range ranges {
 		total += r.Length()
 	}
 	return total
+}
+
+// subtractAll removes removals from every base interval, returning a merged
+// remainder. Used to attribute overlapping removal reasons without double
+// counting.
+func subtractAll(base []Range, removals []Range) []Range {
+	out := append([]Range(nil), base...)
+	for _, r := range removals {
+		next := []Range{}
+		for _, b := range out {
+			next = append(next, SubtractRanges(b, []Range{r})...)
+		}
+		out = next
+		if len(out) == 0 {
+			break
+		}
+	}
+	return MergeRanges(out)
 }
 
 func computeStats(t *Timeline, removals []Removal, keep []Range) TimelineStats {
@@ -312,10 +334,19 @@ func computeStats(t *Timeline, removals []Removal, keep []Range) TimelineStats {
 	if stats.RemovedMs < 0 {
 		stats.RemovedMs = 0
 	}
-	stats.RemovedCueMs = totalByReason(removals, ReasonCue, t.SourceDurationMs)
-	stats.RemovedFillerMs = totalByReason(removals, ReasonFiller, t.SourceDurationMs)
-	stats.RemovedSilenceMs = totalByReason(removals, ReasonSilence, t.SourceDurationMs)
-	stats.RemovedManualMs = totalByReason(removals, ReasonManual, t.SourceDurationMs)
+	// Attribute the actually cut area in priority order so overlapping cue /
+	// filler / silence / manual ranges are counted once and the category totals
+	// always add up to RemovedMs.
+	remaining := SubtractRanges(Range{StartMs: 0, EndMs: t.SourceDurationMs}, keep)
+	take := func(reason string) int64 {
+		inter := IntersectRanges(rangesByReason(removals, reason, t.SourceDurationMs), remaining)
+		remaining = subtractAll(remaining, inter)
+		return sumRanges(inter)
+	}
+	stats.RemovedCueMs = take(ReasonCue)
+	stats.RemovedSilenceMs = take(ReasonSilence)
+	stats.RemovedFillerMs = take(ReasonFiller)
+	stats.RemovedManualMs = take(ReasonManual) + sumRanges(remaining)
 	stats.CutCount = len(keep)
 	stats.CueCount = len(t.Cues)
 	stats.EnabledCueCount = 0
@@ -329,13 +360,14 @@ func computeStats(t *Timeline, removals []Removal, keep []Range) TimelineStats {
 	return stats
 }
 
-// videoRanges returns the video track clips as ranges in source time.
+// videoRanges returns the video track clips as ranges in source time. It
+// always returns a non-nil slice so JSON consumers never receive null.
 func videoRanges(t *Timeline) []Range {
+	out := []Range{}
 	tr := primaryTrack(t, TrackVideo)
 	if tr == nil {
-		return nil
+		return out
 	}
-	out := make([]Range, 0, len(tr.Clips))
 	for _, c := range tr.Clips {
 		out = append(out, Range{StartMs: c.InMs, EndMs: c.OutMs})
 	}

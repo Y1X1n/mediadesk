@@ -264,6 +264,43 @@ func mergeStyle(base, override SubtitleStyle) SubtitleStyle {
 	return base
 }
 
+// normalizeStyleForRender fills only missing identity/color fields. Numeric
+// zeros stay zero so users can disable outline/shadow/margin explicitly.
+func normalizeStyleForRender(style SubtitleStyle) SubtitleStyle {
+	defaults := DefaultSubtitleStyle()
+	if style.FontFamily == "" {
+		style.FontFamily = defaults.FontFamily
+	}
+	if style.FontSize <= 0 {
+		style.FontSize = defaults.FontSize
+	}
+	if style.PrimaryColor == "" {
+		style.PrimaryColor = defaults.PrimaryColor
+	}
+	if style.OutlineColor == "" {
+		style.OutlineColor = defaults.OutlineColor
+	}
+	if style.BackColor == "" {
+		style.BackColor = defaults.BackColor
+	}
+	if style.Position == "" {
+		style.Position = defaults.Position
+	}
+	if style.Preset == "" {
+		style.Preset = defaults.Preset
+	}
+	if style.OutlineWidth < 0 {
+		style.OutlineWidth = 0
+	}
+	if style.Shadow < 0 {
+		style.Shadow = 0
+	}
+	if style.MarginV < 0 {
+		style.MarginV = 0
+	}
+	return style
+}
+
 // FormatASS renders an ASS subtitle file. FontSize/MarginV/OutlineWidth are
 // normalized against a 1080p reference and scaled to the requested height, so
 // the same style looks consistent at 720p/1080p/vertical exports.
@@ -274,7 +311,7 @@ func FormatASS(cues []OutputCue, style SubtitleStyle, width, height int) string 
 	if height <= 0 {
 		height = 1080
 	}
-	style = mergeStyle(DefaultSubtitleStyle(), style)
+	style = normalizeStyleForRender(style)
 	scale := float64(height) / 1080.0
 	if scale <= 0 {
 		scale = 1

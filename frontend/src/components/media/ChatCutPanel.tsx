@@ -736,7 +736,7 @@ export function ChatCutPanel({ projectId, assets }: ChatCutPanelProps): ReactNod
                     {exportedSrt.fileName} · 打开
                   </Button>
                 ) : null}
-                <span className="text-xs muted">输出字幕共 {view.outputCues.length} 条</span>
+                <span className="text-xs muted">输出字幕共 {(view.outputCues ?? []).length} 条</span>
               </div>
             </section>
 
@@ -955,7 +955,7 @@ export function ChatCutPanel({ projectId, assets }: ChatCutPanelProps): ReactNod
                   <span className="text-xs muted">{videoTrack?.clips.length ?? 0} 段</span>
                 </div>
                 <div className="chatcut-bar" aria-hidden="true">
-                  {view.cutList.map((range) => {
+                  {(view.cutList ?? []).map((range) => {
                     const total = sourceDuration > 0 ? sourceDuration : 1;
                     return (
                       <span
@@ -978,7 +978,7 @@ export function ChatCutPanel({ projectId, assets }: ChatCutPanelProps): ReactNod
                     </tr>
                   </thead>
                   <tbody>
-                    {view.cutList.map((range, index) => (
+                    {(view.cutList ?? []).map((range, index) => (
                       <tr key={`${range.startMs}-${range.endMs}`}>
                         <td>{index + 1}</td>
                         <td className="text-xs">{formatClock(range.startMs)}</td>
