@@ -306,6 +306,31 @@ func reviewPreviousRows(all []loadedReviewRow, current []ReviewSnapshotRow, mile
 	return previous
 }
 
+// suggestRootCause derives a first-pass root-cause hypothesis from the
+// deterministic summary (thresholds per docs/NEW-MEDIA-SOP.md review rules).
+// EngagementRate is a percent value (e.g. 2.5 means 2.5%).
+func suggestRootCause(summary EpisodeReviewSummary) string {
+	if summary.DeltaPct != nil && *summary.DeltaPct <= -30 {
+		return "同比明显下滑：优先排查封面标题与发布时间窗口"
+	}
+	for _, slice := range summary.Platforms {
+		if slice.EngagementRate != nil && *slice.EngagementRate < 2.0 {
+			return "互动率偏低（<2%）：优先排查开头钩子与结尾互动引导"
+		}
+	}
+	if summary.TotalViews > 0 && len(summary.TopWorks) > 0 {
+		if topViews, ok := summary.TopWorks[0]["views"].(*int64); ok && topViews != nil {
+			if float64(*topViews)/float64(summary.TotalViews) > 0.6 {
+				return "单点爆款依赖：头部作品占比过高，需要把有效选题系列化"
+			}
+		}
+	}
+	if summary.DeltaPct != nil && *summary.DeltaPct >= 0 {
+		return "增长健康：保持节奏，复盘有效动作并沉淀为模板"
+	}
+	return "数据平稳：下个周期按封面/钩子/时机拆单篇根因"
+}
+
 func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	milestoneDay := 0
@@ -416,10 +441,11 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 	if notified {
 		notifiedInt = 1
 	}
+	rootCause := suggestRootCause(summary)
 	if _, err := s.Store.DB.Exec(
-		`INSERT INTO episode_reviews (id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, projectArg, milestoneDay, string(summaryJSON), insightArg, notifiedInt, nowISO); err != nil {
+		`INSERT INTO episode_reviews (id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at, root_cause, next_action)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`,
+		id, projectArg, milestoneDay, string(summaryJSON), insightArg, notifiedInt, nowISO, rootCause); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -427,13 +453,14 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 		"id": id, "projectId": projectArg, "milestoneDay": milestoneDay,
 		"summary": summary, "aiInsight": aiInsight, "aiError": aiError,
 		"notifiedFeishu": notified, "createdAt": nowISO,
+		"rootCause": rootCause, "nextAction": "", "closedAt": nil,
 	})
 }
 
 func (s *Server) handleEpisodeReviewList(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
-	query := `SELECT id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at
+	query := `SELECT id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at, root_cause, next_action, closed_at
 		FROM episode_reviews`
 	params := []any{}
 	if projectID != "" {
@@ -449,10 +476,10 @@ func (s *Server) handleEpisodeReviewList(w http.ResponseWriter, args []json.RawM
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, summaryRaw, createdAt string
-		var projID, insightRaw sql.NullString
+		var id, summaryRaw, createdAt, rootCause, nextAction string
+		var projID, insightRaw, closedRaw sql.NullString
 		var milestoneDay, notifiedInt int
-		if rows.Scan(&id, &projID, &milestoneDay, &summaryRaw, &insightRaw, &notifiedInt, &createdAt) != nil {
+		if rows.Scan(&id, &projID, &milestoneDay, &summaryRaw, &insightRaw, &notifiedInt, &createdAt, &rootCause, &nextAction, &closedRaw) != nil {
 			continue
 		}
 		var summary any
@@ -465,7 +492,60 @@ func (s *Server) handleEpisodeReviewList(w http.ResponseWriter, args []json.RawM
 			"id": id, "projectId": scanNullableString(projID), "milestoneDay": milestoneDay,
 			"summary": summary, "aiInsight": insight,
 			"notifiedFeishu": notifiedInt != 0, "createdAt": createdAt,
+			"rootCause": rootCause, "nextAction": nextAction, "closedAt": scanNullableString(closedRaw),
 		})
 	}
 	writeOK(w, out)
+}
+
+func (s *Server) handleEpisodeReviewUpdate(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	id := strField(obj, "id")
+	if id == "" {
+		id = argString(args, 0)
+		if len(args) > 1 {
+			obj = argObject(args, 1)
+		}
+	}
+	if id == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少复盘记录 id。")
+		return
+	}
+	sets := []string{}
+	params := []any{}
+	if v, present := obj["rootCause"]; present {
+		if s, ok := v.(string); ok {
+			sets = append(sets, "root_cause = ?")
+			params = append(params, strings.TrimSpace(s))
+		}
+	}
+	if v, present := obj["nextAction"]; present {
+		if s, ok := v.(string); ok {
+			sets = append(sets, "next_action = ?")
+			params = append(params, strings.TrimSpace(s))
+		}
+	}
+	if v, present := obj["closed"]; present {
+		if v == true {
+			sets = append(sets, "closed_at = ?")
+			params = append(params, store.NowISO())
+		} else {
+			sets = append(sets, "closed_at = NULL")
+		}
+	}
+	if len(sets) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "没有可更新的字段。")
+		return
+	}
+	params = append(params, id)
+	res, err := s.Store.DB.Exec(`UPDATE episode_reviews SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		s.writeErr(w, "ERR_NOT_FOUND", "复盘记录不存在。")
+		return
+	}
+	writeOK(w, map[string]any{"updated": true})
 }

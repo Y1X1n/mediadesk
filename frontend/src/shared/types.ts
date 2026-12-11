@@ -185,6 +185,9 @@ export interface EpisodeReviewDto {
   aiError?: string | null;
   notifiedFeishu: boolean;
   createdAt: string;
+  rootCause: string;
+  nextAction: string;
+  closedAt: string | null;
 }
 export interface ResearchConfigDto {
   searxngBaseUrl: string;
@@ -1469,6 +1472,12 @@ export interface MediadeskApi {
       notify?: boolean;
     }): Promise<IpcResult<EpisodeReviewDto>>;
     list(projectId?: string): Promise<IpcResult<EpisodeReviewDto[]>>;
+    update(input: {
+      id: string;
+      rootCause?: string;
+      nextAction?: string;
+      closed?: boolean;
+    }): Promise<IpcResult<{ updated: boolean }>>;
   };
   portal: {
     collect(

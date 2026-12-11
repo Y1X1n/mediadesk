@@ -12,8 +12,8 @@ func TestOpenFreshDatabaseMigratesToV9(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	defer st.Close()
-	if st.SchemaVersion != 11 {
-		t.Fatalf("schema version = %d, want 11", st.SchemaVersion)
+	if st.SchemaVersion != 12 {
+		t.Fatalf("schema version = %d, want 12", st.SchemaVersion)
 	}
 	for _, table := range []string{
 		"accounts", "projects", "settings", "channel_accounts",
@@ -52,7 +52,7 @@ func TestSettingsRoundTripAndReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st2.Close()
-	if st2.SchemaVersion != 11 {
+	if st2.SchemaVersion != 12 {
 		t.Fatalf("reopen schema = %d", st2.SchemaVersion)
 	}
 	var out2 map[string]any

@@ -13,6 +13,27 @@ export function EpisodeReviewsPanel(): ReactNode {
   const [reviewMilestone, setReviewMilestone] = useState('1');
   const [notifyReview, setNotifyReview] = useState(false);
   const [episodeReviews, setEpisodeReviews] = useState<EpisodeReviewDto[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, { rootCause: string; nextAction: string }>>({});
+
+  const saveReviewFollowUp = async (review: EpisodeReviewDto, closed?: boolean): Promise<void> => {
+    setBusy(`review-${review.id}`);
+    try {
+      const draft = drafts[review.id];
+      await unwrap(
+        window.mediadesk.reviews.update({
+          id: review.id,
+          ...(draft ? { rootCause: draft.rootCause, nextAction: draft.nextAction } : {}),
+          ...(closed === undefined ? {} : { closed }),
+        }),
+      );
+      await loadEpisodeReviews();
+      toast.notify(closed === undefined ? '复盘跟进已保存。' : closed ? '整改已关闭。' : '整改已重新打开。', 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const loadEpisodeReviews = useCallback(async (): Promise<void> => {
     try {
@@ -98,6 +119,65 @@ export function EpisodeReviewsPanel(): ReactNode {
                         {review.summary.platforms
                           .map((slice) => `${slice.label} ${slice.views} 播放（${slice.sharePct}%）`)
                           .join('；')}
+                      </div>
+                      <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div className="row" style={{ flexWrap: 'wrap' }}>
+                          <span className={`badge${review.closedAt ? ' is-success' : ''}`}>
+                            {review.closedAt ? '整改已关闭' : '待跟进'}
+                          </span>
+                          <span className="muted">建议根因（按数据预填，可改）：</span>
+                        </div>
+                        <input
+                          className="input"
+                          data-testid={`review-root-cause-${review.id}`}
+                          value={drafts[review.id]?.rootCause ?? review.rootCause}
+                          placeholder="如：封面标题点击低 / 开头钩子弱 / 发布时间不对"
+                          onChange={(event) =>
+                            setDrafts((current) => ({
+                              ...current,
+                              [review.id]: {
+                                rootCause: event.target.value,
+                                nextAction: current[review.id]?.nextAction ?? review.nextAction,
+                              },
+                            }))
+                          }
+                        />
+                        <div className="row" style={{ flexWrap: 'wrap' }}>
+                          <input
+                            className="input"
+                            style={{ flex: 1, minWidth: 180 }}
+                            data-testid={`review-next-action-${review.id}`}
+                            value={drafts[review.id]?.nextAction ?? review.nextAction}
+                            placeholder="下一步动作（负责人+验证方式，如：改封面重发，7天后看点击率）"
+                            onChange={(event) =>
+                              setDrafts((current) => ({
+                                ...current,
+                                [review.id]: {
+                                  rootCause: current[review.id]?.rootCause ?? review.rootCause,
+                                  nextAction: event.target.value,
+                                },
+                              }))
+                            }
+                          />
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid={`review-save-${review.id}`}
+                            disabled={busy === `review-${review.id}`}
+                            onClick={() => void saveReviewFollowUp(review)}
+                          >
+                            保存跟进
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid={`review-close-${review.id}`}
+                            disabled={busy === `review-${review.id}`}
+                            onClick={() => void saveReviewFollowUp(review, review.closedAt === null)}
+                          >
+                            {review.closedAt ? '重新打开' : '关闭整改'}
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))

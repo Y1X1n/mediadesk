@@ -52,4 +52,8 @@ var migrations = []migration{
 		version: 11,
 		sql:     "-- Migration v11: hotspot trend tracking (first/last seen + appearances)\nALTER TABLE news_items ADD COLUMN first_seen_at TEXT;\nALTER TABLE news_items ADD COLUMN last_seen_at TEXT;\nALTER TABLE news_items ADD COLUMN appear_count INTEGER NOT NULL DEFAULT 1;\nUPDATE news_items SET first_seen_at = COALESCE(NULLIF(published_at,''), fetched_at), last_seen_at = COALESCE(NULLIF(published_at,''), fetched_at) WHERE first_seen_at IS NULL;",
 	},
+	{
+		version: 12,
+		sql:     "-- Migration v12: episode review root-cause loop (suggested cause, next action, closure)\nALTER TABLE episode_reviews ADD COLUMN root_cause TEXT NOT NULL DEFAULT '';\nALTER TABLE episode_reviews ADD COLUMN next_action TEXT NOT NULL DEFAULT '';\nALTER TABLE episode_reviews ADD COLUMN closed_at TEXT;",
+	},
 }
