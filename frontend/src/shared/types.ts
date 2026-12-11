@@ -1723,8 +1723,19 @@ export interface MediadeskApi {
     playbookDiagnose(input: { referenceId: string }): Promise<
       IpcResult<{ verdicts: PlaybookVerdictDto[]; counts: Record<string, number> }>
     >;
-    generateViralCopy(input: { referenceId: string; productContext?: string }): Promise<
-      IpcResult<{ projectId: string; text: string; frameworkSource: string }>
+    generateViralCopy(input: {
+      referenceId: string;
+      productContext?: string;
+      scriptType?: 'seed' | 'qianchuan';
+    }): Promise<
+      IpcResult<{
+        projectId: string;
+        text: string;
+        storyboard: string;
+        frameworkSource: string;
+        scriptType: string;
+        warnings: string[];
+      }>
     >;
   };
   deconstruct: {

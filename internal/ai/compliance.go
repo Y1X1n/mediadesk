@@ -71,11 +71,23 @@ var complianceHighTerms = map[string]bool{
 	"根治": true, "包治": true, "百分百": true, "100%": true, "无效退款": true,
 }
 
-// diversionPatterns catch contact details the term list cannot enumerate.
-var diversionPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`1[3-9]\d{9}`),
-	regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*[a-zA-Z][a-zA-Z0-9_-]{3,}`),
-	regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*\d{5,}`),
+type compliancePattern struct {
+	re          *regexp.Regexp
+	category    string
+	severity    string
+	replacement string
+	reason      string
+}
+
+// compliancePatterns catch what fixed terms cannot enumerate: contact
+// details (diversion) and time+effect claims (广审 high-risk pattern:
+// a concrete timeframe paired with an efficacy promise must be fuzzed
+// into first-person experience language).
+var compliancePatterns = []compliancePattern{
+	{regexp.MustCompile(`1[3-9]\d{9}`), "站外导流", "high", "删除联系方式，引导平台内咨询", "疑似手机号，平台禁止站外导流"},
+	{regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*[a-zA-Z][a-zA-Z0-9_-]{3,}`), "站外导流", "high", "删除联系方式，引导平台内咨询", "疑似微信/QQ 号，平台禁止站外导流"},
+	{regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*\d{5,}`), "站外导流", "high", "删除联系方式，引导平台内咨询", "疑似微信/QQ 号，平台禁止站外导流"},
+	{regexp.MustCompile(`\d{1,4}\s*(?:秒|分钟|小时|天|周).{0,14}?(?:祛斑|淡斑|美白|祛痘|减肥|瘦身|见效|起效|缓解|改善|消失|变白|提升|抗衰|除皱)`), "资质/专业声称", "high", "用体感描述代替时间数字，如「用了一阵子，感觉好多了」", "时间+功效承诺（广审高危）：去掉时间或功效承诺，用第一人称体感代替数字"},
 }
 
 // ComplianceHit is one lexicon hit in scanned copy, shaped for the
@@ -93,12 +105,13 @@ type ComplianceHit struct {
 }
 
 type rawComplianceHit struct {
-	start, end  int
-	text        string
-	category    string
-	severity    string
-	replacement string
-	isRegex     bool
+	start, end     int
+	text           string
+	category       string
+	severity       string
+	replacement    string
+	isRegex        bool
+	reasonOverride string
 }
 
 // ScanComplianceHits scans text for platform-rule violations.
@@ -133,14 +146,14 @@ func ScanComplianceHits(text string) []ComplianceHit {
 			}
 		}
 	}
-	for _, pattern := range diversionPatterns {
-		for _, loc := range pattern.FindAllStringIndex(text, -1) {
+	for _, pattern := range compliancePatterns {
+		for _, loc := range pattern.re.FindAllStringIndex(text, -1) {
 			start := utf8.RuneCountInString(text[:loc[0]])
 			end := utf8.RuneCountInString(text[:loc[1]])
 			raw = append(raw, rawComplianceHit{
 				start: start, end: end, text: text[loc[0]:loc[1]],
-				category: "站外导流", severity: "high",
-				replacement: "删除联系方式，引导平台内咨询", isRegex: true,
+				category: pattern.category, severity: pattern.severity,
+				replacement: pattern.replacement, isRegex: true, reasonOverride: pattern.reason,
 			})
 		}
 	}
@@ -158,7 +171,9 @@ func ScanComplianceHits(text string) []ComplianceHit {
 		}
 		lastEnd = h.end
 		reason := ""
-		if h.isRegex {
+		if h.reasonOverride != "" {
+			reason = h.reasonOverride
+		} else if h.isRegex {
 			reason = fmt.Sprintf("疑似联系方式「%s」，平台禁止站外导流", h.text)
 		} else if h.category == "站外导流" {
 			reason = fmt.Sprintf("命中导流表述「%s」，改为平台内私信咨询", h.text)

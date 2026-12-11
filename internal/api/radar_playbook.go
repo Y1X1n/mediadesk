@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -232,6 +233,24 @@ func diagnosePlaybook(s *Server, ref Reference) []playbookVerdict {
 		})
 	}
 
+	// 7b. Visual hook (frame-level; text pipeline cannot judge it fully).
+	visualVerdict := playbookVerdict{
+		ID: "visual-hook", Title: "视觉钩子", Verdict: "unknown",
+		Evidence: "文本拆解管线暂无逐帧画面信息。",
+		Advice:   "人工核查前 3 秒画面：第一帧能否停住手指（奇观/堆叠/突变/动作冲击/大字弹出/POV 任一即可）。",
+	}
+	if hasDeep {
+		shots, _ := recordOf(adapted["visualAndShots"])["shots"].([]any)
+		if len(shots) > 0 {
+			visualVerdict = playbookVerdict{
+				ID: "visual-hook", Title: "视觉钩子", Verdict: "pass",
+				Evidence: fmt.Sprintf("深度拆解记录了 %d 个镜头画面。", len(shots)),
+				Advice:   "复刻时保留首帧构图与视觉钩子类型，文案与画面同步强化同一卖点。",
+			}
+		}
+	}
+	verdicts = append(verdicts, visualVerdict)
+
 	// 8. AI + real-person mix (advice-only rule).
 	verdicts = append(verdicts, playbookVerdict{
 		ID: "ai-real", Title: "AI 70% + 真人感 30%", Verdict: "unknown",
@@ -253,6 +272,10 @@ func (s *Server) handleRadarGenerateViralCopy(w http.ResponseWriter, args []json
 		referenceID = argString(args, 0)
 	}
 	productContext := strings.TrimSpace(strField(obj, "productContext"))
+	scriptType := strFieldDef(obj, "scriptType", "seed")
+	if scriptType != "seed" && scriptType != "qianchuan" {
+		scriptType = "seed"
+	}
 	ref, err := s.getReference(referenceID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
@@ -260,28 +283,58 @@ func (s *Server) handleRadarGenerateViralCopy(w http.ResponseWriter, args []json
 	}
 	structureText, sourceKind, ok := viralFrameworkText(s, ref)
 	if !ok {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "该素材还没有拆解结果（深度拆解或简单拆解任一即可），请先在抽屉里运行拆解。")
-		return
+		if productContext == "" {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "该素材还没有拆解结果：请先在抽屉里运行拆解，或填写产品信息走通用爆款公式基线。")
+			return
+		}
+		structureText = baselineFormulaText(scriptType)
+		sourceKind = "formula-baseline"
 	}
 	if productContext == "" {
 		productContext = "沿用原文的产品/门店信息，只做结构复刻"
 	}
-	prompt := "下面是一条已拆解短视频的结构骨架（每段标注功能与可复用句式）。请按同样的结构与节奏，生成一版可直接口播的爆款文案：\n" +
-		"规则（投流 playbook）：前 3 秒直接抛卖点或悬念，不要铺垫；5-15 秒展开钩子与核心冲突；结尾给明确转化动作（领取/咨询/进店）；只替换产品、场景与卖点表达，不得编造产品参数与功效数据，不确定的用中性表达；全文口语化，不要标题和解释。\n" +
+	typeRules := "种草视频要求：极度口语化，短句为主（每句不超过 15 字）；具体数据锚点（不用很多/大量）；感官描述（看得见摸得着）；最多 3 个核心卖点；结尾明确转化动作；不使用绝对化用语。"
+	if scriptType == "qianchuan" {
+		typeRules = "千川素材要求：前 3 秒必须有强钩子（数据型或痛点型，不要用问句开头）；信息密集、卖点直给；最多 3 个卖点；CTA 要硬（明确点击/进直播间/下单）；不使用绝对化用语，不做未经验证的功效承诺。"
+	}
+	prompt := "下面是一条短视频的结构骨架（每段标注功能与可复用句式）。请按同样的结构生成 Part A 口播脚本 + Part B 分镜表。\n" +
+		"规则（投流 playbook）：前 3 秒直接抛卖点或悬念，不要铺垫；5-15 秒展开钩子与核心冲突；结尾给明确转化动作；只替换产品、场景与卖点表达，不得编造产品参数与功效数据，不确定的用中性表达；" + typeRules + "\n" +
 		"目标产品/门店：" + productContext + "\n\n结构骨架：\n" + structureText +
-		"\n\n原文（仅作素材参考，不要照抄）：\n" + truncateRunes(ref.ContentText, 4000)
+		"\n\n原文（仅作素材参考，不要照抄）：\n" + truncateRunes(ref.ContentText, 4000) +
+		"\n\n只输出严格 JSON：{\"script\":\"完整口播文本，段落间用换行分隔，每段标注预估秒数如(0-3s)\",\"storyboard\":[[\"镜号\",\"时长\",\"景别\",\"画面内容\",\"旁白/字幕\",\"拍摄建议\"]]}。分镜表前 3 秒必须包含视觉钩子设计（钩子类型+第一帧画面描述）。"
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
-	text, _, err := s.AI.CompleteText(ctx, "chat",
-		"你是资深短视频编导。只输出完整口播文本，不要标题、不要解释、不要 Markdown。", prompt, 6000)
+	generated, _, err := s.AI.CompleteJSON(ctx, "chat",
+		"你是资深短视频编导（种草与千川素材双栖）。严格按要求输出 JSON，不要任何额外解释。", prompt, 8000)
 	if err != nil {
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
 		return
 	}
-	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), "```"))
+	text := strings.TrimSpace(textOf(generated["script"]))
 	if text == "" {
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", "AI 返回的文案为空。")
 		return
+	}
+	storyboardText := ""
+	if boardRaw := anySlice(generated["storyboard"]); len(boardRaw) > 0 {
+		lines := []string{"| 镜号 | 时长 | 景别 | 画面内容 | 旁白/字幕 | 拍摄建议 |", "|---|---|---|---|---|---|"}
+		for _, rowRaw := range boardRaw {
+			if cells0 := anySlice(rowRaw); len(cells0) > 0 && textOf(cells0[0]) == "镜号" {
+				continue // model echoed the header row
+			}
+			cells := []string{"", "", "", "", "", ""}
+			for i, cellRaw := range anySlice(rowRaw) {
+				if i < len(cells) {
+					cells[i] = strings.ReplaceAll(textOf(cellRaw), "|", "｜")
+				}
+			}
+			lines = append(lines, "| "+strings.Join(cells, " | ")+" |")
+		}
+		storyboardText = strings.Join(lines, "\n")
+	}
+	warnings := lintSpokenStyle(text)
+	if storyboardText == "" {
+		warnings = append(warnings, "分镜表未生成（模型输出缺少 storyboard），正文已照常保存。")
 	}
 	platform := ref.Platform
 	switch platform {
@@ -304,9 +357,70 @@ func (s *Server) handleRadarGenerateViralCopy(w http.ResponseWriter, args []json
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
+	if storyboardText != "" {
+		if path, _, perr := s.projectFilePath(project.ID, "storyboard.md"); perr == nil {
+			_ = os.WriteFile(path, []byte(storyboardText+"\n"), 0o644)
+		}
+	}
 	writeOK(w, map[string]any{
-		"projectId": project.ID, "text": text, "frameworkSource": sourceKind,
+		"projectId": project.ID, "text": text, "storyboard": storyboardText,
+		"frameworkSource": sourceKind, "scriptType": scriptType, "warnings": warnings,
 	})
+}
+
+// baselineFormulaText is the distilled generic formula baseline used when a
+// reference has no breakdown yet (hook taxonomy + rhythm + conversion path).
+func baselineFormulaText(scriptType string) string {
+	base := "通用爆款公式基线：\n" +
+		"文案钩子六型：反常识（打破认知）/ 痛点（直击难题）/ 数据（具体数字）/ 场景（还原画面）/ 悬念（留好奇）/ 利益（直接好处）。\n" +
+		"视觉钩子六型（与文案配合）：视觉奇观 / 产品堆叠 / 画面突变 / 动作冲击 / 文字弹出 / 第一人称POV。\n" +
+		"节奏模型：快-慢-快（开头抓注意力→中间细节→结尾催行动）为默认主线。\n" +
+		"结构：0-3秒钩子 → 产品引入（3-8秒品牌背书一句话）→ 核心卖点展示（最多3个，数据锚点+实拍演示）→ 价格锚定（与消费场景对比，不贬损竞品）→ CTA 收口。\n"
+	if scriptType == "qianchuan" {
+		base += "千川路径：钩子（数据/痛点型，不用问句开头）→ 卖点直给 → 价格锚定 → 硬 CTA（点击/进直播间/下单）。\n"
+	} else {
+		base += "种草路径：钩子 → 痛点共鸣 → 成分/功效信任（第一人称体感）→ 价格锚定 → 软引导（关注/收藏）。\n"
+	}
+	return base
+}
+
+// lintSpokenStyle flags written-language habits that hurt spoken delivery.
+func lintSpokenStyle(text string) []string {
+	warnings := []string{}
+	sentences := []string{}
+	current := strings.Builder{}
+	for _, r := range text {
+		current.WriteRune(r)
+		if r == '。' || r == '！' || r == '？' || r == '!' || r == '?' || r == '\n' {
+			sentences = append(sentences, current.String())
+			current.Reset()
+		}
+	}
+	if s := current.String(); strings.TrimSpace(s) != "" {
+		sentences = append(sentences, s)
+	}
+	longCount := 0
+	for _, s := range sentences {
+		if len([]rune(strings.TrimSpace(s))) > 15 {
+			longCount++
+		}
+	}
+	if longCount >= 3 {
+		warnings = append(warnings, fmt.Sprintf("长句较多（%d 句超过 15 字），口播时容易喘不上气，建议拆短。", longCount))
+	}
+	for _, phrase := range []string{"综上所述", "值得注意的是", "在当今时代", "不仅如此", "显著提升", "充分利用", "进行操作", "接下来我们将"} {
+		if strings.Contains(text, phrase) {
+			warnings = append(warnings, fmt.Sprintf("书面腔：「%s」建议改成口语表达。", phrase))
+		}
+	}
+	structureCount := 0
+	for _, word := range []string{"首先", "其次", "最后", "总而言之"} {
+		structureCount += strings.Count(text, word)
+	}
+	if structureCount >= 2 {
+		warnings = append(warnings, "结构词（首先/其次/最后）偏多，读起来像报告，换成自然衔接。")
+	}
+	return warnings
 }
 
 // viralFrameworkText renders the reusable structure of a reference from its

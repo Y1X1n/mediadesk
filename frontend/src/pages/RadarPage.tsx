@@ -78,6 +78,15 @@ export function RadarPage(): ReactNode {
   const [angleDraft, setAngleDraft] = useState<AngleDraft | null>(null);
   const [playbook, setPlaybook] = useState<PlaybookVerdictDto[] | null>(null);
   const [viralProduct, setViralProduct] = useState('');
+  const [viralType, setViralType] = useState<'seed' | 'qianchuan'>('seed');
+  const [viralResult, setViralResult] = useState<{
+    projectId: string;
+    text: string;
+    storyboard: string;
+    frameworkSource: string;
+    scriptType: string;
+    warnings: string[];
+  } | null>(null);
 
   const [sort, setSort] = useState('latest');
 
@@ -231,12 +240,12 @@ export function RadarPage(): ReactNode {
       const result = await unwrap(
         window.mediadesk.radar.generateViralCopy({
           referenceId: selected.id,
+          scriptType: viralType,
           ...(viralProduct.trim().length === 0 ? {} : { productContext: viralProduct.trim() }),
         }),
       );
       await refreshProjects();
-      toast.notify('爆款文案已生成并写入新项目主稿。', 'success');
-      openStudio(result.projectId);
+      setViralResult(result);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -783,13 +792,27 @@ export function RadarPage(): ReactNode {
               <div className="text-xs muted" style={{ lineHeight: 1.8, marginBottom: 8 }}>
                 按上方拆解框架生成可直接口播的复刻文案：前 3 秒抛卖点、保留阶段节奏、结尾转化动作，生成后打开创作室主稿。
               </div>
-              <input
-                className="input"
-                data-testid="radar-viral-product"
-                placeholder="你的产品/门店（可选，如：xx 手机维修店）"
-                value={viralProduct}
-                onChange={(event) => setViralProduct(event.target.value)}
-              />
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <select
+                  className="select"
+                  style={{ width: 130 }}
+                  data-testid="radar-viral-type"
+                  value={viralType}
+                  onChange={(event) => setViralType(event.target.value as 'seed' | 'qianchuan')}
+                  aria-label="脚本类型"
+                >
+                  <option value="seed">种草视频</option>
+                  <option value="qianchuan">千川素材</option>
+                </select>
+                <input
+                  className="input"
+                  style={{ flex: 1, minWidth: 180 }}
+                  data-testid="radar-viral-product"
+                  placeholder="你的产品/门店（如：xx 手机维修店）；无拆解时必填，走通用公式"
+                  value={viralProduct}
+                  onChange={(event) => setViralProduct(event.target.value)}
+                />
+              </div>
               <div className="row" style={{ marginTop: 8 }}>
                 <Button
                   variant="primary"
@@ -797,14 +820,16 @@ export function RadarPage(): ReactNode {
                   data-testid="radar-generate-viral"
                   disabled={
                     busy === 'viral' ||
-                    (selected.deconstruct === null && selected.deepBreakdown === null)
+                    (selected.deconstruct === null &&
+                      selected.deepBreakdown === null &&
+                      viralProduct.trim().length === 0)
                   }
                   onClick={() => void generateViralCopy()}
                 >
                   {busy === 'viral' ? '生成中…' : '一键生成爆款文案'}
                 </Button>
                 {selected.deconstruct === null && selected.deepBreakdown === null ? (
-                  <span className="text-xs muted">先完成拆解（简单或深度任一）再生成</span>
+                  <span className="text-xs muted">无拆解时按通用爆款公式基线生成（需填产品信息）</span>
                 ) : null}
               </div>
             </div>
@@ -1017,6 +1042,53 @@ export function RadarPage(): ReactNode {
               );
             })}
           </div>
+        </Modal>
+      ) : null}
+
+      {viralResult !== null ? (
+        <Modal
+          title={`爆款文案已生成 · ${viralResult.scriptType === 'qianchuan' ? '千川素材' : '种草视频'}`}
+          onClose={() => setViralResult(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setViralResult(null)}>
+                关闭
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="viral-open-studio"
+                onClick={() => {
+                  const projectId = viralResult.projectId;
+                  setViralResult(null);
+                  openStudio(projectId);
+                }}
+              >
+                打开创作室修改
+              </Button>
+            </>
+          }
+        >
+          {viralResult.warnings.length > 0 ? (
+            <div className="text-xs" style={{ color: 'var(--md-warn)', marginBottom: 8 }}>
+              {viralResult.warnings.map((w) => (
+                <div key={w}>⚠ {w}</div>
+              ))}
+            </div>
+          ) : null}
+          <div className="text-xs muted" style={{ marginBottom: 6 }}>
+            框架来源：{viralResult.frameworkSource === 'deep' ? '深度拆解' : viralResult.frameworkSource === 'deconstruct' ? '简单拆解' : '通用爆款公式'}
+          </div>
+          <pre className="text-sm" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0 }} data-testid="viral-script-text">
+            {viralResult.text}
+          </pre>
+          {viralResult.storyboard ? (
+            <>
+              <div className="section-title" style={{ marginTop: 14 }}>分镜表（已存入项目 storyboard.md）</div>
+              <pre className="text-xs" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0, overflowX: 'auto' }} data-testid="viral-storyboard">
+                {viralResult.storyboard}
+              </pre>
+            </>
+          ) : null}
         </Modal>
       ) : null}
 

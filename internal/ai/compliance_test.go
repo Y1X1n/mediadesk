@@ -1,6 +1,9 @@
 package ai
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func complianceHitLabels(hits []ComplianceHit) []string {
 	out := []string{}
@@ -45,5 +48,32 @@ func TestScanComplianceGroups(t *testing.T) {
 func TestScanComplianceCleanText(t *testing.T) {
 	if hits := ScanComplianceHits("这款手机续航不错，屏幕也很流畅，适合日常使用。"); len(hits) != 0 {
 		t.Fatalf("clean text produced hits: %v", hits)
+	}
+}
+
+func TestScanComplianceTimeEfficacy(t *testing.T) {
+	hits := ScanComplianceHits("这瓶精华28天淡斑率83%，7天见效，10分钟缓解敏感")
+	found := map[string]bool{}
+	for _, h := range hits {
+		found[h.Category] = true
+		if h.Category == "资质/专业声称" && !strings.Contains(h.Reason, "时间+功效") {
+			t.Fatalf("time-efficacy hit reason missing 广审标记: %+v", h)
+		}
+	}
+	if !found["资质/专业声称"] {
+		t.Fatalf("expected 时间+功效 hits, got %+v", hits)
+	}
+}
+
+func TestScanComplianceTimeEfficacyAcrossComma(t *testing.T) {
+	hits := ScanComplianceHits("坚持用28天，淡斑真的有变化了。")
+	found := false
+	for _, h := range hits {
+		if h.Category == "资质/专业声称" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("comma-separated time+efficacy must hit, got %+v", hits)
 	}
 }
