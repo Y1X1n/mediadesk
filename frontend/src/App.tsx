@@ -5,6 +5,7 @@ import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
 const HomeOverviewPage = lazy(() => import('./pages/HomeOverviewPage').then((m) => ({ default: m.HomeOverviewPage })));
 const SelfMediaDataPage = lazy(() => import('./pages/SelfMediaDataPage').then((m) => ({ default: m.SelfMediaDataPage })));
+const WorksDetailPage = lazy(() => import('./pages/WorksDetailPage').then((m) => ({ default: m.WorksDetailPage })));
 const DiscoverMaterialsPage = lazy(() => import('./pages/DiscoverMaterialsPage').then((m) => ({ default: m.DiscoverMaterialsPage })));
 const HotNewsPage = lazy(() => import('./pages/HotNewsPage').then((m) => ({ default: m.HotNewsPage })));
 const TrackedCreatorsPage = lazy(() => import('./pages/TrackedCreatorsPage').then((m) => ({ default: m.TrackedCreatorsPage })));
@@ -28,6 +29,7 @@ function Shell(): ReactNode {
     <>
       {page === 'home' ? <HomeOverviewPage /> : null}
       {page === 'selfmedia' ? <SelfMediaDataPage /> : null}
+      {page === 'works' ? <WorksDetailPage /> : null}
       {page === 'discover' ? <DiscoverMaterialsPage /> : null}
       {page === 'news' ? <HotNewsPage /> : null}
       {page === 'creators' ? <TrackedCreatorsPage /> : null}

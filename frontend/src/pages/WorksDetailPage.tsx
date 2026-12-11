@@ -1,0 +1,230 @@
+import type { ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import type { ChannelWorkDto as WorkRow } from '../shared/types';
+import { useApp } from '../state/AppContext';
+import { PageHeader } from '../components/PageHeader';
+import { Button } from '../components/ui/Button';
+import { EmptyState } from '../components/ui/EmptyState';
+import { Icon } from '../components/Icons';
+import { useToast } from '../components/ui/Toast';
+import { errorMessage, unwrap } from '../lib/api';
+
+function num(value: number | null | undefined): string {
+  return value === null || value === undefined ? '—' : value.toLocaleString('zh-CN');
+}
+
+function dateText(value: string | null | undefined): string {
+  if (!value) return '—';
+  return value.slice(0, 10);
+}
+
+export function WorksDetailPage(): ReactNode {
+  const { worksChannel, setPage } = useApp();
+  const toast = useToast();
+  const [works, setWorks] = useState<WorkRow[]>([]);
+  const [keyword, setKeyword] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [trend, setTrend] = useState<Record<string, string>>({});
+
+  const load = useCallback(
+    async (nextKeyword: string): Promise<void> => {
+      if (worksChannel === null) return;
+      setBusy(true);
+      setMessage('');
+      try {
+        const rows = await unwrap(
+          window.mediadesk.analytics.listWorks({
+            channelId: worksChannel.id,
+            keyword: nextKeyword || undefined,
+            limit: 500,
+          }),
+        );
+        setWorks(rows ?? []);
+        if (!rows || rows.length === 0) {
+          setMessage('暂无已采集作品。先在采集弹窗完成一次采集，作品明细会出现在这里。');
+        }
+      } catch (e) {
+        setMessage(errorMessage(e));
+        toast.notify(errorMessage(e), 'error');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [worksChannel, toast],
+  );
+
+  useEffect(() => {
+    setKeyword('');
+    setTrend({});
+    void load('');
+  }, [load]);
+
+  async function showTrend(work: WorkRow): Promise<void> {
+    if (worksChannel === null || !work.platformItemId) return;
+    const key = work.platformItemId;
+    if (trend[key]) {
+      setTrend((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      return;
+    }
+    try {
+      const snaps = await unwrap(
+        window.mediadesk.analytics.workSnapshots({ channelId: worksChannel.id, itemId: key }),
+      );
+      const text = (snaps ?? [])
+        .map((s) => `${s.statDate.slice(5)} 播${num(s.views)}`)
+        .join(' · ');
+      setTrend((prev) => ({ ...prev, [key]: text || '暂无快照' }));
+    } catch (e) {
+      toast.notify(errorMessage(e), 'error');
+    }
+  }
+
+  if (worksChannel === null) {
+    return (
+      <div data-testid="page-works" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <PageHeader title="作品明细" subtitle="从账号数据页选择渠道的「作品明细」进入" />
+        <div className="page-canvas" style={{ padding: '4px 24px 24px' }}>
+          <EmptyState
+            icon="chart"
+            title="尚未选择渠道"
+            description="在账号数据页点渠道卡上的「作品明细」即可在这里查看该账号的全部已采集作品。"
+            action={
+              <Button variant="primary" onClick={() => setPage('selfmedia')}>
+                返回账号数据
+              </Button>
+            }
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="page-works" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <PageHeader
+        title={`作品明细 · ${worksChannel.name}`}
+        subtitle={`已采集作品与指标快照（共 ${works.length} 条）`}
+        actions={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setPage('selfmedia')}>
+              <Icon name="chevron-left" size={13} />
+              返回账号数据
+            </Button>
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void load(keyword)}>
+              <Icon name="refresh" size={13} />
+              {busy ? '加载中…' : '刷新'}
+            </Button>
+          </>
+        }
+      />
+      <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <input
+            className="text-input"
+            placeholder="搜索作品标题…"
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void load(keyword);
+            }}
+          />
+          <Button size="sm" disabled={busy} onClick={() => void load(keyword)}>
+            {busy ? '加载中…' : '搜索'}
+          </Button>
+          <span className="text-xs muted">共 {works.length} 条</span>
+        </div>
+        {message && <p role="status">{message}</p>}
+        {works.length === 0 && !busy ? (
+          <EmptyState
+            icon="film"
+            title="暂无作品"
+            description={message || '先在账号数据页完成一次采集，作品会出现在这里。'}
+          />
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th>作品</th>
+                <th>发布时间</th>
+                <th>播放</th>
+                <th>点赞</th>
+                <th>评论</th>
+                <th>收藏</th>
+                <th>转发</th>
+                <th>趋势</th>
+              </tr>
+            </thead>
+            <tbody>
+              {works.map((work) => {
+                const cover = typeof work.extra?.coverUrl === 'string' ? work.extra.coverUrl : null;
+                const duration =
+                  typeof work.extra?.durationSec === 'number' ? ` · ${work.extra.durationSec}s` : '';
+                const trendText = work.platformItemId ? trend[work.platformItemId] : undefined;
+                return (
+                  <Fragment key={work.id}>
+                    <tr>
+                      <td>
+                        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                          {cover ? (
+                            <img
+                              src={cover}
+                              alt=""
+                              style={{ width: 44, height: 58, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: 44,
+                                height: 58,
+                                borderRadius: 6,
+                                background: '#eee',
+                                flexShrink: 0,
+                              }}
+                            />
+                          )}
+                          <span>
+                            {work.url ? (
+                              <a href={work.url} target="_blank" rel="noreferrer">
+                                {work.title}
+                              </a>
+                            ) : (
+                              work.title
+                            )}
+                            {duration && <span className="text-xs muted">{duration}</span>}
+                          </span>
+                        </div>
+                      </td>
+                      <td>{dateText(work.publishedAt)}</td>
+                      <td>{num(work.views)}</td>
+                      <td>{num(work.likes)}</td>
+                      <td>{num(work.comments)}</td>
+                      <td>{num(work.collects)}</td>
+                      <td>{num(work.shares)}</td>
+                      <td>
+                        <Button size="sm" variant="ghost" onClick={() => void showTrend(work)}>
+                          {trendText ? '收起' : '查看'}
+                        </Button>
+                      </td>
+                    </tr>
+                    {trendText && (
+                      <tr>
+                        <td colSpan={8} className="text-xs muted">
+                          {trendText}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

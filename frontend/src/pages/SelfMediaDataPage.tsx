@@ -1,5 +1,4 @@
 import { CollectionDialog } from '../components/CollectionDialog';
-import { WorksDetailModal } from '../components/WorksDetailModal';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -68,11 +67,10 @@ function parseOptional(value: string): number | null {
 }
 
 export function SelfMediaDataPage(): ReactNode {
-  const { accounts } = useApp();
+  const { accounts, setPage, setWorksChannel } = useApp();
   const toast = useToast();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [collect, setCollect] = useState<{ id: string; name: string } | null>(null);
-  const [worksTarget, setWorksTarget] = useState<{ id: string; name: string } | null>(null);
   const [channels, setChannels] = useState<
     Array<ChannelAccountDto & { latest?: ChannelSnapshotDto | null }>
   >([]);
@@ -431,13 +429,6 @@ export function SelfMediaDataPage(): ReactNode {
           }}
         />
       )}
-      {worksTarget && (
-        <WorksDetailModal
-          channelId={worksTarget.id}
-          channelName={worksTarget.name}
-          onClose={() => setWorksTarget(null)}
-        />
-      )}
       <PageHeader
         title="账号数据"
         subtitle="7 渠道 KPI、CSV/Excel 导入、官方同步与 AI 诊断"
@@ -558,7 +549,10 @@ export function SelfMediaDataPage(): ReactNode {
                     </button>
                     <button
                       className="chip"
-                      onClick={() => setWorksTarget({ id: channel.id, name: channel.handleName })}
+                      onClick={() => {
+                        setWorksChannel({ id: channel.id, name: channel.handleName });
+                        setPage('works');
+                      }}
                     >
                       作品明细
                     </button>

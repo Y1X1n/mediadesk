@@ -30,7 +30,8 @@ export type PageKey =
   | 'wechat'
   | 'frameworks'
   | 'research'
-  | 'cards';
+  | 'cards'
+  | 'works';
 
 interface AppContextValue {
   page: PageKey;
@@ -58,6 +59,8 @@ interface AppContextValue {
   setProjectStage: (projectId: string, stage: ProjectStage) => Promise<void>;
   pendingBreakdownRefId: string | null;
   setPendingBreakdownRefId: (referenceId: string | null) => void;
+  worksChannel: { id: string; name: string } | null;
+  setWorksChannel: (channel: { id: string; name: string } | null) => void;
   navigateToBreakdown: (referenceId: string | null) => void;
 }
 
@@ -75,6 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [scriptRevision, setScriptRevision] = useState(0);
   const [pendingBreakdownRefId, setPendingBreakdownRefId] = useState<string | null>(null);
+  const [worksChannel, setWorksChannel] = useState<{ id: string; name: string } | null>(null);
 
   const accountsSeq = useRef(0);
   const projectsSeq = useRef(0);
@@ -203,6 +207,8 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         setProjectStage,
         pendingBreakdownRefId,
         setPendingBreakdownRefId,
+        worksChannel,
+        setWorksChannel,
         navigateToBreakdown,
       }}
     >

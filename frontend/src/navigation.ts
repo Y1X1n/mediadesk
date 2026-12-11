@@ -60,6 +60,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
 const PAGE_META: Record<string, { label: string; group: string }> = {
   home: { label: '数据总览', group: '数据中心' },
   selfmedia: { label: '账号数据', group: '数据中心' },
+  works: { label: '作品明细', group: '数据中心' },
   radar: { label: '选题与拆解', group: '拆解中心' },
   workspace: { label: '项目工作台', group: '文案中心' },
   studio: { label: '创作室', group: '文案中心' },
