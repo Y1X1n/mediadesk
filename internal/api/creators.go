@@ -30,22 +30,23 @@ type Creator struct {
 }
 
 type CreatorWork struct {
-	ID             string  `json:"id"`
-	CreatorID      string  `json:"creatorId"`
-	PlatformItemID *string `json:"platformItemId"`
-	Title          string  `json:"title"`
-	URL            *string `json:"url"`
-	CoverURL       *string `json:"coverUrl"`
-	PublishedAt    *string `json:"publishedAt"`
-	DurationSec    *int64  `json:"durationSec"`
-	Views          *int64  `json:"views"`
-	Likes          *int64  `json:"likes"`
-	Collects       *int64  `json:"collects"`
-	Shares         *int64  `json:"shares"`
-	Comments       *int64  `json:"comments"`
-	Transcript     *string `json:"transcript"`
-	CreatedAt      string  `json:"createdAt"`
-	UpdatedAt      string  `json:"updatedAt"`
+	ID             string   `json:"id"`
+	CreatorID      string   `json:"creatorId"`
+	PlatformItemID *string  `json:"platformItemId"`
+	Title          string   `json:"title"`
+	URL            *string  `json:"url"`
+	CoverURL       *string  `json:"coverUrl"`
+	PublishedAt    *string  `json:"publishedAt"`
+	DurationSec    *int64   `json:"durationSec"`
+	Views          *int64   `json:"views"`
+	Likes          *int64   `json:"likes"`
+	Collects       *int64   `json:"collects"`
+	Shares         *int64   `json:"shares"`
+	Comments       *int64   `json:"comments"`
+	Transcript     *string  `json:"transcript"`
+	OutlierScore   *float64 `json:"outlierScore"`
+	CreatedAt      string   `json:"createdAt"`
+	UpdatedAt      string   `json:"updatedAt"`
 }
 
 const creatorColumns = `id, platform, uid, name, profile_url, avatar_url, ip_location, bio, tags_json, followers, total_likes, total_works, last_synced_at, created_at, updated_at`
@@ -176,6 +177,8 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 		work.Transcript = scanNullableString(transcript)
 		works = append(works, work)
 	}
+
+	computeCreatorOutliers(works)
 
 	type valuedEntry struct {
 		work  CreatorWork
@@ -421,4 +424,48 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 		inserted++
 	}
 	writeOK(w, map[string]any{"rows": len(rows), "inserted": inserted, "failed": failed})
+}
+
+// parseWorkPublished parses the published-at shapes collectors store.
+func parseWorkPublished(pub *string) (time.Time, bool) {
+	if pub == nil || strings.TrimSpace(*pub) == "" {
+		return time.Time{}, false
+	}
+	s := strings.TrimSpace(*pub)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.000Z", "2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func workSettled(pub *string, now time.Time) bool {
+	t, ok := parseWorkPublished(pub)
+	if !ok {
+		return true
+	}
+	return now.Sub(t) >= 7*24*time.Hour
+}
+
+// computeCreatorOutliers annotates each work with views / baseline-median
+// (baseline = settled works at least 7 days old; needs >=5 samples).
+func computeCreatorOutliers(works []CreatorWork) {
+	now := time.Now()
+	baseline := []int64{}
+	for _, w := range works {
+		if w.Views != nil && workSettled(w.PublishedAt, now) {
+			baseline = append(baseline, *w.Views)
+		}
+	}
+	med := medianOf(baseline)
+	if med == nil || *med <= 0 || len(baseline) < 5 {
+		return
+	}
+	for i := range works {
+		if works[i].Views != nil {
+			v := float64(*works[i].Views) / float64(*med)
+			works[i].OutlierScore = &v
+		}
+	}
 }

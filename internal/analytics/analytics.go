@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -629,6 +630,7 @@ type ChannelWork struct {
 	Shares           *int64         `json:"shares"`
 	Comments         *int64         `json:"comments"`
 	Extra            map[string]any `json:"extra"`
+	OutlierScore     *float64       `json:"outlierScore"`
 	CollectedAt      string         `json:"collectedAt"`
 	Active           bool           `json:"active"`
 }
@@ -690,7 +692,11 @@ func (s *Service) ListChannelWorks(channelID string, limit int) ([]ChannelWork, 
 		}
 		out = append(out, w)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	computeChannelOutliers(out)
+	return out, nil
 }
 
 type CollectionState struct {
@@ -1183,4 +1189,58 @@ type CollectResultRows struct {
 	Rows      []CollectedRow `json:"rows"`
 	Followers *int64         `json:"followers"`
 	UID       *string        `json:"uid"`
+}
+
+func parseChannelPublished(pub *string) (time.Time, bool) {
+	if pub == nil || strings.TrimSpace(*pub) == "" {
+		return time.Time{}, false
+	}
+	s := strings.TrimSpace(*pub)
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05.000Z", "2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func medianInt64s(values []int64) *int64 {
+	if len(values) == 0 {
+		return nil
+	}
+	sorted := append([]int64{}, values...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	mid := len(sorted) / 2
+	if len(sorted)%2 == 1 {
+		v := sorted[mid]
+		return &v
+	}
+	v := (sorted[mid-1] + sorted[mid]) / 2
+	return &v
+}
+
+// computeChannelOutliers annotates works with views / settled-baseline
+// median (baseline excludes works younger than 7 days; needs >=5 samples).
+func computeChannelOutliers(works []ChannelWork) {
+	now := time.Now()
+	baseline := []int64{}
+	for _, w := range works {
+		if w.Views == nil {
+			continue
+		}
+		if t, ok := parseChannelPublished(w.PublishedAt); ok && now.Sub(t) < 7*24*time.Hour {
+			continue
+		}
+		baseline = append(baseline, *w.Views)
+	}
+	med := medianInt64s(baseline)
+	if med == nil || *med <= 0 || len(baseline) < 5 {
+		return
+	}
+	for i := range works {
+		if works[i].Views != nil {
+			v := float64(*works[i].Views) / float64(*med)
+			works[i].OutlierScore = &v
+		}
+	}
 }

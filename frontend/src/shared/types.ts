@@ -407,6 +407,9 @@ export interface ReferenceDto {
   commentAnalysis: unknown | null;
   createdAt: string;
   updatedAt: string;
+  lowFanScore: number | null;
+  engageRate: number | null;
+  collectRate: number | null;
 }
 
 export interface RadarFilterDto {
@@ -416,6 +419,7 @@ export interface RadarFilterDto {
   lowFansHighLikes?: boolean;
   limit?: number;
   offset?: number;
+  sort?: string;
 }
 
 export interface ImportStatsDto {
@@ -885,7 +889,7 @@ export interface MaterialFilterDto {
   status?: string;
   starredOnly?: boolean;
   lowFansOnly?: boolean;
-  sort?: 'latest' | 'likes' | 'collects' | 'fans';
+  sort?: 'latest' | 'likes' | 'collects' | 'fans' | 'lowfan' | 'engage' | 'collectRate';
 }
 export interface NewsFeedDto {
   id: string;
@@ -930,6 +934,7 @@ export interface ChannelWorkDto {
   shares: number | null;
   comments: number | null;
   extra: Record<string, unknown>;
+  outlierScore: number | null;
   collectedAt: string;
   active: boolean;
 }
@@ -1006,6 +1011,7 @@ export interface CreatorWorkDto {
   collects: number | null;
   shares: number | null;
   comments: number | null;
+  outlierScore: number | null;
   createdAt: string;
   updatedAt: string;
 }

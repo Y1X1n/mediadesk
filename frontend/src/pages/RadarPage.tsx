@@ -16,7 +16,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
-import { errorMessage, unwrap, PAGE_SIZE, appendDedup } from '../lib/api';
+import { errorMessage, unwrap, PAGE_SIZE, appendDedup, pctText } from '../lib/api';
 
 const SOURCE_LABELS: Record<ReferenceSourceDto, string> = {
   manual: '手动',
@@ -76,11 +76,14 @@ export function RadarPage(): ReactNode {
   const [searching, setSearching] = useState(false);
   const [angleDraft, setAngleDraft] = useState<AngleDraft | null>(null);
 
+  const [sort, setSort] = useState('latest');
+
   const buildRadarFilter = (): Record<string, unknown> => ({
     ...(keyword.trim().length === 0 ? {} : { keyword: keyword.trim() }),
     ...(source === 'all' ? {} : { source }),
     ...(starredOnly ? { starredOnly: true } : {}),
     ...(lowFansOnly ? { lowFansHighLikes: true } : {}),
+    ...(sort === 'latest' ? {} : { sort }),
   });
 
   const refreshList = useCallback(async () => {
@@ -458,6 +461,21 @@ export function RadarPage(): ReactNode {
             </option>
           ))}
         </select>
+        <select
+          className="select"
+          style={{ width: 130 }}
+          value={sort}
+          aria-label="排序方式"
+          data-testid="radar-sort"
+          onChange={(event) => setSort(event.target.value)}
+        >
+          <option value="latest">最新入库</option>
+          <option value="likes">点赞最多</option>
+          <option value="collects">收藏最多</option>
+          <option value="lowfan">低粉爆款</option>
+          <option value="engage">互动率最高</option>
+          <option value="collectRate">收藏率最高</option>
+        </select>
         <button
           type="button"
           className={`chip${starredOnly ? ' is-on' : ''}`}
@@ -538,6 +556,10 @@ export function RadarPage(): ReactNode {
                     <span>播放 {metric(reference.views)}</span>
                     <span>点赞 {metric(reference.likes)}</span>
                     <span>粉丝 {metric(reference.fans)}</span>
+                    {reference.lowFanScore !== null && reference.lowFanScore >= 10 ? (
+                      <span className="badge is-accent">低粉分 {Math.round(reference.lowFanScore)}</span>
+                    ) : null}
+                    {reference.engageRate !== null ? <span>互动 {pctText(reference.engageRate)}</span> : null}
                     {reference.publishedAt === null ? null : (
                       <span>发布 {reference.publishedAt}</span>
                     )}

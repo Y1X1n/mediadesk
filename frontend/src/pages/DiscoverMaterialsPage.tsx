@@ -14,7 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { useApp } from '../state/AppContext';
-import { PAGE_SIZE, appendDedup, errorMessage, unwrap } from '../lib/api';
+import { PAGE_SIZE, appendDedup, errorMessage, unwrap, pctText } from '../lib/api';
 
 function metricText(value: number | null): string {
   return value === null ? '—' : value.toLocaleString('zh-CN');
@@ -28,7 +28,7 @@ export function DiscoverMaterialsPage(): ReactNode {
   const [items, setItems] = useState<ReferenceDto[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [keyword, setKeyword] = useState('');
-  const [sort, setSort] = useState<'latest' | 'likes' | 'collects' | 'fans'>('latest');
+  const [sort, setSort] = useState<'latest' | 'likes' | 'collects' | 'fans' | 'lowfan' | 'engage' | 'collectRate'>('latest');
   const [starredOnly, setStarredOnly] = useState(false);
   const [lowFansOnly, setLowFansOnly] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -336,6 +336,9 @@ export function DiscoverMaterialsPage(): ReactNode {
             <option value="likes">点赞最多</option>
             <option value="collects">收藏最多</option>
             <option value="fans">粉丝最多</option>
+            <option value="lowfan">低粉爆款</option>
+            <option value="engage">互动率最高</option>
+            <option value="collectRate">收藏率最高</option>
           </select>
           <button
             type="button"
@@ -397,6 +400,10 @@ export function DiscoverMaterialsPage(): ReactNode {
                     <span>赞 {metricText(item.likes)}</span>
                     <span>藏 {metricText(item.collects)}</span>
                     <span>粉 {metricText(item.fans)}</span>
+                    {item.lowFanScore !== null && item.lowFanScore >= 10 ? (
+                      <span className="badge is-accent">低粉分 {Math.round(item.lowFanScore)}</span>
+                    ) : null}
+                    {item.engageRate !== null ? <span>互动 {pctText(item.engageRate)}</span> : null}
                     <span>入库 {formatDateTime(item.observedAt)}</span>
                   </div>
                 </div>

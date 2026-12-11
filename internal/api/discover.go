@@ -92,15 +92,7 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 	if v, ok := filter["offset"].(float64); ok && v > 0 {
 		queryOffset = int(v)
 	}
-	orderBy := "created_at DESC"
-	switch strFieldDef(filter, "sort", "latest") {
-	case "likes":
-		orderBy = "(likes IS NULL) ASC, likes DESC, created_at DESC"
-	case "collects":
-		orderBy = "(collects IS NULL) ASC, collects DESC, created_at DESC"
-	case "fans":
-		orderBy = "(fans IS NULL) ASC, fans DESC, created_at DESC"
-	}
+	orderBy := referenceSortOrder(strFieldDef(filter, "sort", "latest"))
 	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset, orderBy)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())

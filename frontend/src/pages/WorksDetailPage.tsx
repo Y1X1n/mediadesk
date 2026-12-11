@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import type { ChannelWorkDto as WorkRow } from '../shared/types';
+import type { ChannelWorkDto as WorkRow, WorkSnapshotDto } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
-import { errorMessage, unwrap } from '../lib/api';
+import { errorMessage, unwrap, outlierTier } from '../lib/api';
 
 function num(value: number | null | undefined): string {
   return value === null || value === undefined ? '—' : value.toLocaleString('zh-CN');
@@ -25,7 +25,7 @@ export function WorksDetailPage(): ReactNode {
   const [keyword, setKeyword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [trend, setTrend] = useState<Record<string, string>>({});
+  const [trend, setTrend] = useState<Record<string, WorkSnapshotDto[]>>({});
 
   const load = useCallback(
     async (nextKeyword: string): Promise<void> => {
@@ -75,10 +75,7 @@ export function WorksDetailPage(): ReactNode {
       const snaps = await unwrap(
         window.mediadesk.analytics.workSnapshots({ channelId: worksChannel.id, itemId: key }),
       );
-      const text = (snaps ?? [])
-        .map((s) => `${s.statDate.slice(5)} 播${num(s.views)}`)
-        .join(' · ');
-      setTrend((prev) => ({ ...prev, [key]: text || '暂无快照' }));
+      setTrend((prev) => ({ ...prev, [key]: snaps ?? [] }));
     } catch (e) {
       toast.notify(errorMessage(e), 'error');
     }
@@ -164,7 +161,8 @@ export function WorksDetailPage(): ReactNode {
                 const cover = typeof work.extra?.coverUrl === 'string' ? work.extra.coverUrl : null;
                 const duration =
                   typeof work.extra?.durationSec === 'number' ? ` · ${work.extra.durationSec}s` : '';
-                const trendText = work.platformItemId ? trend[work.platformItemId] : undefined;
+                const trendSnaps = work.platformItemId ? trend[work.platformItemId] : undefined;
+                const tier = outlierTier(work.outlierScore);
                 return (
                   <Fragment key={work.id}>
                     <tr>
@@ -196,6 +194,11 @@ export function WorksDetailPage(): ReactNode {
                               work.title
                             )}
                             {duration && <span className="text-xs muted">{duration}</span>}
+                            {tier !== null ? (
+                              <span className={`badge${tier.accent ? ' is-accent' : ''}`} data-testid="work-outlier">
+                                {tier.label}
+                              </span>
+                            ) : null}
                           </span>
                         </div>
                       </td>
@@ -207,14 +210,39 @@ export function WorksDetailPage(): ReactNode {
                       <td>{num(work.shares)}</td>
                       <td>
                         <Button size="sm" variant="ghost" onClick={() => void showTrend(work)}>
-                          {trendText ? '收起' : '查看'}
+                          {trendSnaps ? '收起' : '查看'}
                         </Button>
                       </td>
                     </tr>
-                    {trendText && (
+                    {trendSnaps && (
                       <tr>
-                        <td colSpan={8} className="text-xs muted">
-                          {trendText}
+                        <td colSpan={8}>
+                          {trendSnaps.length === 0 ? (
+                            <span className="text-xs muted">暂无快照</span>
+                          ) : (
+                            <div className="row" style={{ alignItems: 'flex-end', gap: 8 }}>
+                              {trendSnaps.map((s) => {
+                                const maxV = Math.max(1, ...trendSnaps.map((x) => x.views ?? 0));
+                                const h = 8 + Math.round((44 * (s.views ?? 0)) / maxV);
+                                return (
+                                  <div key={`${s.statDate}-${s.views ?? 0}`} style={{ textAlign: 'center' }}>
+                                    <div
+                                      style={{
+                                        width: 18,
+                                        height: h,
+                                        background: 'var(--accent, #888)',
+                                        borderRadius: 3,
+                                        margin: '0 auto',
+                                      }}
+                                      title={`${s.statDate} 播放 ${num(s.views)}`}
+                                    />
+                                    <div className="text-xs muted">{s.statDate.slice(5)}</div>
+                                    <div className="text-xs">{num(s.views)}</div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}

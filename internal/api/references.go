@@ -37,6 +37,60 @@ type Reference struct {
 	CommentAnalysis any     `json:"commentAnalysis"`
 	CreatedAt       string  `json:"createdAt"`
 	UpdatedAt       string  `json:"updatedAt"`
+	// Computed relative metrics (see computeReferenceMetrics).
+	LowFanScore *float64 `json:"lowFanScore"`
+	EngageRate  *float64 `json:"engageRate"`
+	CollectRate *float64 `json:"collectRate"`
+}
+
+// computeReferenceMetrics derives relative scores from raw counters.
+// Nil-safe: a metric is nil when its inputs are missing or the
+// denominator is not positive.
+func computeReferenceMetrics(r *Reference) {
+	ratio := func(num, den *int64) *float64 {
+		if num == nil || den == nil || *den <= 0 {
+			return nil
+		}
+		v := float64(*num) / float64(*den)
+		return &v
+	}
+	r.LowFanScore = ratio(r.Views, r.Fans)
+	r.CollectRate = ratio(r.Collects, r.Likes)
+	if r.Views != nil && *r.Views > 0 {
+		var sum int64
+		anyEngage := false
+		for _, v := range []*int64{r.Likes, r.Comments, r.Collects, r.Shares} {
+			if v != nil {
+				sum += *v
+				anyEngage = true
+			}
+		}
+		if anyEngage {
+			v := float64(sum) / float64(*r.Views)
+			r.EngageRate = &v
+		}
+	}
+}
+
+// referenceSortOrder maps a frontend sort key to an ORDER BY clause.
+// Ratio sorts push NULL/invalid denominators last.
+func referenceSortOrder(sortKey string) string {
+	switch sortKey {
+	case "likes":
+		return "(likes IS NULL) ASC, likes DESC, created_at DESC"
+	case "collects":
+		return "(collects IS NULL) ASC, collects DESC, created_at DESC"
+	case "fans":
+		return "(fans IS NULL) ASC, fans DESC, created_at DESC"
+	case "lowfan":
+		return "(views IS NULL OR fans IS NULL OR fans <= 0) ASC, (views * 1.0 / fans) DESC, created_at DESC"
+	case "engage":
+		return "(views IS NULL OR views <= 0) ASC, ((COALESCE(likes,0)+COALESCE(comments,0)+COALESCE(collects,0)+COALESCE(shares,0)) * 1.0 / views) DESC, created_at DESC"
+	case "collectRate":
+		return "(collects IS NULL OR likes IS NULL OR likes <= 0) ASC, (collects * 1.0 / likes) DESC, created_at DESC"
+	default:
+		return "created_at DESC"
+	}
 }
 
 const referenceSelect = `id, source, source_item_id, url, title, author, published_at, observed_at,
@@ -104,6 +158,7 @@ func scanReference(row interface{ Scan(dest ...any) error }) (Reference, error) 
 	}
 	transcript := r.ContentText
 	r.Transcript = &transcript
+	computeReferenceMetrics(&r)
 	return r, nil
 }
 

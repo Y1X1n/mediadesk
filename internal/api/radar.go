@@ -37,7 +37,7 @@ func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) 
 	if v, ok := filter["offset"].(float64); ok && v > 0 {
 		queryOffset = int(v)
 	}
-	out, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset)
+	out, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset, referenceSortOrder(strFieldDef(filter, "sort", "latest")))
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
