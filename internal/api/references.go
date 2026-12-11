@@ -113,25 +113,27 @@ func (s *Server) getReference(id string) (Reference, error) {
 }
 
 func (s *Server) listAllReferences() ([]Reference, error) {
-	return s.queryReferencesWhere("", nil, 2000)
+	return s.queryReferencesWhere("", nil, 2000, 0)
 }
 
 // queryReferencesWhere runs the reference list query with SQL-side filtering
 // (status/platform/source/starred/keyword pushed into WHERE) so narrow
 // filters search the whole table instead of only the newest 2000 rows.
-func (s *Server) queryReferencesWhere(where string, params []any, limit ...int) ([]Reference, error) {
-	effectiveLimit := 2000
-	if len(limit) > 0 && limit[0] > 0 {
-		effectiveLimit = limit[0]
-		if effectiveLimit > 2000 {
-			effectiveLimit = 2000
-		}
+func (s *Server) queryReferencesWhere(where string, params []any, limit, offset int) ([]Reference, error) {
+	if limit <= 0 {
+		limit = 2000
+	}
+	if limit > 2000 {
+		limit = 2000
+	}
+	if offset < 0 {
+		offset = 0
 	}
 	query := `SELECT ` + referenceSelect + ` FROM references_items`
 	if where != "" {
 		query += ` WHERE ` + where
 	}
-	query += fmt.Sprintf(` ORDER BY created_at DESC LIMIT %d`, effectiveLimit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC LIMIT %d OFFSET %d`, limit, offset)
 	rows, err := s.Store.DB.Query(query, params...)
 	if err != nil {
 		return nil, err
@@ -151,6 +153,19 @@ func (s *Server) queryReferencesWhere(where string, params []any, limit ...int) 
 func likeEscape(s string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return replacer.Replace(s)
+}
+
+// keywordCondition builds the SQL condition for a free-text keyword search:
+// FTS5 trigram MATCH for keywords of 3+ runes (substring-capable and indexed),
+// LIKE fallback for very short keywords.
+func keywordCondition(keyword string) (string, []any) {
+	if len([]rune(keyword)) >= 3 {
+		match := `"` + strings.ReplaceAll(keyword, `"`, `""`) + `"`
+		return `rowid IN (SELECT rowid FROM references_fts WHERE references_fts MATCH ?)`, []any{match}
+	}
+	pattern := "%" + likeEscape(keyword) + "%"
+	return `(lower(title) LIKE ? ESCAPE '\' OR lower(author) LIKE ? ESCAPE '\' OR lower(content_text) LIKE ? ESCAPE '\')`,
+		[]any{pattern, pattern, pattern}
 }
 
 type parsedRef struct {

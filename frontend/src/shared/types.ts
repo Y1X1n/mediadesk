@@ -452,6 +452,8 @@ export interface RadarFilterDto {
   source?: ReferenceSourceDto;
   starredOnly?: boolean;
   lowFansHighLikes?: boolean;
+  limit?: number;
+  offset?: number;
 }
 
 export interface ImportStatsDto {
@@ -916,6 +918,7 @@ export interface ResolvedCreatorDto {
 export interface DiscoverColumnDto {
   key: string;
   label: string;
+  count?: number;
 }
 export interface DiscoverSyncResultDto {
   column: string;
@@ -926,6 +929,8 @@ export interface DiscoverSyncResultDto {
 }
 export interface MaterialFilterDto {
   column?: string;
+  limit?: number;
+  offset?: number;
   keyword?: string;
   status?: string;
   starredOnly?: boolean;

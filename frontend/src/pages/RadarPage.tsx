@@ -53,6 +53,7 @@ export function RadarPage(): ReactNode {
   const toast = useToast();
 
   const [references, setReferences] = useState<ReferenceDto[]>([]);
+  const [radarHasMore, setRadarHasMore] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [source, setSource] = useState<'all' | ReferenceSourceDto>('all');
   const [starredOnly, setStarredOnly] = useState(false);
@@ -84,9 +85,12 @@ export function RadarPage(): ReactNode {
           ...(source === 'all' ? {} : { source }),
           ...(starredOnly ? { starredOnly: true } : {}),
           ...(lowFansOnly ? { lowFansHighLikes: true } : {}),
+          limit: 200,
+          offset: 0,
         }),
       );
       setReferences(list);
+      setRadarHasMore(list.length >= 200);
       setSelected((current) => {
         if (current === null) {
           return null;
@@ -99,6 +103,31 @@ export function RadarPage(): ReactNode {
       setLoading(false);
     }
   }, [keyword, source, starredOnly, lowFansOnly, toast]);
+
+  const loadMoreRadar = async (): Promise<void> => {
+    setLoading(true);
+    try {
+      const next = await unwrap(
+        window.mediadesk.radar.list({
+          ...(keyword.trim().length === 0 ? {} : { keyword: keyword.trim() }),
+          ...(source === 'all' ? {} : { source }),
+          ...(starredOnly ? { starredOnly: true } : {}),
+          ...(lowFansOnly ? { lowFansHighLikes: true } : {}),
+          limit: 200,
+          offset: references.length,
+        }),
+      );
+      setReferences((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...next.filter((item) => !seen.has(item.id))];
+      });
+      setRadarHasMore(next.length >= 200);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -532,6 +561,13 @@ export function RadarPage(): ReactNode {
                 </div>
               </div>
             ))}
+            {radarHasMore ? (
+              <div className="row" style={{ justifyContent: 'center', padding: 12 }}>
+                <Button variant="secondary" size="sm" disabled={loading} onClick={() => void loadMoreRadar()}>
+                  {loading ? '加载中…' : '加载更多'}
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

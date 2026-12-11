@@ -26,7 +26,7 @@ export function DiscoverMaterialsPage(): ReactNode {
   const [columns, setColumns] = useState<DiscoverColumnDto[]>([]);
   const [column, setColumn] = useState('douyin');
   const [items, setItems] = useState<ReferenceDto[]>([]);
-  const [allItems, setAllItems] = useState<ReferenceDto[]>([]);
+  const [hasMore, setHasMore] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [sort, setSort] = useState<'latest' | 'likes' | 'collects' | 'fans'>('latest');
   const [starredOnly, setStarredOnly] = useState(false);
@@ -52,18 +52,35 @@ export function DiscoverMaterialsPage(): ReactNode {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, all] = await Promise.all([
-        unwrap(window.mediadesk.discover.list(filter)),
-        unwrap(window.mediadesk.discover.list({ sort: 'latest' })),
-      ]);
+      const list = await unwrap(
+        window.mediadesk.discover.list({ ...filter, limit: 200, offset: 0 }),
+      );
       setItems(list);
-      setAllItems(all);
+      setHasMore(list.length >= 200);
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
       setLoading(false);
     }
   }, [filter, toast]);
+
+  const loadMore = async (): Promise<void> => {
+    setLoading(true);
+    try {
+      const next = await unwrap(
+        window.mediadesk.discover.list({ ...filter, limit: 200, offset: items.length }),
+      );
+      setItems((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...next.filter((item) => !seen.has(item.id))];
+      });
+      setHasMore(next.length >= 200);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     void (async () => {
@@ -185,25 +202,7 @@ export function DiscoverMaterialsPage(): ReactNode {
   };
 
   const countOf = (key: string): number => {
-    if (key === 'douyin' || key === 'xiaohongshu' || key === 'youtube' || key === 'github') {
-      return allItems.filter((item) => item.platform === key).length;
-    }
-    if (key === 'lowfan') {
-      return allItems.filter(
-        (item) =>
-          item.fans !== null && item.fans < 5000 && item.likes !== null && item.likes >= 500,
-      ).length;
-    }
-    if (key === 'zhishi') {
-      return allItems.filter(
-        (item) =>
-          item.collects !== null &&
-          item.likes !== null &&
-          item.likes > 0 &&
-          item.collects / item.likes >= 0.5,
-      ).length;
-    }
-    return allItems.filter((item) => item.category.includes(key)).length;
+    return columns.find((entry) => entry.key === key)?.count ?? 0;
   };
 
   return (
@@ -397,6 +396,13 @@ export function DiscoverMaterialsPage(): ReactNode {
                 </div>
               </div>
             ))}
+            {hasMore ? (
+              <div className="row" style={{ justifyContent: 'center', padding: 12 }}>
+                <Button variant="secondary" size="sm" disabled={loading} onClick={() => void loadMore()}>
+                  {loading ? '加载中…' : '加载更多'}
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

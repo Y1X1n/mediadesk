@@ -25,7 +25,30 @@ var discoverColumns = []map[string]string{
 }
 
 func (s *Server) handleDiscoverColumns(w http.ResponseWriter) {
-	writeOK(w, discoverColumns)
+	out := make([]map[string]any, 0, len(discoverColumns))
+	for _, col := range discoverColumns {
+		key := col["key"]
+		var cond string
+		switch key {
+		case "douyin", "xiaohongshu", "youtube", "github":
+			cond = "platform = '" + key + "'"
+		case "lowfan":
+			cond = "fans IS NOT NULL AND fans < 5000 AND likes IS NOT NULL AND likes >= 500"
+		case "zhishi":
+			cond = "collects IS NOT NULL AND likes IS NOT NULL AND likes > 0 AND collects * 2 >= likes"
+		case "aigc":
+			cond = "(category = 'aigc' OR lower(title) LIKE '%ai%' OR lower(category) LIKE '%ai%')"
+		case "checklist":
+			cond = "(category = 'checklist' OR title LIKE '%清单%')"
+		default:
+			cond = "1 = 1"
+		}
+		var count int
+		_ = s.Store.DB.QueryRow(
+			`SELECT COUNT(*) FROM references_items WHERE status = 'active' AND ` + cond).Scan(&count)
+		out = append(out, map[string]any{"key": key, "label": col["label"], "count": count})
+	}
+	writeOK(w, out)
 }
 
 func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessage) {
@@ -40,9 +63,9 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 		conds = append(conds, "fans IS NOT NULL AND fans < 5000")
 	}
 	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
-		pattern := "%" + likeEscape(keyword) + "%"
-		conds = append(conds, `(lower(title) LIKE ? ESCAPE '\' OR lower(author) LIKE ? ESCAPE '\' OR lower(content_text) LIKE ? ESCAPE '\')`)
-		params = append(params, pattern, pattern, pattern)
+		cond, kwParams := keywordCondition(keyword)
+		conds = append(conds, cond)
+		params = append(params, kwParams...)
 	}
 	switch column := strField(filter, "column"); column {
 	case "douyin", "xiaohongshu", "youtube", "github":
@@ -57,7 +80,15 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 	case "checklist":
 		conds = append(conds, `(category = 'checklist' OR title LIKE '%清单%')`)
 	}
-	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, 2000)
+	queryLimit := 2000
+	if v, ok := filter["limit"].(float64); ok && v > 0 {
+		queryLimit = int(v)
+	}
+	queryOffset := 0
+	if v, ok := filter["offset"].(float64); ok && v > 0 {
+		queryOffset = int(v)
+	}
+	rows, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return

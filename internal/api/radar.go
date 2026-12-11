@@ -13,9 +13,9 @@ func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) 
 	conds := []string{}
 	params := []any{}
 	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
-		pattern := "%" + likeEscape(keyword) + "%"
-		conds = append(conds, `(lower(title) LIKE ? ESCAPE '\' OR lower(author) LIKE ? ESCAPE '\' OR lower(content_text) LIKE ? ESCAPE '\')`)
-		params = append(params, pattern, pattern, pattern)
+		cond, kwParams := keywordCondition(keyword)
+		conds = append(conds, cond)
+		params = append(params, kwParams...)
 	}
 	if source := strField(filter, "source"); source != "" {
 		conds = append(conds, "source = ?")
@@ -31,7 +31,11 @@ func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) 
 	if limit, ok := filter["limit"].(float64); ok && limit > 0 {
 		queryLimit = int(limit)
 	}
-	out, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit)
+	queryOffset := 0
+	if v, ok := filter["offset"].(float64); ok && v > 0 {
+		queryOffset = int(v)
+	}
+	out, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, queryLimit, queryOffset)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
