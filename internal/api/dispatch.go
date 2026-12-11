@@ -358,8 +358,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleResolverResolveCreator(w, args)
 	case "settings.testProvider":
 		s.handleTestProvider(w, args)
-	case "settings.startProviderOAuth", "settings.submitProviderOAuthInput":
-		s.writeErr(w, "ERR_UNSUPPORTED", "订阅类 OAuth 将在后续版本接入；当前可用 API Key 方式配置供应商。")
+	case "settings.startProviderOAuth":
+		s.handleStartProviderOAuth(w, args)
+	case "settings.submitProviderOAuthInput":
+		s.handleSubmitProviderOAuthInput(w, args)
 	case "settings.logoutProvider":
 		s.handleLogoutProvider(w, args)
 	case "news.searchHot":

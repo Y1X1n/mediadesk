@@ -62,6 +62,7 @@ var builtinProviders = []ProviderConfig{
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", APIType: "openai", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
 	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", APIType: "openai", Models: []string{"gpt-4o-mini", "gpt-4o"}},
 	{ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", APIType: "anthropic", Models: []string{"claude-sonnet-4-5"}},
+	{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", APIType: "codex", Models: []string{"gpt-5-codex"}},
 	{ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", APIType: "google", Models: []string{"gemini-2.0-flash"}},
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", APIType: "openai", Models: []string{}},
 }
@@ -111,9 +112,11 @@ func (s *Service) modelsConfig() map[string]any {
 }
 
 type ResolvedModel struct {
-	Provider ProviderConfig
-	ModelID  string
-	APIKey   string
+	Provider  ProviderConfig
+	ModelID   string
+	APIKey    string
+	AuthType  string // "api_key" | "oauth"
+	AccountID string // Codex subscription account id (OAuth only)
 }
 
 func (s *Service) providerByID(id string) (ProviderConfig, bool) {
@@ -145,7 +148,8 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 				if mid == "" && len(p.Models) > 0 {
 					mid = p.Models[0]
 				}
-				return ResolvedModel{Provider: p, ModelID: mid, APIKey: s.Secrets.KeyOf(pid)}, true
+				key, authType, accountID := s.providerCredential(pid)
+				return ResolvedModel{Provider: p, ModelID: mid, APIKey: key, AuthType: authType, AccountID: accountID}, true
 			}
 		}
 		return ResolvedModel{}, false
@@ -156,21 +160,21 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 		}
 		// configured selection without a key: fall through to a keyed provider if one exists
 		for _, p := range providers {
-			key := s.Secrets.KeyOf(p.ID)
+			key, authType, accountID := s.providerCredential(p.ID)
 			if p.ID != resolved.Provider.ID && strings.TrimSpace(key) != "" && len(p.Models) > 0 {
-				return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key}, nil
+				return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil
 			}
 		}
 		return resolved, nil
 	}
 	for _, p := range providers {
-		key := s.Secrets.KeyOf(p.ID)
+		key, authType, accountID := s.providerCredential(p.ID)
 		if strings.TrimSpace(key) == "" || len(p.Models) == 0 {
 			continue
 		}
-		return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key}, nil
+		return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil
 	}
-	return ResolvedModel{}, fmt.Errorf("尚未配置任何可用的模型服务，请先在设置里填入 API Key")
+	return ResolvedModel{}, fmt.Errorf("尚未配置任何可用的模型服务，请先在设置里填入 API Key 或完成 OAuth 订阅登录")
 }
 
 func (s *Service) HTTPClient() *http.Client {
@@ -187,6 +191,8 @@ type chatRequest struct {
 
 func (s *Service) Complete(ctx context.Context, resolved ResolvedModel, req chatRequest) (Message, Usage, error) {
 	switch resolved.Provider.APIType {
+	case "codex":
+		return s.completeCodex(ctx, resolved, req)
 	case "anthropic":
 		return s.completeAnthropic(ctx, resolved, req)
 	case "google":
@@ -533,7 +539,12 @@ func (s *Service) completeAnthropic(ctx context.Context, resolved ResolvedModel,
 		return Message{}, Usage{}, reqErr
 	}
 	httpReq.Header.Set("content-type", "application/json")
-	httpReq.Header.Set("x-api-key", resolved.APIKey)
+	if resolved.AuthType == "oauth" {
+		httpReq.Header.Set("authorization", "Bearer "+resolved.APIKey)
+		httpReq.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	} else {
+		httpReq.Header.Set("x-api-key", resolved.APIKey)
+	}
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
 	resp, err := s.HTTPClient().Do(httpReq)
 	if err != nil {

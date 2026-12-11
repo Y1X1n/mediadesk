@@ -112,6 +112,14 @@ func main() {
 	}
 	srv.AI = aiSvc
 	aiSvc.OnEvent = srv.BroadcastCopilot
+	aiSvc.OnOAuthEvent = func(requestID, providerID string, event map[string]any) {
+		evt := map[string]any{}
+		for k, v := range event {
+			evt[k] = v
+		}
+		evt["providerId"] = providerID
+		srv.Broadcast("oauth", map[string]any{"requestId": requestID, "event": evt})
+	}
 	aiSvc.Host = ai.HostFuncs{
 		RenderWechat:   srv.AIRenderWechat,
 		ExportPlatform: srv.AIExportPlatform,

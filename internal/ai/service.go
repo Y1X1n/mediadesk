@@ -27,14 +27,19 @@ type Service struct {
 	Secrets  *store.Secrets
 	UserData string
 	OnEvent  func(map[string]any)
-	Host     HostFuncs
+	// OnOAuthEvent forwards subscription OAuth progress events to the
+	// renderer bridge (kind "oauth"). Set by the API server wiring.
+	OnOAuthEvent func(requestID, providerID string, event map[string]any)
+	Host         HostFuncs
 
-	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
+	mu            sync.Mutex
+	cancels       map[string]context.CancelFunc
+	oauthMu       sync.Mutex
+	oauthSessions map[string]*oauthSession
 }
 
 func NewService(st *store.Store, secrets *store.Secrets, userData string) *Service {
-	return &Service{Store: st, Secrets: secrets, UserData: userData, cancels: map[string]context.CancelFunc{}}
+	return &Service{Store: st, Secrets: secrets, UserData: userData, cancels: map[string]context.CancelFunc{}, oauthSessions: map[string]*oauthSession{}}
 }
 
 func (s *Service) RegisterCancel(key string, cancel context.CancelFunc) {

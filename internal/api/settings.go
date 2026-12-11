@@ -54,13 +54,18 @@ func (s *Server) customProviders() []any {
 func (s *Server) catalog() map[string]any {
 	providers := []any{}
 	for _, p := range ai.BuiltinProviders() {
-		key := s.Secrets.KeyOf(p.ID)
+		configured, authType, masked := false, "none", ""
+		if s.AI != nil {
+			configured, authType, masked = s.AI.CredentialStatus(p.ID)
+		} else if key := s.Secrets.KeyOf(p.ID); strings.TrimSpace(key) != "" {
+			configured, authType, masked = true, "api_key", store.MaskKey(key)
+		}
 		providers = append(providers, map[string]any{
 			"id": p.ID, "name": p.Name, "kind": "builtin",
-			"configured":    strings.TrimSpace(key) != "",
-			"authType":      "api_key",
-			"supportsOAuth": false,
-			"maskedKey":     store.MaskKey(key),
+			"configured":    configured,
+			"authType":      authType,
+			"supportsOAuth": p.ID == "anthropic" || p.ID == "openai-codex",
+			"maskedKey":     masked,
 			"models":        p.Models,
 			"imageModels":   []string{},
 		})
