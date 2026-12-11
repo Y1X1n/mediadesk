@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 30 完成：AI 副驾整体退役；抖音/Anthropic 实机登录验证待用户在专用窗口完成授权）
+- **当前活动里程碑**：无（里程碑 31 供应商结构改造方案已落档 `docs/PRD-PROVIDER.md`，待批准后按 P0/P1/P2 分期实施；抖音/Anthropic 实机登录验证待用户在专用窗口完成授权）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -46,6 +46,7 @@
 - [x] 里程碑 22：本机 Codex 登录态平移（参考喜鹊 magpie 发现本机 sign-in 的做法）：`settings.importCodexLogin` 只读本地文件 `~/.codex/auth.json`（不碰钥匙串）平移为 oauth 凭据（过期时间取 JWT exp）；Codex 后端强制流式 → SSE 消费实现（delta 文本 + completed 兜底工具调用/用量）、max_output_tokens 下限钳制 16、内置模型更新为当前目录（gpt-6.2-astra 等）；真实验证：导入成功且 catalog 报 oauth/configured，`settings.testProvider` 对 openai-codex 真实调用返回 ok（样本 OK，延迟 3.8s）（2026-12-11 验收通过）
 - [x] 里程碑 29：前后端对账收尾：拆解页 `breakdown.*` 与短视频文案页 `copy.*` 从移植起未注册后端，本次补适配层接线（`breakdown.go` 拆解存储形状→前端 8 章节 DTO、运行/改写/送文案/评论分析；`copy_workflow.go` 步骤状态机+本地合规扫描（AI 复核可选）+修复落盘+爆款评分/优化）+ `analytics.importFileContent`（CSV 文本导入，前端文件选择器)、`discover.sync`、`radar.importUrl/search`、`settings.copyMcpConfig/saveAsrKey/saveYtdlpPath/testParser/testYoutube/pickWorkspace`（macOS 原生目录选择+落盘 `workspace-root.txt`，下次启动生效，环境变量优先）；后端无前端入口补 UI：`analytics.platformDoctor/syncAll`（自媒体数据页）、`cards.delete/exportMarkdown`、`frameworks.get/update`（编辑复用新建弹窗、内置禁编走复制）、`frameworks.fromBreakdown`（拆解页「沉淀为框架」）、`projects.delete`、`topics.deleteCollection`、`materials.status`（发现页状态行）；裁定保留内部接口不加 UI：`radar.get`（列表已返回完整条目）、`media.readSrt`（字幕时间轴已由素材 ASR 驱动、导出走 exportSrt）、`resolver.parse/resolveCreator`（解析工作流内部件）、`materials.localizeCovers`（导入管线自动调用）；页面重复裁定：发现页=栏目流拉新、雷达页=参考库管理+外部搜索导入、首页=概览跳转、自媒体页=明细操作，职责不重叠不合并；对账脚本复验 FE-no-BE 非事件项清零；`make check` 全绿 + 临时工作区冒烟导入/扫描修复/删除全路径通过（2026-12-11 验收通过）
 - [x] 里程碑 30：AI 副驾整体退役（用户决策，评估见对话：23 个工具与页面级按钮重复、模型路由不确定、维护面 647+882 行+两表+WS 事件）：删前端抽屉/Layout 入口（Ctrl+L）/AppContext 状态/桥接事件/types 契约、后端 copilot 会话循环与 tools 工具层、dispatch 五个方法与 BroadcastCopilot；`ScanComplianceHits` 自 tools.go 拆至独立 `compliance.go` 保留（文案页复用）；创作室「交给副驾」按钮删除（与「AI 生成 3 版」重复）；`copilot_sessions/messages` 两表保留休眠（additive 兼容，不删表）；净删 ~2070 行；`make check` 全绿 + 重启冒烟（health ok、copilot.send 返回 ERR_UNSUPPORTED、copy.scan 经 compliance.go 正常命中）（2026-12-11 验收通过）
+- [ ] 里程碑 31：供应商结构改造（方案见 `docs/PRD-PROVIDER.md`，借鉴 HanaAgent 四层结构：薄定义 + 注册表合并 + 能力面 + compat 契约，clean-room 自有 Go 实现）：P0 ProviderDef/注册表搬迁（行为零变更，catalog 金测 + testProvider 真实双验）、P1 compat dispatcher 随首个真实模块落地、P2 生图能力查表与用户覆盖层；secrets/models.default/custom_providers 全部不动，纯 additive `models.provider_overrides`（方案落档，待用户批准启动 P0）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（exit 0）+ 临时工作区 serve 冒烟（127.0.0.1:17699）：analytics CSV 导入 2 行/xlsx 拒绝提示、copy.scan 命中根治/百分百/第一名并 applyFixes 替换落盘、topics/cards/frameworks/projects 删除路径、frameworks create→update→get→delete、radar.importUrl 真实抓取、discover.sync 抖音源拉取 50 条；真实工作区只读冒烟：breakdown.list/frameworks.list(8)/materials.status 正常；未配置 AI 时 breakdown.runFromText/copy.score 优雅报错（非 ERR_UNSUPPORTED）
