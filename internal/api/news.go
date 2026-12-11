@@ -35,6 +35,9 @@ type NewsItem struct {
 	PublishedAt  string  `json:"publishedAt"`
 	FetchedAt    string  `json:"fetchedAt"`
 	IsBookmarked bool    `json:"isBookmarked"`
+	FirstSeenAt  *string `json:"firstSeenAt"`
+	LastSeenAt   *string `json:"lastSeenAt"`
+	AppearCount  int     `json:"appearCount"`
 }
 
 func scanNewsFeed(row interface{ Scan(dest ...any) error }) (NewsFeed, error) {
@@ -133,19 +136,21 @@ func (s *Server) handleNewsDeleteFeed(w http.ResponseWriter, args []json.RawMess
 
 func scanNewsItem(row interface{ Scan(dest ...any) error }) (NewsItem, error) {
 	var item NewsItem
-	var feedID sql.NullString
+	var feedID, firstSeen, lastSeen sql.NullString
 	var bookmarked int
 	err := row.Scan(&item.ID, &feedID, &item.Title, &item.URL, &item.SourceName, &item.Summary,
-		&item.Category, &item.PublishedAt, &item.FetchedAt, &bookmarked)
+		&item.Category, &item.PublishedAt, &item.FetchedAt, &bookmarked, &firstSeen, &lastSeen, &item.AppearCount)
 	if err != nil {
 		return item, err
 	}
 	item.FeedID = scanNullableString(feedID)
 	item.IsBookmarked = bookmarked != 0
+	item.FirstSeenAt = scanNullableString(firstSeen)
+	item.LastSeenAt = scanNullableString(lastSeen)
 	return item, nil
 }
 
-const newsItemColumns = `id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked`
+const newsItemColumns = `id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count`
 
 func (s *Server) listNewsItems(filter map[string]any) ([]NewsItem, error) {
 	limit := 200
@@ -421,12 +426,15 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 				continue
 			}
 			res, execErr := s.Store.DB.Exec(
-				`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-				newUUID(), feed.ID, entry.Title, entry.URL, feed.Name, entry.Summary, feed.Category, entry.PublishedAt, now)
+				`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
+				newUUID(), feed.ID, entry.Title, entry.URL, feed.Name, entry.Summary, feed.Category, entry.PublishedAt, now, now, now)
 			if execErr == nil {
 				if n, _ := res.RowsAffected(); n > 0 {
 					newItems++
+				} else {
+					_, _ = s.Store.DB.Exec(
+						`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
 				}
 			}
 		}

@@ -248,12 +248,15 @@ func (s *Server) refreshOneHotspotSource(feedID, name, feedURL, key string) (int
 			continue
 		}
 		res, err := s.Store.DB.Exec(
-			`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-			newUUID(), feedID, entry.Title, entry.URL, name, entry.Summary, category, now, now)
+			`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
+			newUUID(), feedID, entry.Title, entry.URL, name, entry.Summary, category, now, now, now, now)
 		if err == nil {
 			if n, _ := res.RowsAffected(); n > 0 {
 				added++
+			} else {
+				_, _ = s.Store.DB.Exec(
+					`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
 			}
 		}
 	}

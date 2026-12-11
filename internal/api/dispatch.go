@@ -186,6 +186,12 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMaterialsLocalizeCovers(w, args)
 	case "hotspot.sources":
 		s.handleHotspotSources(w)
+	case "hotspot.dailyBrief":
+		s.handleHotspotDailyBrief(w, args)
+	case "hotspot.briefInfo":
+		s.handleHotspotBriefInfo(w, args)
+	case "settings.saveHotspotBrief":
+		s.handleSaveHotspotBrief(w, args)
 	case "hotspot.items":
 		s.handleHotspotItems(w, args)
 	case "hotspot.refresh":

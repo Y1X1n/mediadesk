@@ -131,6 +131,7 @@ func main() {
 		Transcribe:     srv.AITranscribe,
 	}
 	srv.StartUpdateCheck()
+	srv.StartHotspotBriefLoop()
 	if err := collectorSvc.StartBridge(); err != nil {
 		log.Printf("Chrome 桥服务启动失败: %v", err)
 	}

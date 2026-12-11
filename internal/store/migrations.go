@@ -48,4 +48,8 @@ var migrations = []migration{
 		version: 10,
 		sql:     "-- Migration v10: provider usage ledger (per-completion token counts)\nCREATE TABLE IF NOT EXISTS provider_usage (\n  id TEXT PRIMARY KEY,\n  provider_id TEXT NOT NULL,\n  model_id TEXT NOT NULL,\n  input_tokens INTEGER NOT NULL DEFAULT 0,\n  output_tokens INTEGER NOT NULL DEFAULT 0,\n  created_at TEXT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS idx_provider_usage_created ON provider_usage(created_at);\nCREATE INDEX IF NOT EXISTS idx_provider_usage_provider ON provider_usage(provider_id, model_id);",
 	},
+	{
+		version: 11,
+		sql:     "-- Migration v11: hotspot trend tracking (first/last seen + appearances)\nALTER TABLE news_items ADD COLUMN first_seen_at TEXT;\nALTER TABLE news_items ADD COLUMN last_seen_at TEXT;\nALTER TABLE news_items ADD COLUMN appear_count INTEGER NOT NULL DEFAULT 1;\nUPDATE news_items SET first_seen_at = COALESCE(NULLIF(published_at,''), fetched_at), last_seen_at = COALESCE(NULLIF(published_at,''), fetched_at) WHERE first_seen_at IS NULL;",
+	},
 }

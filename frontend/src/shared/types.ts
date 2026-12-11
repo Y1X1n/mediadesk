@@ -908,6 +908,9 @@ export interface NewsItemDto {
   publishedAt: string;
   fetchedAt: string;
   isBookmarked: boolean;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  appearCount: number;
 }
 export interface NewsRefreshResultDto {
   fetchedFeeds: number;
@@ -1246,6 +1249,9 @@ export interface MediadeskApi {
       provider: string;
     }): Promise<IpcResult<{ models: string[] }>>;
     usageLedger(input?: { days?: number }): Promise<IpcResult<UsageLedgerDto>>;
+    saveHotspotBrief(input: { enabled: boolean; hour?: number }): Promise<
+      IpcResult<{ enabled: boolean; hour: number; lastSent: string }>
+    >;
     saveKey(input: { providerId: string; key: string }): Promise<IpcResult<{ maskedKey: string }>>;
     deleteKey(providerId: string): Promise<IpcResult<ModelCatalogDto>>;
     testProvider(input: {
@@ -1373,6 +1379,10 @@ export interface MediadeskApi {
     setEnabled(input: { id: string; enabled: boolean }): Promise<
       IpcResult<{ id: string; enabled: boolean }>
     >;
+    dailyBrief(input?: { push?: boolean }): Promise<
+      IpcResult<{ text: string; itemCount: number; pushed: boolean; pushError: string }>
+    >;
+    briefInfo(): Promise<IpcResult<{ enabled: boolean; hour: number; lastSent: string }>>;
   };
   frameworks: {
     list(filter?: {

@@ -27,6 +27,9 @@ export function HotNewsPage(): ReactNode {
   const [feedName, setFeedName] = useState('');
   const [feedUrl, setFeedUrl] = useState('');
   const [hotQuery, setHotQuery] = useState('');
+  const [briefText, setBriefText] = useState<string | null>(null);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [briefAuto, setBriefAuto] = useState(false);
   const [hotResults, setHotResults] = useState<
     Array<{ title: string; url: string; snippet: string; siteName: string | null }>
   >([]);
@@ -52,6 +55,45 @@ export function HotNewsPage(): ReactNode {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const info = await unwrap(window.mediadesk.hotspot.briefInfo());
+        setBriefAuto(info.enabled);
+      } catch {
+        // 简报开关仅作提示，失败不打扰
+      }
+    })();
+  }, []);
+
+  const generateBrief = async (push: boolean): Promise<void> => {
+    setBriefBusy(true);
+    try {
+      const result = await unwrap(window.mediadesk.hotspot.dailyBrief({ push }));
+      setBriefText(result.text);
+      if (push) {
+        toast.notify(
+          result.pushed ? '今日简报已推送飞书。' : `简报已生成，但推送失败：${result.pushError}`,
+          result.pushed ? 'success' : 'error',
+        );
+      }
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBriefBusy(false);
+    }
+  };
+
+  const toggleBriefAuto = async (enabled: boolean): Promise<void> => {
+    setBriefAuto(enabled);
+    try {
+      await unwrap(window.mediadesk.settings.saveHotspotBrief({ enabled }));
+    } catch (error) {
+      setBriefAuto(!enabled);
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
 
   const refresh = async (): Promise<void> => {
     setBusy('refresh');
@@ -209,6 +251,24 @@ export function HotNewsPage(): ReactNode {
             >
               全网热点（14 源）
             </Button>
+            <label className="row text-xs" style={{ cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                data-testid="news-brief-auto"
+                checked={briefAuto}
+                onChange={(event) => void toggleBriefAuto(event.target.checked)}
+              />
+              每日9点推送简报
+            </label>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="news-brief"
+              disabled={briefBusy}
+              onClick={() => void generateBrief(false)}
+            >
+              {briefBusy ? '生成中…' : '生成今日简报'}
+            </Button>
             <Button
               variant="primary"
               size="sm"
@@ -259,8 +319,15 @@ export function HotNewsPage(): ReactNode {
                   <div className="material-title">{item.title}</div>
                   <div className="material-meta">
                     <span className="badge is-accent">{item.sourceName}</span>
+                    {item.firstSeenAt !== null &&
+                    Date.now() - new Date(item.firstSeenAt).getTime() < 24 * 3600 * 1000 ? (
+                      <span className="badge is-accent" data-testid="news-item-new">
+                        🆕 新出现
+                      </span>
+                    ) : null}
                     <span>{item.category}</span>
                     <span>{formatDateTime(item.publishedAt)}</span>
+                    {item.appearCount > 1 ? <span>出现 {item.appearCount} 次</span> : null}
                   </div>
                   {item.summary.length > 0 ? (
                     <div className="news-summary">{item.summary}</div>
@@ -287,6 +354,36 @@ export function HotNewsPage(): ReactNode {
           </div>
         )}
       </div>
+
+      {briefText !== null ? (
+        <Modal
+          title="今日热点简报"
+          onClose={() => setBriefText(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setBriefText(null)}>
+                关闭
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="news-brief-push"
+                disabled={briefBusy}
+                onClick={() => void generateBrief(true)}
+              >
+                推送到飞书
+              </Button>
+            </>
+          }
+        >
+          <pre
+            className="text-sm"
+            style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', margin: 0 }}
+            data-testid="news-brief-text"
+          >
+            {briefText}
+          </pre>
+        </Modal>
+      ) : null}
 
       {showFeeds ? (
         <Modal
