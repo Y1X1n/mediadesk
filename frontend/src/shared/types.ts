@@ -745,6 +745,182 @@ export interface EditPlanDto {
   clips: EditPlanClipDto[];
 }
 
+// ---------- ChatCut transcript-driven editing (Phase 1) ----------
+
+export interface EditRangeDto {
+  startMs: number;
+  endMs: number;
+}
+
+export interface TimelineClipDto {
+  id: string;
+  assetId: string;
+  inMs: number;
+  outMs: number;
+  order: number;
+}
+
+export interface TimelineTrackDto {
+  id: string;
+  kind: string;
+  name: string;
+  muted?: boolean;
+  clips: TimelineClipDto[];
+}
+
+export interface SubtitleStyleDto {
+  preset: string;
+  fontFamily: string;
+  fontSize: number;
+  primaryColor: string;
+  outlineColor: string;
+  backColor: string;
+  outlineWidth: number;
+  shadow: number;
+  bold: boolean;
+  position: string;
+  marginV: number;
+}
+
+export interface TranscriptCueDto {
+  id: string;
+  assetId: string;
+  startMs: number;
+  endMs: number;
+  text: string;
+  enabled: boolean;
+  origin?: string;
+  originalText?: string;
+  style?: SubtitleStyleDto | null;
+}
+
+export interface EditRemovalDto extends EditRangeDto {
+  reason: string;
+}
+
+export interface CleanOptionsDto {
+  removeFillers: boolean;
+  fillerWords: string[];
+  fillerPaddingMs: number;
+  removeSilence: boolean;
+  silenceThresholdDb: number;
+  silenceMinDurationMs: number;
+  silencePaddingMs: number;
+  cutPaddingMs: number;
+  joinGapMs: number;
+  minClipMs: number;
+}
+
+export interface RenderSettingsDto {
+  width: number;
+  height: number;
+  fps: number;
+  crf: number;
+  preset: string;
+  burnSubtitles: boolean;
+}
+
+export interface TimelineStatsDto {
+  sourceDurationMs: number;
+  outputDurationMs: number;
+  removedMs: number;
+  removedCueMs: number;
+  removedFillerMs: number;
+  removedSilenceMs: number;
+  removedManualMs: number;
+  cutCount: number;
+  cueCount: number;
+  enabledCueCount: number;
+  fillerCount: number;
+  silenceCount: number;
+  lastCleanedAt?: string;
+  lastRenderedAt?: string;
+}
+
+export interface EditTimelineDto {
+  projectId: string;
+  revision: number;
+  primaryAssetId: string;
+  sourceDurationMs: number;
+  tracks: TimelineTrackDto[];
+  cues: TranscriptCueDto[];
+  removed: EditRemovalDto[];
+  silences: EditRangeDto[];
+  cleanOptions: CleanOptionsDto;
+  subtitleStyle: SubtitleStyleDto;
+  render: RenderSettingsDto;
+  stats: TimelineStatsDto;
+  updatedAt: string;
+}
+
+export interface OutputCueDto {
+  startMs: number;
+  endMs: number;
+  text: string;
+  style?: SubtitleStyleDto | null;
+}
+
+export interface TimelineViewDto {
+  timeline: EditTimelineDto;
+  cutList: EditRangeDto[];
+  outputCues: OutputCueDto[];
+}
+
+export interface RenderOptionsDto {
+  width?: number;
+  height?: number;
+  fps?: number;
+  crf?: number;
+  preset?: string;
+  burnSubtitles?: boolean;
+  outputName?: string;
+}
+
+export type RenderJobStatus =
+  | 'queued'
+  | 'running'
+  | 'cancelling'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled';
+
+export interface RenderJobDto {
+  id: string;
+  projectId: string;
+  status: RenderJobStatus;
+  progress: number;
+  outTimeMs: number;
+  expectedDurationMs: number;
+  fileName?: string;
+  relPath?: string;
+  absPath?: string;
+  sizeBytes?: number;
+  durationMs?: number;
+  error?: string;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export interface SubtitlePresetDto {
+  id: string;
+  label: string;
+  style: SubtitleStyleDto;
+}
+
+export interface TimelinePresetsDto {
+  subtitlePresets: SubtitlePresetDto[];
+  defaultStyle: SubtitleStyleDto;
+  defaultClean: CleanOptionsDto;
+  defaultRender: RenderSettingsDto;
+  defaultFillerWords: string[];
+}
+
+export interface TimelineCleanInputDto extends Partial<CleanOptionsDto> {
+  projectId: string;
+  cues?: TranscriptCueDto[];
+}
+
 
 export interface WechatThemeDto {
   id: string;
@@ -1770,7 +1946,7 @@ export interface MediadeskApi {
   };
   media: {
     list(projectId: string): Promise<IpcResult<MediaAssetDto[]>>;
-    import(projectId: string): Promise<IpcResult<ImportMediaDto | null>>;
+    import(projectId: string, paths?: string[]): Promise<IpcResult<ImportMediaDto | null>>;
     transcribe(input: {
       assetId: string;
       requestId: string;
@@ -1792,6 +1968,47 @@ export interface MediadeskApi {
     toolsStatus(): Promise<IpcResult<MediaToolsStatusDto>>;
     refreshTools(): Promise<IpcResult<MediaToolsStatusDto>>;
     openPath(projectId: string, relPath: string): Promise<IpcResult<{ opened: boolean }>>;
+  };
+  timeline: {
+    get(projectId: string): Promise<IpcResult<TimelineViewDto>>;
+    save(input: {
+      projectId: string;
+      timeline: EditTimelineDto;
+      rebuild?: boolean;
+    }): Promise<IpcResult<TimelineViewDto>>;
+    setSource(input: {
+      projectId: string;
+      assetId: string;
+    }): Promise<IpcResult<TimelineViewDto>>;
+    autoClean(input: TimelineCleanInputDto): Promise<IpcResult<TimelineViewDto>>;
+    setCueEnabled(input: {
+      projectId: string;
+      cueId: string;
+      enabled: boolean;
+    }): Promise<IpcResult<TimelineViewDto>>;
+    deleteCue(input: {
+      projectId: string;
+      cueId: string;
+    }): Promise<IpcResult<TimelineViewDto>>;
+    removeCueText(input: {
+      projectId: string;
+      cueId: string;
+      startOffset: number;
+      endOffset: number;
+    }): Promise<IpcResult<TimelineViewDto>>;
+    exportSrt(projectId: string): Promise<
+      IpcResult<{ content: string; relPath: string; fileName: string }>
+    >;
+    presets(): Promise<IpcResult<TimelinePresetsDto>>;
+    render(input: {
+      projectId: string;
+      options?: RenderOptionsDto;
+    }): Promise<IpcResult<RenderJobDto>>;
+    renderStatus(input: {
+      jobId?: string;
+      projectId?: string;
+    }): Promise<IpcResult<RenderJobDto>>;
+    cancelRender(input: { jobId: string }): Promise<IpcResult<{ cancelled: boolean }>>;
   };
   publish: {
     themes(): Promise<IpcResult<WechatThemeDto[]>>;
@@ -1953,6 +2170,18 @@ export const IPC = {
   mediaToolsStatus: 'media:tools-status',
   mediaRefreshTools: 'media:refresh-tools',
   mediaOpenPath: 'media:open-path',
+  timelineGet: 'timeline:get',
+  timelineSave: 'timeline:save',
+  timelineSetSource: 'timeline:set-source',
+  timelineAutoClean: 'timeline:auto-clean',
+  timelineSetCueEnabled: 'timeline:set-cue-enabled',
+  timelineDeleteCue: 'timeline:delete-cue',
+  timelineRemoveCueText: 'timeline:remove-cue-text',
+  timelineExportSrt: 'timeline:export-srt',
+  timelinePresets: 'timeline:presets',
+  timelineRender: 'timeline:render',
+  timelineRenderStatus: 'timeline:render-status',
+  timelineCancelRender: 'timeline:cancel-render',
   publishThemes: 'publish:themes',
   publishWechatInfo: 'publish:wechat-info',
   publishSaveWechatConfig: 'publish:save-wechat-config',

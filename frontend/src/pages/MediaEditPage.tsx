@@ -12,11 +12,13 @@ import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
+import { Modal } from '../components/ui/Modal';
 import { Icon, type IconName } from '../components/Icons';
+import { ChatCutPanel } from '../components/media/ChatCutPanel';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
 
-type MediaTab = 'subtitle' | 'cover' | 'edit';
+type MediaTab = 'subtitle' | 'cover' | 'edit' | 'chatcut';
 
 interface CueDraft {
   startText: string;
@@ -116,6 +118,9 @@ export function MediaEditPage(): ReactNode {
   const [status, setStatus] = useState<MediaToolsStatusDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importPaths, setImportPaths] = useState('');
+  const [importing, setImporting] = useState(false);
 
   const [cues, setCues] = useState<CueDraft[]>([]);
   const [transcribing, setTranscribing] = useState<string | null>(null);
@@ -251,8 +256,17 @@ export function MediaEditPage(): ReactNode {
     if (activeProjectId === null) {
       return;
     }
+    const paths = importPaths
+      .split(/[\r\n;]+/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
+    if (paths.length === 0) {
+      toast.notify('请先填写素材的绝对路径。', 'info');
+      return;
+    }
+    setImporting(true);
     try {
-      const result = await unwrap(window.mediadesk.media.import(activeProjectId));
+      const result = await unwrap(window.mediadesk.media.import(activeProjectId, paths));
       if (result === null) {
         return;
       }
@@ -263,9 +277,13 @@ export function MediaEditPage(): ReactNode {
       if (result.assets.length > 0) {
         setSelectedId(result.assets[0]?.id ?? null);
         toast.notify(`已导入 ${result.assets.length} 个素材。`, 'success');
+        setImportOpen(false);
+        setImportPaths('');
       }
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -525,7 +543,7 @@ export function MediaEditPage(): ReactNode {
         size="sm"
         data-testid="media-import"
         disabled={activeProjectId === null}
-        onClick={() => void importMedia()}
+        onClick={() => setImportOpen(true)}
       >
         <Icon name="plus" size={13} />
         导入媒体
@@ -643,7 +661,7 @@ export function MediaEditPage(): ReactNode {
               title="导入第一个素材"
               description="支持视频、音频与图片。ffprobe 可选：未检测到时仍可导入并手动编辑字幕。"
               action={
-                <Button variant="primary" onClick={() => void importMedia()}>
+                <Button variant="primary" onClick={() => setImportOpen(true)}>
                   导入媒体
                 </Button>
               }
@@ -708,6 +726,14 @@ export function MediaEditPage(): ReactNode {
                   onClick={() => setTab('edit')}
                 >
                   剪辑导演与导出
+                </button>
+                <button
+                  type="button"
+                  className={`chip${tab === 'chatcut' ? ' is-on' : ''}`}
+                  data-testid="media-chatcut-tab"
+                  onClick={() => setTab('chatcut')}
+                >
+                  转写剪辑
                 </button>
               </div>
 
@@ -900,6 +926,10 @@ export function MediaEditPage(): ReactNode {
                   </div>
                 ) : null}
 
+                {tab === 'chatcut' ? (
+                  <ChatCutPanel projectId={activeProjectId ?? ''} assets={assets} />
+                ) : null}
+
                 {tab === 'edit' ? (
                   <div className="edit-panel" data-testid="edit-panel">
                     <div className="row">
@@ -1014,6 +1044,56 @@ export function MediaEditPage(): ReactNode {
           )}
         </div>
       </div>
+
+      {importOpen ? (
+        <Modal
+          title="导入媒体"
+          testId="media-import-modal"
+          onClose={() => {
+            if (!importing) {
+              setImportOpen(false);
+            }
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={importing}
+                onClick={() => setImportOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="media-import-confirm"
+                disabled={importing}
+                onClick={() => void importMedia()}
+              >
+                {importing ? '导入中…' : '导入'}
+              </Button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="field-label">素材绝对路径</label>
+            <textarea
+              className="textarea"
+              rows={4}
+              data-testid="media-import-paths"
+              value={importPaths}
+              placeholder={
+                'C:\\Users\\you\\Videos\\clip.mp4\n/Users/you/Movies/clip.mov\n多个文件用换行或分号分隔'
+              }
+              onChange={(event) => setImportPaths(event.target.value)}
+            />
+            <div className="field-hint">
+              支持视频、音频与图片。Phase 1 暂未接入系统文件选择器，请粘贴本机绝对路径。
+            </div>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

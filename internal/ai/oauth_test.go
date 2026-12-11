@@ -255,7 +255,10 @@ func TestEnsureOAuthAccessEarlyRefreshAndPermanentClear(t *testing.T) {
 
 func TestAdoptExistingCodexLogin(t *testing.T) {
 	home := t.TempDir()
+	// os.UserHomeDir prefers USERPROFILE on Windows (the dev machine), while
+	// HOME is what it uses on macOS/Linux (the product target).
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

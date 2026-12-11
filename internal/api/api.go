@@ -26,6 +26,7 @@ import (
 	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/edit"
 	"mediadesk-go/internal/store"
 )
 
@@ -39,8 +40,31 @@ type Server struct {
 	MCPChange   func(enabled bool, port int)
 	MCPStatus   func() (bool, int)
 	AI          *ai.Service
+	Edit        *edit.Manager
 	hubMu       sync.Mutex
 	hubSubs     map[chan []byte]bool
+	editMu      sync.Mutex
+}
+
+// TimelineManager exposes the shared timeline/render service so the MCP
+// server uses the same job registry as the HTTP API (renderStatus/cancelRender
+// can see MCP-triggered renders and concurrent timeline writes share one lock).
+func (s *Server) TimelineManager() *edit.Manager {
+	return s.editManager()
+}
+
+// editManager lazily initializes the shared timeline/render service and wires
+// render progress into the existing WebSocket event hub.
+func (s *Server) editManager() *edit.Manager {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	if s.Edit == nil {
+		s.Edit = edit.NewManager(s.Store)
+		s.Edit.Progress = func(job edit.RenderJob) {
+			s.Broadcast("media-render", job)
+		}
+	}
+	return s.Edit
 }
 
 type callRequest struct {
@@ -102,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("/api/call", s.handleCall)
 	mux.HandleFunc("/media-covers/", s.handleMediaCovers)
+	mux.HandleFunc("/project-media/", s.handleProjectMedia)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	return mux
 }

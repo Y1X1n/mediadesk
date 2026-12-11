@@ -3300,3 +3300,195 @@ body {
 .kpi-grid {
   align-items: start;
 }
+
+/* ===== ChatCut 转写驱动剪辑（Phase 1） ===== */
+.chatcut-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chatcut-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chatcut-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chatcut-preview video {
+  width: 100%;
+  max-height: 240px;
+  background: #000;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.chatcut-preview audio {
+  width: 100%;
+}
+
+.chatcut-stats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.chatcut-stats strong {
+  font-size: var(--text-sm);
+}
+
+.chatcut-arrow {
+  color: var(--text-muted);
+}
+
+.chatcut-clean {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.chatcut-check {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.chatcut-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 14px;
+  align-items: start;
+}
+
+.chatcut-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.chatcut-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.chatcut-cues {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.chatcut-cue {
+  display: grid;
+  grid-template-columns: 18px 78px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+  padding: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.chatcut-cue.is-off {
+  opacity: 0.45;
+}
+
+.chatcut-cue-time {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.chatcut-cue-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chatcut-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.chatcut-bar {
+  position: relative;
+  height: 22px;
+  overflow: hidden;
+  background: var(--bg-active);
+  border-radius: 4px;
+}
+
+.chatcut-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--accent);
+  opacity: 0.75;
+}
+
+.chatcut-progress {
+  height: 8px;
+  overflow: hidden;
+  background: var(--bg-active);
+  border-radius: 99px;
+}
+
+.chatcut-progress div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.chatcut-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chatcut-output {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chatcut-output video {
+  width: 100%;
+  max-height: 220px;
+  background: #000;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+@media (max-width: 1180px) {
+  .chatcut-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
