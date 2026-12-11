@@ -191,3 +191,62 @@ func TestSubmitOAuthInputUnknownPrompt(t *testing.T) {
 	}
 	fmt.Println("ok")
 }
+
+func TestEnsureOAuthAccessEarlyRefreshAndPermanentClear(t *testing.T) {
+	access := fakeJWT(map[string]any{
+		"https://api.openai.com/auth": map[string]any{"chatgpt_account_id": "acct-early"},
+	})
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		body := mustReadBody(r)
+		form, _ := url.ParseQuery(string(body))
+		if form.Get("refresh_token") == "bad-refresh" {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": access, "refresh_token": "fresh-refresh", "expires_in": 3600,
+		})
+	}))
+	defer srv.Close()
+	old := codexTokenURL
+	codexTokenURL = srv.URL
+	defer func() { codexTokenURL = old }()
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := &Service{Store: st, Secrets: store.NewSecrets(t.TempDir()), UserData: t.TempDir()}
+
+	// 未到期但进入 60s 提前刷新窗口 -> 应触发刷新
+	if err := svc.Secrets.Set("openai-codex", map[string]any{
+		"type": "oauth", "access": "near-expiry", "refresh": "good-refresh",
+		"expires": float64(time.Now().Add(30 * time.Second).UnixMilli()), "accountId": "acct-early",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.ensureOAuthAccess("openai-codex"); got != access {
+		t.Fatalf("early refresh: got %q calls=%d", got, calls)
+	}
+	if calls != 1 {
+		t.Fatalf("refresh calls=%d want 1", calls)
+	}
+	// 永久拒绝 -> 清除凭据并返回空
+	if err := svc.Secrets.Set("openai-codex", map[string]any{
+		"type": "oauth", "access": "stale", "refresh": "bad-refresh",
+		"expires": float64(time.Now().Add(-time.Hour).UnixMilli()), "accountId": "acct-early",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.ensureOAuthAccess("openai-codex"); got != "" {
+		t.Fatalf("permanent failure must return empty, got %q", got)
+	}
+	if _, ok := svc.Secrets.Get("openai-codex"); ok {
+		t.Fatal("dead credential must be deleted after invalid_grant")
+	}
+}

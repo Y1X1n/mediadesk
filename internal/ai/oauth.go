@@ -144,11 +144,16 @@ func (s *Service) ensureOAuthAccess(providerID string) string {
 	}
 	access, _ := entry["access"].(string)
 	expires := oauthEntryExpiresMS(entry)
-	if access != "" && expires > 0 && time.Now().UnixMilli() < expires {
+	// Refresh proactively inside the last minute before expiry (the stored
+	// Anthropic expiry already carries a 5-minute skew; Codex is exact).
+	if access != "" && expires > 0 && time.Now().UnixMilli() < expires-60_000 {
 		return access
 	}
 	refresh, _ := entry["refresh"].(string)
 	if refresh == "" {
+		if expires > 0 && time.Now().UnixMilli() >= expires {
+			return ""
+		}
 		return access
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -164,6 +169,14 @@ func (s *Service) ensureOAuthAccess(providerID string) string {
 		return access
 	}
 	if err != nil {
+		// Permanent rejection (expired/reused/revoked refresh token): drop the
+		// dead credential so the UI falls back to "not configured" and the
+		// user re-logs in, instead of failing every call cryptically.
+		var httpErr *oauthHTTPError
+		if errors.As(err, &httpErr) && (httpErr.status == 400 || httpErr.status == 401) {
+			_ = s.Secrets.Delete(providerID)
+			return ""
+		}
 		return access
 	}
 	_ = s.Secrets.Set(providerID, refreshed)
@@ -331,6 +344,15 @@ func parseAuthorizationInput(input string) (code, state string) {
 
 func oauthHTTPClient() *http.Client { return &http.Client{Timeout: 30 * time.Second} }
 
+type oauthHTTPError struct {
+	status int
+	body   string
+}
+
+func (e *oauthHTTPError) Error() string {
+	return fmt.Sprintf("token 请求失败（HTTP %d）：%s", e.status, strings.TrimSpace(e.body))
+}
+
 func postOAuthJSON(ctx context.Context, url string, body map[string]any) (map[string]any, error) {
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(payload)))
@@ -346,7 +368,7 @@ func postOAuthJSON(ctx context.Context, url string, body map[string]any) (map[st
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("token 请求失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, &oauthHTTPError{status: resp.StatusCode, body: string(data)}
 	}
 	var out map[string]any
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -369,7 +391,7 @@ func postOAuthForm(ctx context.Context, url string, form url.Values) (map[string
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("token 请求失败（HTTP %d）：%s", resp.StatusCode, strings.TrimSpace(string(data)))
+		return nil, &oauthHTTPError{status: resp.StatusCode, body: string(data)}
 	}
 	var out map[string]any
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -808,3 +830,34 @@ func parsePositiveInt(s string) (int, error) {
 	}
 	return n, nil
 }
+
+// RevokeOAuthIfAny best-effort revokes a stored OAuth refresh token before
+// logout deletes it (Codex CLI pattern). Failures are silent by design.
+func (s *Service) RevokeOAuthIfAny(providerID string) {
+	entry, ok := s.Secrets.Get(providerID)
+	if !ok || entry["type"] != "oauth" {
+		return
+	}
+	token, _ := entry["refresh"].(string)
+	if token == "" {
+		token, _ = entry["access"].(string)
+	}
+	if token == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	switch providerID {
+	case "anthropic":
+		_, _ = postOAuthJSON(ctx, anthropicRevokeURL, map[string]any{
+			"client_id": anthropicClientID, "token": token, "token_type_hint": "refresh_token",
+		})
+	case "openai-codex":
+		_, _ = postOAuthForm(ctx, codexRevokeURL, url.Values{
+			"client_id": {codexClientID}, "token": {token}, "token_type_hint": {"refresh_token"},
+		})
+	}
+}
+
+var anthropicRevokeURL = "https://platform.claude.com/v1/oauth/revoke"
+var codexRevokeURL = "https://auth.openai.com/oauth/revoke"

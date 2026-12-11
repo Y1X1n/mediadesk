@@ -450,6 +450,9 @@ func (s *Server) handleLogoutProvider(w http.ResponseWriter, args []json.RawMess
 		providerID = strField(argObject(args, 0), "providerId")
 	}
 	if providerID != "" {
+		if s.AI != nil {
+			s.AI.RevokeOAuthIfAny(providerID)
+		}
 		_ = s.Secrets.Delete(providerID)
 	}
 	writeOK(w, map[string]any{"loggedOut": true})
