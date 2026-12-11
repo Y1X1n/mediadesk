@@ -1,26 +1,29 @@
 import type { ReactNode } from 'react';
+import { Suspense, lazy } from 'react';
 import { AppProvider, useApp } from './state/AppContext';
 import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
-import { CopilotDrawer } from './components/CopilotDrawer';
-import { HomeOverviewPage } from './pages/HomeOverviewPage';
-import { SelfMediaDataPage } from './pages/SelfMediaDataPage';
-import { DiscoverMaterialsPage } from './pages/DiscoverMaterialsPage';
-import { HotNewsPage } from './pages/HotNewsPage';
-import { TrackedCreatorsPage } from './pages/TrackedCreatorsPage';
-import { VideoBreakdownPage } from './pages/VideoBreakdownPage';
-import { MyTopicsPage } from './pages/MyTopicsPage';
-import { ShortVideoCopyPage } from './pages/ShortVideoCopyPage';
-import { FrameworksPage } from './pages/FrameworksPage';
-import { ResearchPage } from './pages/ResearchPage';
-import { CardsStudioPage } from './pages/CardsStudioPage';
-import { WorkspacePage } from './pages/WorkspacePage';
-import { StudioPage } from './pages/StudioPage';
-import { RadarPage } from './pages/RadarPage';
-import { MediaEditPage } from './pages/MediaEditPage';
-import { PublishPage } from './pages/PublishPage';
-import { AccountsPage } from './pages/AccountsPage';
-import { SettingsPage } from './pages/SettingsPage';
+const CopilotDrawer = lazy(() =>
+  import('./components/CopilotDrawer').then((m) => ({ default: m.CopilotDrawer })),
+);
+const HomeOverviewPage = lazy(() => import('./pages/HomeOverviewPage').then((m) => ({ default: m.HomeOverviewPage })));
+const SelfMediaDataPage = lazy(() => import('./pages/SelfMediaDataPage').then((m) => ({ default: m.SelfMediaDataPage })));
+const DiscoverMaterialsPage = lazy(() => import('./pages/DiscoverMaterialsPage').then((m) => ({ default: m.DiscoverMaterialsPage })));
+const HotNewsPage = lazy(() => import('./pages/HotNewsPage').then((m) => ({ default: m.HotNewsPage })));
+const TrackedCreatorsPage = lazy(() => import('./pages/TrackedCreatorsPage').then((m) => ({ default: m.TrackedCreatorsPage })));
+const VideoBreakdownPage = lazy(() => import('./pages/VideoBreakdownPage').then((m) => ({ default: m.VideoBreakdownPage })));
+const MyTopicsPage = lazy(() => import('./pages/MyTopicsPage').then((m) => ({ default: m.MyTopicsPage })));
+const ShortVideoCopyPage = lazy(() => import('./pages/ShortVideoCopyPage').then((m) => ({ default: m.ShortVideoCopyPage })));
+const FrameworksPage = lazy(() => import('./pages/FrameworksPage').then((m) => ({ default: m.FrameworksPage })));
+const ResearchPage = lazy(() => import('./pages/ResearchPage').then((m) => ({ default: m.ResearchPage })));
+const CardsStudioPage = lazy(() => import('./pages/CardsStudioPage').then((m) => ({ default: m.CardsStudioPage })));
+const WorkspacePage = lazy(() => import('./pages/WorkspacePage').then((m) => ({ default: m.WorkspacePage })));
+const StudioPage = lazy(() => import('./pages/StudioPage').then((m) => ({ default: m.StudioPage })));
+const RadarPage = lazy(() => import('./pages/RadarPage').then((m) => ({ default: m.RadarPage })));
+const MediaEditPage = lazy(() => import('./pages/MediaEditPage').then((m) => ({ default: m.MediaEditPage })));
+const PublishPage = lazy(() => import('./pages/PublishPage').then((m) => ({ default: m.PublishPage })));
+const AccountsPage = lazy(() => import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 function Shell(): ReactNode {
   const { page, copilotOpen } = useApp();
@@ -47,7 +50,27 @@ function Shell(): ReactNode {
       {page === 'settings' ? <SettingsPage /> : null}
     </>
   );
-  return <Layout copilot={copilotOpen ? <CopilotDrawer /> : null}>{main}</Layout>;
+  return (
+    <Layout
+      copilot={
+        copilotOpen ? (
+          <Suspense fallback={null}>
+            <CopilotDrawer />
+          </Suspense>
+        ) : null
+      }
+    >
+      <Suspense
+        fallback={
+          <div className="text-sm muted" style={{ padding: 24 }}>
+            页面加载中…
+          </div>
+        }
+      >
+        {main}
+      </Suspense>
+    </Layout>
+  );
 }
 
 export function App(): ReactNode {

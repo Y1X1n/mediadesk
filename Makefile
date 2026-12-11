@@ -10,7 +10,7 @@ go-check:
 	go test ./...
 
 build: frontend
-	go build -o mediadesk-go .
+	go build -trimpath -ldflags="-s -w" -o mediadesk-go .
 
 test:
 	go test ./...
