@@ -104,7 +104,13 @@ func (s *Server) handleDiscoverList(w http.ResponseWriter, args []json.RawMessag
 func (s *Server) handleDiscoverSetStatus(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
+	if id == "" {
+		id = argString(args, 0)
+	}
 	status := strField(obj, "status")
+	if status == "" {
+		status = argString(args, 1)
+	}
 	if _, err := s.getReference(id); err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return

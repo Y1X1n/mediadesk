@@ -3277,3 +3277,26 @@ body {
 .kpi-strip {
   align-items: start;
 }
+.md-page-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.channel-card .chip {
+  align-self: flex-start;
+}
+.kpi-card {
+  padding: 10px 14px;
+}
+.kpi-value {
+  font-size: 22px;
+}
+.topic-grid {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.md-page-actions {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.kpi-grid {
+  align-items: start;
+}

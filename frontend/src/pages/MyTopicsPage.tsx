@@ -173,49 +173,45 @@ export function MyTopicsPage(): ReactNode {
       />
       <div
         className="page-canvas"
-        style={{ display: 'flex', minHeight: 0, padding: '4px 24px 24px' }}
+        style={{ padding: '4px 24px 24px', overflowY: 'auto' }}
       >
-        <aside className="creator-list" style={{ width: 240 }}>
-          <div className="section-title">分组目录</div>
-          <div className="row" style={{ marginBottom: 10 }}>
-            <input
-              className="input"
-              style={{ height: 28 }}
-              value={newName}
-              placeholder="新分组名称"
-              onChange={(event) => setNewName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void createCollection();
-              }}
-            />
-            <Button variant="secondary" size="sm" onClick={() => void createCollection()}>
-              新建
-            </Button>
-          </div>
+        <div className="row" style={{ flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+          <span className="section-title" style={{ margin: 0 }}>分组</span>
           <button
             type="button"
-            className={`creator-item${collectionId === null ? ' is-active' : ''}`}
+            className={`chip${collectionId === null ? ' is-on' : ''}`}
+            data-testid="topics-group-all"
             onClick={() => setCollectionId(null)}
           >
-            <span className="creator-item-main">
-              <span className="creator-name">全部选题</span>
-              <span className="creator-meta">{items.length} 条</span>
-            </span>
+            全部选题<span className="chip-count">{items.length}</span>
           </button>
           {collections.map((collection) => (
             <button
               key={collection.id}
               type="button"
-              className={`creator-item${collectionId === collection.id ? ' is-active' : ''}`}
+              className={`chip${collectionId === collection.id ? ' is-on' : ''}`}
+              data-testid={`topics-group-${collection.id}`}
               onClick={() => setCollectionId(collection.id)}
             >
-              <span className="creator-item-main">
-                <span className="creator-name">{collection.name}</span>
-                <span className="creator-meta">{collection.itemCount} 条</span>
-              </span>
+              {collection.name}
+              <span className="chip-count">{collection.itemCount}</span>
             </button>
           ))}
-        </aside>
+          <span style={{ flex: 1 }} />
+          <input
+            className="input"
+            style={{ width: 160, height: 28 }}
+            value={newName}
+            placeholder="新分组名称"
+            onChange={(event) => setNewName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') void createCollection();
+            }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => void createCollection()}>
+            新建分组
+          </Button>
+        </div>
         <section className="creator-detail">
           <div className="radar-toolbar" style={{ paddingLeft: 0, paddingRight: 0 }}>
             <input

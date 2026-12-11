@@ -93,6 +93,13 @@ func (s *Server) handleAnglesCreate(w http.ResponseWriter, args []json.RawMessag
 func (s *Server) handleAnglesUpdate(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
+	patch := obj
+	if s := argString(args, 0); s != "" {
+		id = s
+		if p := argObject(args, 1); p != nil {
+			patch = p
+		}
+	}
 	if _, err := s.getAngle(id); err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "角度不存在。")
 		return
@@ -104,7 +111,7 @@ func (s *Server) handleAnglesUpdate(w http.ResponseWriter, args []json.RawMessag
 	sets := []string{}
 	params := []any{}
 	for key, col := range cols {
-		if v, ok := obj[key].(string); ok {
+		if v, ok := patch[key].(string); ok {
 			sets = append(sets, col+" = ?")
 			params = append(params, v)
 		}
@@ -135,7 +142,13 @@ func (s *Server) handleAnglesDelete(w http.ResponseWriter, args []json.RawMessag
 func (s *Server) handleAnglesCreateProject(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	angleID := strField(obj, "angleId")
+	if angleID == "" {
+		angleID = argString(args, 0)
+	}
 	title := strings.TrimSpace(strField(obj, "title"))
+	if title == "" {
+		title = strings.TrimSpace(argString(args, 1))
+	}
 	angle, err := s.getAngle(angleID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "角度不存在。")

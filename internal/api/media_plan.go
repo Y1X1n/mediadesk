@@ -50,7 +50,16 @@ func (s *Server) handleMediaReadPlan(w http.ResponseWriter, args []json.RawMessa
 func (s *Server) handleMediaSavePlan(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
+	if projectID == "" {
+		projectID = argString(args, 0)
+	}
 	planRaw, ok := obj["plan"]
+	if !ok && len(args) > 1 {
+		var raw any
+		if json.Unmarshal(args[1], &raw) == nil && raw != nil {
+			planRaw, ok = raw, true
+		}
+	}
 	if !ok {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 plan")
 		return

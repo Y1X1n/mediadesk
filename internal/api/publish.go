@@ -52,7 +52,13 @@ func truncateRunes(s string, max int) string {
 func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
+	if projectID == "" {
+		projectID = argString(args, 0)
+	}
 	platformID := strField(obj, "platform")
+	if platformID == "" {
+		platformID = argString(args, 1)
+	}
 	var platform *platformDef
 	for i := range publishPlatforms {
 		if publishPlatforms[i].ID == platformID {
@@ -305,17 +311,24 @@ func (s *Server) handlePublishCreateRecord(w http.ResponseWriter, args []json.Ra
 func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
+	src := obj
+	if s := argString(args, 0); s != "" {
+		id = s
+		if p := argObject(args, 1); p != nil {
+			src = p
+		}
+	}
 	current, err := s.getPublishRecord(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
 		return
 	}
 	status := current.Status
-	if v, ok := obj["status"].(string); ok {
+	if v, ok := src["status"].(string); ok {
 		status = v
 	}
 	publishedURL := current.PublishedURL
-	if v, ok := obj["publishedUrl"]; ok {
+	if v, ok := src["publishedUrl"]; ok {
 		if s2, ok := v.(string); ok {
 			publishedURL = &s2
 		} else if v == nil {
@@ -323,7 +336,7 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 		}
 	}
 	publishedAt := current.PublishedAt
-	if v, ok := obj["publishedAt"]; ok {
+	if v, ok := src["publishedAt"]; ok {
 		if s2, ok := v.(string); ok {
 			publishedAt = &s2
 		} else if v == nil {
@@ -331,12 +344,12 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 		}
 	}
 	metrics := string(current.Metrics)
-	if raw, ok := obj["metrics"]; ok {
+	if raw, ok := src["metrics"]; ok {
 		data, _ := json.Marshal(raw)
 		metrics = string(data)
 	}
 	notes := current.ReviewNotes
-	if v, ok := obj["reviewNotes"].(string); ok {
+	if v, ok := src["reviewNotes"].(string); ok {
 		notes = v
 	}
 	if _, err := s.Store.DB.Exec(
@@ -352,6 +365,13 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 func (s *Server) handlePublishConfirm(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
+	src := obj
+	if s := argString(args, 0); s != "" {
+		id = s
+		if p := argObject(args, 1); p != nil {
+			src = p
+		}
+	}
 	current, err := s.getPublishRecord(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
@@ -360,7 +380,7 @@ func (s *Server) handlePublishConfirm(w http.ResponseWriter, args []json.RawMess
 	// confirm = mark published with the supplied url/metrics/notes when present
 	patch := map[string]any{"status": "published"}
 	for _, key := range []string{"publishedUrl", "publishedAt", "metrics", "reviewNotes", "externalId"} {
-		if v, ok := obj[key]; ok {
+		if v, ok := src[key]; ok {
 			patch[key] = v
 		}
 	}

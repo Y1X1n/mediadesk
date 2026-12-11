@@ -66,7 +66,7 @@ function metricsToForm(record: PublishRecordDto): MetricsForm {
 }
 
 export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): ReactNode {
-  const { activeProjectId, activeProject, projects, setActiveProjectId } = useApp();
+  const { activeProjectId, activeProject, projects, setActiveProjectId, setPage } = useApp();
   const toast = useToast();
 
   const [tab, setTab] = useState<PublishTab>('wechat');
@@ -693,6 +693,11 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             description="从工作台进入项目，或在下方直接选择。"
             action={
               <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+                {projects.length === 0 ? (
+                  <Button variant="primary" size="sm" onClick={() => setPage('workspace')}>
+                    去新建第一个项目
+                  </Button>
+                ) : null}
                 {projects.slice(0, 6).map((project) => (
                   <Button
                     key={project.id}

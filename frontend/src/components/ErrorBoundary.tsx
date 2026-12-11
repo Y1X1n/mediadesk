@@ -17,6 +17,17 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[MediaDesk] 渲染层异常', error, info.componentStack);
+    // Stale chunk after an app restart/rebuild: the in-memory index points
+    // at lazy chunks that no longer exist. Auto-reload once per 30s window
+    // so a long-lived window recovers without manual refresh.
+    if (/Failed to fetch dynamically imported module|Importing a module script failed/i.test(error.message)) {
+      const key = 'mediadesk.chunk-reload-at';
+      const last = Number(window.sessionStorage.getItem(key) ?? '0');
+      if (Date.now() - last > 30000) {
+        window.sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    }
   }
 
   override render(): ReactNode {

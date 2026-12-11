@@ -138,7 +138,15 @@ func medianOf(values []int64) *int64 {
 func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
+	if id == "" {
+		id = argString(args, 0)
+	}
 	metric := strFieldDef(obj, "metric", "views")
+	if len(args) > 1 {
+		if m := argString(args, 1); m != "" {
+			metric = m
+		}
+	}
 	creator, err := s.getCreator(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")

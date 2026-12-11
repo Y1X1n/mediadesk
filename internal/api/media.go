@@ -395,10 +395,22 @@ func (s *Server) saveAsrCues(assetID string, cues []SubtitleCue, provider, timin
 func (s *Server) handleMediaSaveSubtitles(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	assetID := strField(obj, "assetId")
+	if assetID == "" {
+		// frontend form: setCover(projectId, assetId)
+		assetID = argString(args, 1)
+		if assetID == "" {
+			assetID = argString(args, 0)
+		}
+	}
+	if assetID == "" {
+		assetID = argString(args, 0)
+	}
 	var cues []SubtitleCue
 	if raw, ok := obj["cues"]; ok {
 		data, _ := json.Marshal(raw)
 		_ = json.Unmarshal(data, &cues)
+	} else if len(args) > 1 {
+		_ = json.Unmarshal(args[1], &cues)
 	}
 	asset, err := s.saveAsrCues(assetID, cues, "manual", "manual")
 	if err != nil {
@@ -672,7 +684,13 @@ func (s *Server) handleMediaAbortTranscribe(w http.ResponseWriter, args []json.R
 func (s *Server) handleMediaOpenPath(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
+	if projectID == "" {
+		projectID = argString(args, 0)
+	}
 	relPath := strField(obj, "relPath")
+	if relPath == "" {
+		relPath = argString(args, 1)
+	}
 	project, err := s.getProject(projectID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")

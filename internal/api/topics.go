@@ -160,6 +160,12 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 func (s *Server) handleTopicsAssign(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	refID, collectionID := strField(obj, "referenceId"), strField(obj, "collectionId")
+	if refID == "" {
+		refID = argString(args, 0)
+	}
+	if collectionID == "" {
+		collectionID = argString(args, 1)
+	}
 	if _, err := s.getReference(refID); err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
@@ -176,9 +182,17 @@ func (s *Server) handleTopicsAssign(w http.ResponseWriter, args []json.RawMessag
 
 func (s *Server) handleTopicsRemove(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
+	collectionID := strField(obj, "collectionId")
+	if collectionID == "" {
+		collectionID = argString(args, 1)
+	}
+	refID := strField(obj, "referenceId")
+	if refID == "" {
+		refID = argString(args, 0)
+	}
 	_, err := s.Store.DB.Exec(
 		`DELETE FROM topic_collection_items WHERE collection_id = ? AND reference_id = ?`,
-		strField(obj, "collectionId"), strField(obj, "referenceId"))
+		collectionID, refID)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
