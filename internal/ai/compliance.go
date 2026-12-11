@@ -2,12 +2,80 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
+	"unicode/utf8"
 )
 
-var complianceTerms = []string{
-	"根治", "特效", "百分百", "100%", "第一名", "唯一", "永久", "立竿见影", "包治",
-	"无效退款", "稳赚", "躺赚", "暴富", "最强", "顶级", "官方推荐",
+// Platform-rule lexicon groups (see docs/NEW-MEDIA-SOP.md): absolute claims,
+// credential/professional claims, engagement bait, and off-platform
+// diversion. Categories map to《抖音创作者管理规范》/《小红书社区公约》
+// redline families; severity drives frontend highlighting only.
+type complianceGroup struct {
+	category     string
+	severity     string
+	terms        []string
+	replacements map[string]string
+}
+
+var complianceGroups = []complianceGroup{
+	{
+		category: "绝对化/风险用语",
+		severity: "medium",
+		terms: []string{
+			"根治", "特效", "百分百", "100%", "第一名", "唯一", "永久", "立竿见影", "包治",
+			"无效退款", "稳赚", "躺赚", "暴富", "最强", "顶级", "官方推荐",
+		},
+		replacements: map[string]string{
+			"根治": "改善", "特效": "见效", "百分百": "很大程度", "100%": "几乎全部",
+			"第一名": "排名靠前", "唯一": "少有", "永久": "长期", "立竿见影": "较快见效",
+			"包治": "针对性改善", "无效退款": "不承诺退款结果", "稳赚": "有机会获益",
+			"躺赚": "省力获益", "暴富": "快速增收", "最强": "很强", "顶级": "优质",
+			"官方推荐": "受到推荐",
+		},
+	},
+	{
+		category: "资质/专业声称",
+		severity: "high",
+		terms: []string{
+			"保证收益", "稳赚不赔", "荐股", "包治百病", "药到病除", "包过", "无副作用",
+		},
+		replacements: map[string]string{
+			"保证收益": "可能带来收益", "稳赚不赔": "存在不确定性", "荐股": "分享思路",
+			"包治百病": "针对性改善", "药到病除": "因人而异", "包过": "争取通过",
+			"无副作用": "副作用因人而异",
+		},
+	},
+	{
+		category: "诱导互动",
+		severity: "medium",
+		terms: []string{
+			"点赞关注", "一键三连", "关注我不迷路", "转发抽奖", "长按点赞", "求关注", "点个关注",
+		},
+		replacements: map[string]string{},
+	},
+	{
+		category: "站外导流",
+		severity: "high",
+		terms: []string{
+			"加微信", "加我微信", "私信我领", "扫码领取", "私聊我", "加好友", "薇信",
+		},
+		replacements: map[string]string{
+			"加微信": "平台内咨询", "加我微信": "平台内咨询", "私信我领": "私信咨询",
+			"扫码领取": "领取", "私聊我": "私信我", "加好友": "关注我", "薇信": "私信",
+		},
+	},
+}
+
+var complianceHighTerms = map[string]bool{
+	"根治": true, "包治": true, "百分百": true, "100%": true, "无效退款": true,
+}
+
+// diversionPatterns catch contact details the term list cannot enumerate.
+var diversionPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`1[3-9]\d{9}`),
+	regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*[a-zA-Z][a-zA-Z0-9_-]{3,}`),
+	regexp.MustCompile(`(?i)(微信|vx|v信|qq)\s*[:：]?\s*\d{5,}`),
 }
 
 // ComplianceHit is one lexicon hit in scanned copy, shaped for the
@@ -24,56 +92,87 @@ type ComplianceHit struct {
 	Source          string `json:"source"`
 }
 
-var complianceSafeReplacements = map[string]string{
-	"根治": "改善", "特效": "见效", "百分百": "很大程度", "100%": "几乎全部",
-	"第一名": "排名靠前", "唯一": "少有", "永久": "长期", "立竿见影": "较快见效",
-	"包治": "针对性改善", "无效退款": "不承诺退款结果", "稳赚": "有机会获益",
-	"躺赚": "省力获益", "暴富": "快速增收", "最强": "很强", "顶级": "优质",
-	"官方推荐": "受到推荐",
+type rawComplianceHit struct {
+	start, end  int
+	text        string
+	category    string
+	severity    string
+	replacement string
+	isRegex     bool
 }
 
-var complianceHighSeverity = map[string]bool{
-	"根治": true, "包治": true, "百分百": true, "100%": true, "无效退款": true,
-}
-
-// ScanComplianceHits scans text for absolute/risky marketing claims.
-// Start/End are rune indices; hits are sorted by start with sequential ids.
+// ScanComplianceHits scans text for platform-rule violations.
+// Start/End are rune indices; hits are sorted by start, non-overlapping,
+// with sequential ids.
 func ScanComplianceHits(text string) []ComplianceHit {
 	runes := []rune(text)
-	type rawHit struct {
-		start, end int
-		term       string
-	}
-	raw := []rawHit{}
-	for _, term := range complianceTerms {
-		termRunes := []rune(term)
-		for i := 0; i+len(termRunes) <= len(runes); i++ {
-			match := true
-			for j := range termRunes {
-				if runes[i+j] != termRunes[j] {
-					match = false
-					break
+	raw := []rawComplianceHit{}
+	for _, group := range complianceGroups {
+		for _, term := range group.terms {
+			termRunes := []rune(term)
+			for i := 0; i+len(termRunes) <= len(runes); i++ {
+				match := true
+				for j := range termRunes {
+					if runes[i+j] != termRunes[j] {
+						match = false
+						break
+					}
+				}
+				if match {
+					severity := group.severity
+					if complianceHighTerms[term] {
+						severity = "high"
+					}
+					raw = append(raw, rawComplianceHit{
+						start: i, end: i + len(termRunes), text: term,
+						category: group.category, severity: severity,
+						replacement: group.replacements[term],
+					})
+					i += len(termRunes) - 1
 				}
 			}
-			if match {
-				raw = append(raw, rawHit{start: i, end: i + len(termRunes), term: term})
-				i += len(termRunes) - 1
-			}
 		}
 	}
-	sort.Slice(raw, func(i, j int) bool { return raw[i].start < raw[j].start })
+	for _, pattern := range diversionPatterns {
+		for _, loc := range pattern.FindAllStringIndex(text, -1) {
+			start := utf8.RuneCountInString(text[:loc[0]])
+			end := utf8.RuneCountInString(text[:loc[1]])
+			raw = append(raw, rawComplianceHit{
+				start: start, end: end, text: text[loc[0]:loc[1]],
+				category: "站外导流", severity: "high",
+				replacement: "删除联系方式，引导平台内咨询", isRegex: true,
+			})
+		}
+	}
+	sort.Slice(raw, func(i, j int) bool {
+		if raw[i].start != raw[j].start {
+			return raw[i].start < raw[j].start
+		}
+		return (raw[j].end - raw[j].start) < (raw[i].end - raw[i].start)
+	})
 	hits := []ComplianceHit{}
-	for idx, h := range raw {
-		severity := "medium"
-		if complianceHighSeverity[h.term] {
-			severity = "high"
+	lastEnd := -1
+	for _, h := range raw {
+		if h.start < lastEnd {
+			continue // overlapping hit already kept (earlier start wins)
+		}
+		lastEnd = h.end
+		reason := ""
+		if h.isRegex {
+			reason = fmt.Sprintf("疑似联系方式「%s」，平台禁止站外导流", h.text)
+		} else if h.category == "站外导流" {
+			reason = fmt.Sprintf("命中导流表述「%s」，改为平台内私信咨询", h.text)
+		} else if h.category == "诱导互动" {
+			reason = fmt.Sprintf("命中诱导互动话术「%s」，删去后用自然提问引导互动", h.text)
+		} else if h.category == "资质/专业声称" {
+			reason = fmt.Sprintf("命中资质/效果声称「%s」，改为有依据的平实表述", h.text)
+		} else {
+			reason = fmt.Sprintf("命中风险词「%s」，改为可验证的平实表述", h.text)
 		}
 		hits = append(hits, ComplianceHit{
-			ID: fmt.Sprintf("c%d", idx), Start: h.start, End: h.end,
-			MatchedText: h.term, Category: "绝对化/风险用语", Severity: severity,
-			Reason:          fmt.Sprintf("命中风险词「%s」，改为可验证的平实表述", h.term),
-			SafeReplacement: complianceSafeReplacements[h.term],
-			Source:          "local",
+			ID: fmt.Sprintf("c%d", len(hits)), Start: h.start, End: h.end,
+			MatchedText: h.text, Category: h.category, Severity: h.severity,
+			Reason: reason, SafeReplacement: h.replacement, Source: "local",
 		})
 	}
 	return hits

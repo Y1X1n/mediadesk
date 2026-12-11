@@ -103,13 +103,109 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [recordNotes, setRecordNotes] = useState('');
   const [analysis, setAnalysis] = useState<ReviewAnalysisDto | null>(null);
   const [showCreateRecord, setShowCreateRecord] = useState(false);
+  const [preflightChecks, setPreflightChecks] = useState<Record<string, boolean>>({});
+  const [scanHitCount, setScanHitCount] = useState<number | null>(null);
+  const [scanBusy, setScanBusy] = useState(false);
   const [newRecordPlatform, setNewRecordPlatform] = useState('douyin');
   const [newRecordUrl, setNewRecordUrl] = useState('');
 
   const selectedRecord = records.find((record) => record.id === selectedRecordId) ?? null;
+
   const imageAssets = mediaAssets.filter(
     (asset) => asset.kind === 'image' || asset.kind === 'cover',
   );
+
+  const runPreflightScan = async (): Promise<void> => {
+    if (activeProjectId === null) {
+      toast.notify('先选择项目，再 scanning 当前文案。', 'error');
+      return;
+    }
+    setScanBusy(true);
+    try {
+      const text =
+        tab === 'wechat'
+          ? `${wechatTitle}\n${wechatDigest}`
+          : (activeProject?.title ?? '');
+      const result = await unwrap(
+        window.mediadesk.copy.scan({ projectId: activeProjectId, text }),
+      );
+      setScanHitCount(result.hits.length);
+      if (result.hits.length > 0) {
+        toast.notify(`合规扫描发现 ${result.hits.length} 处风险，发布前请到短视频文案页处理。`, 'info');
+      } else {
+        toast.notify('合规扫描通过。', 'success');
+      }
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setScanBusy(false);
+    }
+  };
+
+  const preflight = ((): Array<{ key: string; label: string; status: 'ok' | 'warn' | 'none'; hint: string }> => {
+    const platformWindows: Record<string, { label: string; hours: [number, number][] }> = {
+      douyin: { label: '抖音', hours: [[12, 13], [19, 21]] },
+      xiaohongshu: { label: '小红书', hours: [[10, 11], [21, 23]] },
+      wechat: { label: '公众号', hours: [[18, 20]] },
+      channels: { label: '视频号', hours: [[18, 22]] },
+      bilibili: { label: 'B站', hours: [[18, 22]] },
+    };
+    const currentPlatform = tab === 'wechat' ? 'wechat' : platformId;
+    const win = platformWindows[currentPlatform];
+    const hourNow = new Date().getHours();
+    const inWindow = win ? win.hours.some(([a, b]) => hourNow >= a && hourNow < b) : false;
+    const titleText = tab === 'wechat' ? wechatTitle : (activeProject?.title ?? '');
+    const titleLimit = currentPlatform === 'xiaohongshu' ? 20 : currentPlatform === 'wechat' ? 64 : 55;
+    const titleLen = [...titleText].length;
+    const coverReady =
+      tab === 'wechat' ? coverAssetId.length > 0 : publishVideo !== null || imageAssets.length > 0;
+    const previewReady = tab === 'wechat' ? rendered !== null : platformResult !== null;
+    return [
+      {
+        key: 'title',
+        label: `标题（${titleLen}/${titleLimit} 字）`,
+        status: titleLen === 0 ? 'none' : titleLen <= titleLimit ? 'ok' : 'warn',
+        hint: titleLen === 0 ? '还没拟标题' : titleLen <= titleLimit ? '长度在平台建议内' : '超出建议长度，容易被截断',
+      },
+      {
+        key: 'cover',
+        label: '封面图',
+        status: coverReady ? 'ok' : 'none',
+        hint: coverReady ? '封面已备好' : '还没选封面图',
+      },
+      {
+        key: 'window',
+        label: `发布时间窗口（${win?.label ?? currentPlatform}）`,
+        status: inWindow ? 'ok' : 'warn',
+        hint: inWindow
+          ? '现在处于高峰时段'
+          : `建议 ${win ? win.hours.map(([a, b]) => `${a}:00-${b}:00`).join('、') : '按粉丝活跃时段'}`,
+      },
+      {
+        key: 'scan',
+        label: '合规扫描',
+        status: scanHitCount === null ? 'none' : scanHitCount === 0 ? 'ok' : 'warn',
+        hint:
+          scanHitCount === null
+            ? '点右侧按钮扫描当前文案'
+            : scanHitCount === 0
+              ? '未发现风险词'
+              : `发现 ${scanHitCount} 处风险`,
+      },
+      {
+        key: 'ai-label',
+        label: 'AI 生成标注（如适用）',
+        status: preflightChecks['ai-label'] ? 'ok' : 'none',
+        hint: '小红书等平台要求 AI 生成内容主动标注，发布前确认文案/封面已标注',
+      },
+      {
+        key: 'preview',
+        label: '预览确认',
+        status: previewReady ? 'ok' : preflightChecks['preview'] ? 'ok' : 'none',
+        hint: previewReady ? '已生成预览' : '在手机端预览一次版式与封面裁剪',
+      },
+    ];
+  })();
 
   const prepareVideo = useCallback(async () => {
     if (activeProjectId === null) {
@@ -607,6 +703,56 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
           </>
         )}
       </div>
+
+      {tab === 'review' ? null : (
+        <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-preflight">
+          <div className="card-body">
+            <div className="row-between">
+              <span className="card-title">发布终检</span>
+              <Button variant="secondary" size="sm" disabled={scanBusy} onClick={() => void runPreflightScan()}>
+                {scanBusy ? '扫描中…' : '一键合规扫描'}
+              </Button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
+              {preflight.map((item) => (
+                <div key={item.key} className="row" style={{ justifyContent: 'space-between' }}>
+                  <span className="text-sm">
+                    <span
+                      className={item.status === 'ok' ? 'is-success' : item.status === 'warn' ? '' : 'muted'}
+                      style={
+                        item.status === 'ok'
+                          ? { color: 'var(--success, #2f9e44)', fontWeight: 600 }
+                          : item.status === 'warn'
+                            ? { color: 'var(--warning, #f08c00)', fontWeight: 600 }
+                            : { color: 'var(--text-muted)' }
+                      }
+                    >
+                      {item.status === 'ok' ? '✓ ' : item.status === 'warn' ? '! ' : '○ '}
+                    </span>
+                    {item.label}
+                    <span className="text-xs muted" style={{ marginLeft: 8 }}>
+                      {item.hint}
+                    </span>
+                  </span>
+                  {item.key === 'ai-label' || item.key === 'preview' ? (
+                    <label className="text-xs">
+                      <input
+                        type="checkbox"
+                        data-testid={`preflight-${item.key}`}
+                        checked={preflightChecks[item.key] === true}
+                        onChange={(event) => {
+                          setPreflightChecks((current) => ({ ...current, [item.key]: event.target.checked }));
+                        }}
+                      />{' '}
+                      已确认
+                    </label>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="page-canvas" style={{ display: 'flex', minHeight: 0 }}>
         {tab === 'wechat' ? (
