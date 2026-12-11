@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   EditPlanDto,
-  JianyingExportDto,
   MediaAssetDto,
   MediaToolsStatusDto,
   ProjectDto,
@@ -128,8 +127,6 @@ export function MediaEditPage(): ReactNode {
   const [preferences, setPreferences] = useState('前置高潮钩子，切掉卡壳与废话，总时长 45-75 秒');
   const [plan, setPlan] = useState<PlanClipDraft[] | null>(null);
   const [planSynopsis, setPlanSynopsis] = useState('');
-  const [copyToDraftRoot, setCopyToDraftRoot] = useState(false);
-  const [exportResult, setExportResult] = useState<JianyingExportDto | null>(null);
 
   const selected = assets.find((asset) => asset.id === selectedId) ?? null;
   const imageAssets = useMemo(
@@ -180,7 +177,6 @@ export function MediaEditPage(): ReactNode {
       return;
     }
     setPlan(null);
-    setExportResult(null);
     void loadAssets(activeProjectId);
   }, [activeProjectId, loadAssets]);
 
@@ -522,43 +518,6 @@ export function MediaEditPage(): ReactNode {
     }
   };
 
-  const exportJianying = async (): Promise<void> => {
-    if (activeProjectId === null) {
-      return;
-    }
-    setBusy('export');
-    try {
-      if (plan !== null) {
-        const saved = await savePlanAdjustments();
-        if (saved === null) {
-          return;
-        }
-      }
-      const result = await unwrap(
-        window.mediadesk.media.exportJianying(activeProjectId, copyToDraftRoot),
-      );
-      setExportResult(result);
-      await refreshProjects();
-      toast.notify(
-        `剪映草稿已导出：${result.exportRelPath}（${result.segmentCount} 个片段）`,
-        'success',
-      );
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const pickJianyingRoot = async (): Promise<void> => {
-    try {
-      const next = await unwrap(window.mediadesk.media.pickJianyingRoot());
-      setStatus(next);
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    }
-  };
-
   const headerActions = (
     <>
       <Button
@@ -627,12 +586,7 @@ export function MediaEditPage(): ReactNode {
   const toolSummary =
     status === null
       ? '工具状态载入中'
-      : [
-          status.tools.ffprobePath !== null ? 'ffprobe 已检测' : 'ffprobe 未检测',
-          status.tools.configuredJianyingRoot ??
-            status.tools.detectedJianyingRoot ??
-            '剪映草稿目录未配置',
-        ].join(' · ');
+      : [status.tools.ffprobePath !== null ? 'ffprobe 已检测' : 'ffprobe 未检测'].join(' · ');
 
   return (
     <div
@@ -1053,82 +1007,6 @@ export function MediaEditPage(): ReactNode {
                         </Button>
                       </div>
                     )}
-                    <div className="export-panel">
-                      <div className="card-title">剪映专业版草稿导出</div>
-                      <div className="text-xs muted">
-                        始终导出到项目 exports/jianying_&lt;时间戳&gt;；无 FFmpeg 也能生成纯 JSON
-                        草稿。
-                      </div>
-                      <div className="row">
-                        <label className="row text-xs">
-                          <input
-                            type="checkbox"
-                            checked={copyToDraftRoot}
-                            disabled={
-                              status === null ||
-                              (status.tools.configuredJianyingRoot === null &&
-                                status.tools.detectedJianyingRoot === null)
-                            }
-                            onChange={(event) => setCopyToDraftRoot(event.target.checked)}
-                          />
-                          同时复制到剪映草稿目录
-                        </label>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => void pickJianyingRoot()}
-                        >
-                          选择剪映草稿目录
-                        </Button>
-                      </div>
-                      <div className="text-xs muted">
-                        当前目录：
-                        {status?.tools.configuredJianyingRoot ??
-                          status?.tools.detectedJianyingRoot ??
-                          '未检测到（可选）'}
-                      </div>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        data-testid="jianying-export"
-                        disabled={busy === 'export'}
-                        onClick={() => void exportJianying()}
-                      >
-                        {busy === 'export' ? '导出中…' : '导出剪映草稿'}
-                      </Button>
-                      {exportResult === null ? null : (
-                        <div className="export-result" data-testid="export-result">
-                          <div className="text-xs">
-                            已导出：{exportResult.exportRelPath} · {exportResult.segmentCount}{' '}
-                            个片段
-                          </div>
-                          {exportResult.copiedToDraftRoot ? (
-                            <div className="text-xs muted">
-                              已复制到：{exportResult.draftRootPath ?? ''}
-                            </div>
-                          ) : null}
-                          {exportResult.warnings.length > 0 ? (
-                            <div className="text-xs" style={{ color: 'var(--warning)' }}>
-                              {exportResult.warnings.join('；')}
-                            </div>
-                          ) : null}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              if (activeProjectId !== null) {
-                                void window.mediadesk.media.openPath(
-                                  activeProjectId,
-                                  exportResult.exportRelPath,
-                                );
-                              }
-                            }}
-                          >
-                            打开导出目录
-                          </Button>
-                        </div>
-                      )}
-                    </div>
                   </div>
                 ) : null}
               </div>

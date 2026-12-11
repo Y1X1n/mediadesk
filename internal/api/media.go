@@ -131,14 +131,6 @@ func (s *Server) configuredYtdlpPath() string {
 	return ""
 }
 
-func (s *Server) jianyingRoot() string {
-	var v string
-	if ok, _ := s.Store.GetSetting("jianying.draftRoot", &v); ok {
-		return v
-	}
-	return ""
-}
-
 func (s *Server) toolsStatus() map[string]any {
 	ffmpegPath, ffprobePath := detectTools()
 	detectedYtdlp := ""
@@ -152,25 +144,12 @@ func (s *Server) toolsStatus() map[string]any {
 			ytdlpPath = configuredYtdlp
 		}
 	}
-	// jianying detected root (common mac/win locations, existence-checked)
-	detectedJianying := ""
-	for _, candidate := range []string{
-		filepath.Join(homeDirPath(), "Movies/JianyingPro/User Data/Projects/com.lveditor.draft"),
-		filepath.Join(homeDirPath(), "Movies/CapCut/User Data/Projects/com.lveditor.draft"),
-	} {
-		if _, err := os.Stat(candidate); err == nil {
-			detectedJianying = candidate
-			break
-		}
-	}
 	tools := map[string]any{
-		"ffmpegPath":             nilIfEmpty(ffmpegPath),
-		"ffprobePath":            nilIfEmpty(ffprobePath),
-		"ytdlpPath":              nilIfEmpty(ytdlpPath),
-		"detectedYtdlpPath":      nilIfEmpty(detectedYtdlp),
-		"configuredYtdlpPath":    nilIfEmpty(configuredYtdlp),
-		"detectedJianyingRoot":   nilIfEmpty(detectedJianying),
-		"configuredJianyingRoot": nilIfEmpty(s.jianyingRoot()),
+		"ffmpegPath":          nilIfEmpty(ffmpegPath),
+		"ffprobePath":         nilIfEmpty(ffprobePath),
+		"ytdlpPath":           nilIfEmpty(ytdlpPath),
+		"detectedYtdlpPath":   nilIfEmpty(detectedYtdlp),
+		"configuredYtdlpPath": nilIfEmpty(configuredYtdlp),
 	}
 	return map[string]any{"tools": tools, "asr": s.asrInfo()}
 }
@@ -192,32 +171,6 @@ func (s *Server) handleMediaToolsStatus(w http.ResponseWriter) {
 }
 
 func (s *Server) handleMediaRefreshTools(w http.ResponseWriter) {
-	writeOK(w, s.toolsStatus())
-}
-
-func (s *Server) handleMediaPickJianyingRoot(w http.ResponseWriter, args []json.RawMessage) {
-	path := ""
-	if len(args) > 0 {
-		var v string
-		if json.Unmarshal(args[0], &v) == nil {
-			path = v
-		} else if obj := argObject(args, 0); obj != nil {
-			path = strField(obj, "path")
-		}
-	}
-	if strings.TrimSpace(path) == "" {
-		s.writeErr(w, "ERR_UNSUPPORTED", "系统目录选择对话框将在发布里程碑接入；当前可通过 saveYtdlpPath 同类参数传入绝对路径。")
-		return
-	}
-	if err := s.Store.SetSetting("jianying.draftRoot", path); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	writeOK(w, s.toolsStatus())
-}
-
-func (s *Server) handleMediaClearJianyingRoot(w http.ResponseWriter) {
-	_ = s.Store.SetSetting("jianying.draftRoot", "")
 	writeOK(w, s.toolsStatus())
 }
 

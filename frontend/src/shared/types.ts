@@ -560,8 +560,6 @@ export interface MediaToolsInfoDto {
   ytdlpPath: string | null;
   detectedYtdlpPath: string | null;
   configuredYtdlpPath: string | null;
-  detectedJianyingRoot: string | null;
-  configuredJianyingRoot: string | null;
 }
 
 export interface ChannelPlatformDto {
@@ -723,16 +721,6 @@ export interface EditPlanDto {
   clips: EditPlanClipDto[];
 }
 
-export interface JianyingExportDto {
-  exportRelPath: string;
-  absoluteDir: string;
-  draftName: string;
-  copiedToDraftRoot: boolean;
-  draftRootPath: string | null;
-  trackCounts: { video: number; audio: number; text: number };
-  segmentCount: number;
-  warnings: string[];
-}
 
 export interface WechatThemeDto {
   id: string;
@@ -1704,14 +1692,8 @@ export interface MediadeskApi {
     plan(projectId: string, preferences: string): Promise<IpcResult<EditPlanDto>>;
     readPlan(projectId: string): Promise<IpcResult<EditPlanDto | null>>;
     savePlan(projectId: string, plan: EditPlanDto): Promise<IpcResult<EditPlanDto>>;
-    exportJianying(
-      projectId: string,
-      copyToDraftRoot: boolean,
-    ): Promise<IpcResult<JianyingExportDto>>;
     toolsStatus(): Promise<IpcResult<MediaToolsStatusDto>>;
     refreshTools(): Promise<IpcResult<MediaToolsStatusDto>>;
-    pickJianyingRoot(): Promise<IpcResult<MediaToolsStatusDto>>;
-    clearJianyingRoot(): Promise<IpcResult<MediaToolsStatusDto>>;
     openPath(projectId: string, relPath: string): Promise<IpcResult<{ opened: boolean }>>;
   };
   publish: {
@@ -1871,11 +1853,8 @@ export const IPC = {
   mediaPlan: 'media:plan',
   mediaReadPlan: 'media:read-plan',
   mediaSavePlan: 'media:save-plan',
-  mediaExportJianying: 'media:export-jianying',
   mediaToolsStatus: 'media:tools-status',
   mediaRefreshTools: 'media:refresh-tools',
-  mediaPickJianyingRoot: 'media:pick-jianying-root',
-  mediaClearJianyingRoot: 'media:clear-jianying-root',
   mediaOpenPath: 'media:open-path',
   publishThemes: 'publish:themes',
   publishWechatInfo: 'publish:wechat-info',

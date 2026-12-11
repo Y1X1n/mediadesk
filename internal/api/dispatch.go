@@ -364,16 +364,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaReadPlan(w, args)
 	case "media.savePlan":
 		s.handleMediaSavePlan(w, args)
-	case "media.exportJianying":
-		s.handleMediaExportJianying(w, args)
 	case "media.toolsStatus":
 		s.handleMediaToolsStatus(w)
 	case "media.refreshTools":
 		s.handleMediaRefreshTools(w)
-	case "media.pickJianyingRoot":
-		s.handleMediaPickJianyingRoot(w, args)
-	case "media.clearJianyingRoot":
-		s.handleMediaClearJianyingRoot(w)
 	case "media.openPath":
 		s.handleMediaOpenPath(w, args)
 	case "writing.variants":

@@ -1306,50 +1306,6 @@ export function SettingsPage(): ReactNode {
                   </Button>
                 </div>
               </div>
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">剪映专业版草稿目录</div>
-                  <div className="settings-row-desc">
-                    {mediaStatus?.tools.configuredJianyingRoot ??
-                      mediaStatus?.tools.detectedJianyingRoot ??
-                      '未检测到，可手动选择'}
-                  </div>
-                </div>
-                <div className="row">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          const next = await unwrap(window.mediadesk.media.pickJianyingRoot());
-                          setMediaStatus(next);
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    选择目录
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          const next = await unwrap(window.mediadesk.media.clearJianyingRoot());
-                          setMediaStatus(next);
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    清除
-                  </Button>
-                </div>
-              </div>
             </div>
           </section>
 

@@ -60,7 +60,3 @@ func (s *Server) AIExportPlatform(ctx context.Context, projectID, platform strin
 func (s *Server) AITranscribe(ctx context.Context, assetID string) (any, error) {
 	return s.CallSelfContext(ctx, "media.transcribe", map[string]any{"assetId": assetID})
 }
-
-func (s *Server) AIExportJianying(ctx context.Context, projectID string, copyToDraftRoot bool) (map[string]any, error) {
-	return s.CallSelfContext(ctx, "media.exportJianying", map[string]any{"projectId": projectID, "copyToDraftRoot": copyToDraftRoot})
-}

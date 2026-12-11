@@ -45,7 +45,7 @@ func newTestServer(t *testing.T) (http.Handler, string) {
 	aiSvc := ai.NewService(st, srv.Secrets, userData)
 	aiSvc.Host = ai.HostFuncs{
 		RenderWechat: srv.AIRenderWechat, ExportPlatform: srv.AIExportPlatform,
-		Transcribe: srv.AITranscribe, ExportJianying: srv.AIExportJianying,
+		Transcribe: srv.AITranscribe,
 	}
 	srv.AI = aiSvc
 	return srv.Handler(), workspace

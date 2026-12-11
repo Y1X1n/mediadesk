@@ -129,7 +129,6 @@ func main() {
 		RenderWechat:   srv.AIRenderWechat,
 		ExportPlatform: srv.AIExportPlatform,
 		Transcribe:     srv.AITranscribe,
-		ExportJianying: srv.AIExportJianying,
 	}
 	srv.StartUpdateCheck()
 	if err := collectorSvc.StartBridge(); err != nil {

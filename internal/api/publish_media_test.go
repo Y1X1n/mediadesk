@@ -3,7 +3,6 @@ package api
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -169,7 +168,7 @@ func FindChromeForTest() string {
 	return ""
 }
 
-func TestMediaImportTranscribeAndJianying(t *testing.T) {
+func TestMediaImportTranscribe(t *testing.T) {
 	handler, workspace := newTestServer(t)
 	project := createProjectViaAPI(t, handler, "媒体项目")
 	projectID, _ := project["id"].(string)
@@ -228,21 +227,6 @@ func TestMediaImportTranscribeAndJianying(t *testing.T) {
 		t.Fatalf("srt file not written: %v", err)
 	}
 
-	// jianying export (fake video has no duration -> 5s placeholder clip)
-	env = call(t, handler, "media.exportJianying", map[string]any{"projectId": projectID, "copyToDraftRoot": false})
-	jy := mustData(t, env)
-	draftPath := filepath.Join(jy["absoluteDir"].(string), "draft_content.json")
-	data, err := os.ReadFile(draftPath)
-	if err != nil {
-		t.Fatalf("draft_content missing: %v", err)
-	}
-	var draft map[string]any
-	if json.Unmarshal(data, &draft) != nil {
-		t.Fatal("draft_content not JSON")
-	}
-	if _, err := os.Stat(filepath.Join(jy["absoluteDir"].(string), "materials", "clip.mp4")); err != nil {
-		t.Fatalf("draft materials missing: %v", err)
-	}
 }
 
 func TestMediaTranscribeWhisperMock(t *testing.T) {

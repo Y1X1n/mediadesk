@@ -19,7 +19,6 @@ type HostFuncs struct {
 	RenderWechat   func(ctx context.Context, projectID, themeID string) (map[string]any, error)
 	ExportPlatform func(ctx context.Context, projectID, platform string) (map[string]any, error)
 	Transcribe     func(ctx context.Context, assetID string) (any, error)
-	ExportJianying func(ctx context.Context, projectID string, copyToDraftRoot bool) (map[string]any, error)
 }
 
 type Service struct {
