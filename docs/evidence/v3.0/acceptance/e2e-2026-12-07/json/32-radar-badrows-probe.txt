@@ -1,3 +1,0 @@
-$ mdesk radar import --account acc_repair --file inputs/badrows.csv --root . --json
-{"ok":true,"command":"radar import","version":"0.1.0","data":{"accountId":"acc_repair","added":0,"updated":0,"duplicate":0,"failed":[{"line":2,"reason":"followers 必须是非负整数或留空"},{"line":3,"reason":"source_item_id 与 canonical_url 至少提供一个"}],"total":2,"batchId":"imp_6f2c49ad"},"warnings":[]}
-EXIT=0

@@ -1,4 +1,0 @@
-$ mdesk account init --id acc_repair --mode 1 --name 社区修理站 --role 社区维修员 --audience 同城居民  --root .
-警告: master_template 目录不存在：templates/acc_repair_master（S3 前可为空）
-已创建账号 acc_repair（Mode-1）
-EXIT=0

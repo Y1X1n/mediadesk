@@ -1,3 +1,0 @@
-source,source_item_id,canonical_url,author,title,published_at,observed_at,followers,likes,saves,plays,license,usage_scope
-user_import,repair_001,https://example.com/repair/001,社区修理站,十分钟修好旧台灯,2026-11-20T08:00:00.000Z,2026-12-06T10:00:00.000Z,800,120,30,5000,user_authorized,internal_reference
-user_import,repair_002,https://example.com/repair/002,社区修理站,为什么修灯前先借出一盏灯,2026-11-25T09:30:00.000Z,2026-12-06T10:05:00.000Z,,60,12,2200,user_authorized,internal_reference

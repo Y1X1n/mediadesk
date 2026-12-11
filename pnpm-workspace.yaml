@@ -1,7 +1,0 @@
-packages:
-  - packages/*
-
-# pnpm 生命周期脚本审批：仅 Vite/esbuild 构建需要
-allowBuilds:
-  esbuild: true
-  protobufjs: true

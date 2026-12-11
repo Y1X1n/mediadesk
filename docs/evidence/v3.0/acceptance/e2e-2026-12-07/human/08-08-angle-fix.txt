@@ -1,6 +1,0 @@
-$ mdesk angle extract --account acc_repair --reference ref_6c552583 --segments inputs/segments-fix.json --save  --root .
-参考 ref_6c552583 提取候选角度 2 个
-  1. 用「这盏旧台灯十分钟就修好了」建立可信度（受众：本地生活类账号受众；定位：time）
-  2. 用「换掉老化的开关，重新接线，灯就亮了」建立可信度（受众：本地生活类账号受众；定位：time）
-已保存角度：ang_a300b0a1, ang_9b501a60
-EXIT=0

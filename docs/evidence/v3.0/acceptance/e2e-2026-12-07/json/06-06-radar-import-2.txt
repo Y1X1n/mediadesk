@@ -1,2 +1,0 @@
-$ mdesk radar import --account acc_repair --file inputs/references.csv --json --root .
-EXIT=0

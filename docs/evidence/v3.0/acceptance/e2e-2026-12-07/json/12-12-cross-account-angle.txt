@@ -1,2 +1,0 @@
-$ mdesk angle extract --account acc_other --reference ref_2836615f --segments inputs/segments-borrow.json --json --root .
-EXIT=1

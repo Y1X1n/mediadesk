@@ -1,8 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Sprint 1 任务树与 Issue 清单
-    url: https://github.com/Y1X1n/mediadesk/blob/main/docs/TASKS.md
-    about: 查看 Issue 编号、依赖、DoD 映射与分支约定
-  - name: 开发规范与验收清单
-    url: https://github.com/Y1X1n/mediadesk/blob/main/docs/DEV_SPEC.md
-    about: 提交前请对照 §11 审查清单与 Sprint 1 DoD

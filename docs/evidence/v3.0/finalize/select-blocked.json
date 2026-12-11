@@ -1,1 +1,0 @@
-{"ok":false,"command":"script version","version":"0.1.0","error":{"code":"MD_SCRIPT_FACT_REVIEW_REQUIRED","message":"已确认事实被改动，需人工复核","remediation":"核对事实后使用 --confirm-facts 重新选定","details":{"version_id":"sv_0178cd82","changes":[{"fact":"今天卖了 30 份","missing_numbers":["30"]}]}},"warnings":[]}

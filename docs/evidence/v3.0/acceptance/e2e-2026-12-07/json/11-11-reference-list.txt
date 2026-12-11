@@ -1,4 +1,0 @@
-$ MEDIADESK_OFFLINE=1 mdesk reference list --account acc_repair --low-fan --root . --json
-{"ok":false,"command":"reference","version":"0.1.0","error":{"code":"MD_USAGE","message":"命令用法错误: unknown command 'reference'","remediation":"运行 mdesk --help 查看可用命令与参数","details":{"commanderCode":"commander.unknownCommand"}},"warnings":[]}
-[MD_USAGE] 命令用法错误: unknown command 'reference'
-EXIT=2

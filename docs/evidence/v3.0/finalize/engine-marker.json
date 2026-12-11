@@ -1,9 +1,0 @@
-{
-  "verified_at": "2026-12-07",
-  "cli_offline": {
-    "engine": "fixture",
-    "offline": true,
-    "generated": 3
-  },
-  "note": "MEDIADESK_OFFLINE=1 或 MEDIADESK_SCRIPT_FIXTURE=1 → fixture 引擎；否则 LlmScriptEngine 读取 config/providers.json（provider 无关）；未配置 → MD_CFG_MISSING 明确拒绝，不静默回退"
-}

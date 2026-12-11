@@ -1,3 +1,0 @@
-$ mdesk delivery read --account acc_other --sheet 20261207_144817_ed9a  --root .
-错误 [MD_DIRECTOR_NOT_FOUND]: 制片单不存在或不可读
-EXIT=1

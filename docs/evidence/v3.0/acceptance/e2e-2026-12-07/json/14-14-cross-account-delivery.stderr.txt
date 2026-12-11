@@ -1,2 +1,0 @@
-[MD_DIRECTOR_NOT_FOUND] 制片单不存在或不可读
-EXIT=1
