@@ -1,6 +1,12 @@
 package api
 
-import "testing"
+import (
+	"math"
+	"testing"
+	"time"
+
+	"mediadesk-go/internal/store"
+)
 
 func i64p(v int64) *int64 { return &v }
 
@@ -63,5 +69,64 @@ func TestComputeCreatorOutliersBaseline(t *testing.T) {
 	computeCreatorOutliers(few)
 	if few[1].OutlierScore != nil {
 		t.Fatal("baseline <5 must not score")
+	}
+}
+
+func TestTopicScoreDims(t *testing.T) {
+	published := time.Now().Add(-24 * time.Hour).UTC().Format(time.RFC3339)
+	r := Reference{
+		Views: i64p(20000), Fans: i64p(1000), Likes: i64p(1000), Comments: i64p(99), Collects: i64p(200),
+		PublishedAt: &published, ObservedAt: published,
+		ContentText: "短内容",
+	}
+	computeReferenceMetrics(&r)
+	if r.TopicDemand == nil || *r.TopicDemand != 60 {
+		t.Fatalf("demand=%v want 60", r.TopicDemand)
+	}
+	if r.TopicTimeliness == nil || *r.TopicTimeliness != 100 {
+		t.Fatalf("timeliness=%v want 100", r.TopicTimeliness)
+	}
+	if r.TopicSpread == nil || *r.TopicSpread != 85 {
+		t.Fatalf("spread=%v want 85", r.TopicSpread)
+	}
+	if r.TopicCost == nil || *r.TopicCost != 95 {
+		t.Fatalf("cost=%v want 95", r.TopicCost)
+	}
+	wantTotal := (60*0.25 + 100*0.20 + 85*0.25 + 95*0.10) / 0.80
+	if r.TopicScore == nil || math.Abs(*r.TopicScore-wantTotal) > 0.001 {
+		t.Fatalf("topicScore=%v want %v", r.TopicScore, wantTotal)
+	}
+}
+
+func TestTopicMatchFromAccountPersona(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := store.NowISO()
+	if _, err := st.DB.Exec(
+		`INSERT INTO accounts (id, slug, name, mode, role_desc, audience, tone_style, catchphrases_json, taboo_words_json, learned_notes, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"acc-1", "acc-1", "美食号", "general", "家常菜教程", "上班族", "亲切口语", "[]", "[]", "", now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(
+		`INSERT INTO references_items (id, account_id, source, title, author, observed_at, content_text, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		"ref-1", "acc-1", "manual", "上班族的家常菜教程", "美食号", now, "上班族家常菜，十分钟搞定晚餐，亲切口语讲解步骤", now, now); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Store: st}
+	ref, err := srv.getReference("ref-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ref.TopicMatch == nil || *ref.TopicMatch <= 0 {
+		t.Fatalf("expected positive topic match, got %v", ref.TopicMatch)
+	}
+	if ref.TopicScore == nil {
+		t.Fatal("topic score must be finalized after match")
 	}
 }

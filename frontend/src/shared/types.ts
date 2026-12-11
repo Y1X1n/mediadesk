@@ -413,6 +413,13 @@ export interface ReferenceDto {
   lowFanScore: number | null;
   engageRate: number | null;
   collectRate: number | null;
+  accountId: string | null;
+  topicScore: number | null;
+  topicDemand: number | null;
+  topicTimeliness: number | null;
+  topicSpread: number | null;
+  topicMatch: number | null;
+  topicCost: number | null;
 }
 
 export interface RadarFilterDto {
@@ -1637,6 +1644,7 @@ export interface MediadeskApi {
       collectionId?: string;
       analysis?: TopicAnalysisFilterDto;
       keyword?: string;
+      sort?: string;
     }): Promise<IpcResult<TopicItemDto[]>>;
     assign(referenceId: string, collectionId: string): Promise<IpcResult<{ assigned: boolean }>>;
     todayPicks(): Promise<IpcResult<TodayPicksDto>>;

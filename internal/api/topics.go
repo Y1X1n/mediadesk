@@ -106,7 +106,11 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 	case "pending":
 		topicConds = append(topicConds, "deconstruct_json IS NULL", "comment_analysis_json IS NULL")
 	}
-	refs, err := s.queryReferencesWhere(strings.Join(topicConds, " AND "), nil, 2000, 0)
+	orderBy := ""
+	if obj := argObject(args, 0); obj != nil && strField(obj, "sort") == "topicscore" {
+		orderBy = referenceSortOrder("topicscore")
+	}
+	refs, err := s.queryReferencesWhere(strings.Join(topicConds, " AND "), nil, 2000, 0, orderBy)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return

@@ -33,6 +33,7 @@ export function MyTopicsPage(): ReactNode {
   const [collections, setCollections] = useState<TopicCollectionDto[]>([]);
   const [collectionId, setCollectionId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<TopicAnalysisFilterDto>('all');
+  const [topicSort, setTopicSort] = useState<'latest' | 'topicscore'>('latest');
   const [keyword, setKeyword] = useState('');
   const [items, setItems] = useState<TopicItemDto[]>([]);
   const [newName, setNewName] = useState('');
@@ -96,6 +97,7 @@ export function MyTopicsPage(): ReactNode {
           ...(collectionId === null ? {} : { collectionId }),
           analysis,
           ...(keyword.trim().length === 0 ? {} : { keyword: keyword.trim() }),
+          ...(topicSort === 'latest' ? {} : { sort: topicSort }),
         }),
       );
       setItems(rows);
@@ -105,7 +107,7 @@ export function MyTopicsPage(): ReactNode {
     } finally {
       setLoading(false);
     }
-  }, [analysis, collectionId, keyword, toast]);
+  }, [analysis, collectionId, keyword, toast, topicSort]);
 
   useEffect(() => {
     void loadCollections();
@@ -235,6 +237,17 @@ export function MyTopicsPage(): ReactNode {
                 </option>
               ))}
             </select>
+            <select
+              className="select"
+              style={{ width: 130, height: 30 }}
+              value={topicSort}
+              data-testid="topics-sort"
+              aria-label="选题排序"
+              onChange={(event) => setTopicSort(event.target.value as 'latest' | 'topicscore')}
+            >
+              <option value="latest">最新入库</option>
+              <option value="topicscore">选题评分最高</option>
+            </select>
             <span className="text-xs muted">共 {items.length} 条 · 缺失指标显示 —
             </span>
             <Button
@@ -311,6 +324,18 @@ export function MyTopicsPage(): ReactNode {
                       );
                     })}
                   </div>
+                  {item.topicScore !== null ? (
+                    <div className="text-xs muted" data-testid={`topic-score-${item.id}`}>
+                      <span className={`badge${item.topicScore >= 70 ? ' is-accent' : ''}`}>
+                        选题分 {Math.round(item.topicScore)}
+                      </span>{' '}
+                      需求 {item.topicDemand === null ? '—' : Math.round(item.topicDemand)} · 时效{' '}
+                      {item.topicTimeliness === null ? '—' : Math.round(item.topicTimeliness)} · 传播{' '}
+                      {item.topicSpread === null ? '—' : Math.round(item.topicSpread)} · 匹配{' '}
+                      {item.topicMatch === null ? '—' : Math.round(item.topicMatch)} · 成本{' '}
+                      {item.topicCost === null ? '—' : Math.round(item.topicCost)}
+                    </div>
+                  ) : null}
                   <div className="topic-stats">
                     <div>
                       <span>粉</span>
