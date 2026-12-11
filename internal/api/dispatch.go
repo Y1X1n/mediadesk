@@ -260,6 +260,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleRadarImportSearch(w, args)
 	case "radar.toggleStar":
 		s.handleRadarToggleStar(w, args)
+	case "radar.playbookDiagnose":
+		s.handleRadarPlaybookDiagnose(w, args)
+	case "radar.generateViralCopy":
+		s.handleRadarGenerateViralCopy(w, args)
 	case "discover.columns":
 		s.handleDiscoverColumns(w)
 	case "discover.list":

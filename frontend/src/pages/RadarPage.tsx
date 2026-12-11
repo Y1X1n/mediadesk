@@ -7,6 +7,7 @@ import type {
   DeepseekToolsInfoDto,
   ReferenceDto,
   ReferenceSourceDto,
+  PlaybookVerdictDto,
 } from '../shared/types';
 import { formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
@@ -49,7 +50,7 @@ const EMPTY_ANGLE_DRAFT: AngleDraft = {
 };
 
 export function RadarPage(): ReactNode {
-  const { refreshProjects, openStudio, setPage } = useApp();
+  const { refreshProjects, openStudio, setPage, navigateToBreakdown } = useApp();
   const toast = useToast();
 
   const [references, setReferences] = useState<ReferenceDto[]>([]);
@@ -75,6 +76,8 @@ export function RadarPage(): ReactNode {
   const [searchPicked, setSearchPicked] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [angleDraft, setAngleDraft] = useState<AngleDraft | null>(null);
+  const [playbook, setPlaybook] = useState<PlaybookVerdictDto[] | null>(null);
+  const [viralProduct, setViralProduct] = useState('');
 
   const [sort, setSort] = useState('latest');
 
@@ -157,6 +160,8 @@ export function RadarPage(): ReactNode {
   const selectReference = (reference: ReferenceDto): void => {
     setSelected(reference);
     setAngles([]);
+    setPlaybook(null);
+    setViralProduct('');
     void loadAngles(reference.id);
   };
 
@@ -199,6 +204,59 @@ export function RadarPage(): ReactNode {
       const list = await unwrap(window.mediadesk.deconstruct.extractAngles(selected.id));
       setAngles(list);
       toast.notify(`已提取 ${list.length} 个可复用角度。`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runPlaybook = async (): Promise<void> => {
+    if (selected === null) return;
+    setBusy('playbook');
+    try {
+      const result = await unwrap(window.mediadesk.radar.playbookDiagnose({ referenceId: selected.id }));
+      setPlaybook(result.verdicts);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const generateViralCopy = async (): Promise<void> => {
+    if (selected === null) return;
+    setBusy('viral');
+    try {
+      const result = await unwrap(
+        window.mediadesk.radar.generateViralCopy({
+          referenceId: selected.id,
+          ...(viralProduct.trim().length === 0 ? {} : { productContext: viralProduct.trim() }),
+        }),
+      );
+      await refreshProjects();
+      toast.notify('爆款文案已生成并写入新项目主稿。', 'success');
+      openStudio(result.projectId);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runDeepBreakdown = async (): Promise<void> => {
+    if (selected === null) return;
+    setBusy('deep');
+    try {
+      const result = await unwrap(window.mediadesk.breakdown.runBatch({ referenceIds: [selected.id] }));
+      const first = result.results[0];
+      if (first && first.ok) {
+        const updated = await unwrap(window.mediadesk.radar.get(selected.id));
+        setSelected(updated);
+        toast.notify('深度拆解完成，结构已落库。', 'success');
+      } else {
+        toast.notify(`深度拆解失败：${first?.error ?? '未知错误'}`, 'error');
+      }
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -630,6 +688,125 @@ export function RadarPage(): ReactNode {
               ) : (
                 <DeconstructView result={selected.deconstruct} />
               )}
+            </div>
+
+            <div className="radar-section">
+              <div className="radar-section-head">
+                <span className="card-title">深度拆解框架</span>
+                <span className="row">
+                  {selected.deepBreakdown ? (
+                    <Button variant="ghost" size="sm" onClick={() => navigateToBreakdown(selected.id)}>
+                      查看全文报告
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="radar-deep-breakdown"
+                    disabled={busy === 'deep'}
+                    onClick={() => void runDeepBreakdown()}
+                  >
+                    {busy === 'deep' ? '拆解中…' : selected.deepBreakdown ? '重新深度拆解' : '一键深度拆解'}
+                  </Button>
+                </span>
+              </div>
+              {(() => {
+                const deep = selected.deepBreakdown as {
+                  structure?: Array<{ label: string; summary: string; technique: string }>;
+                } | null;
+                const structure = deep?.structure ?? [];
+                return structure.length === 0 ? (
+                  <div className="text-xs muted" style={{ lineHeight: 1.8 }}>
+                    尚未深度拆解。深度拆解会产出带阶段与句式的完整结构骨架，是下面生成爆款文案的依据。
+                  </div>
+                ) : (
+                  <div className="text-xs" style={{ lineHeight: 1.9 }}>
+                    {structure.map((seg) => (
+                      <div key={seg.label}>
+                        <b>{seg.label}</b>：{seg.summary}
+                        {seg.technique ? <span className="muted">（句式：{seg.technique}）</span> : null}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="radar-section">
+              <div className="radar-section-head">
+                <span className="card-title">投流规则诊断</span>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="radar-playbook"
+                  disabled={busy === 'playbook'}
+                  onClick={() => void runPlaybook()}
+                >
+                  {busy === 'playbook' ? '诊断中…' : '运行规则诊断'}
+                </Button>
+              </div>
+              {playbook === null ? (
+                <div className="text-xs muted" style={{ lineHeight: 1.8 }}>
+                  用短视频投流 playbook 规则逐项体检这条素材：黄金 3 秒钩子、转化点、低粉验证、互动率、时效与学习期、多创意角度、AI 真人感。
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {playbook.map((v) => (
+                    <div key={v.id} className="text-xs" data-testid={`playbook-${v.id}`}>
+                      <span
+                        className="badge"
+                        style={
+                          v.verdict === 'pass'
+                            ? { background: 'var(--md-ok-soft)', color: 'var(--md-ok)' }
+                            : v.verdict === 'fail'
+                              ? { background: 'var(--md-danger-soft)', color: 'var(--md-danger)' }
+                              : v.verdict === 'warn'
+                                ? { background: 'var(--md-warn-soft)', color: 'var(--md-warn)' }
+                                : undefined
+                        }
+                      >
+                        {v.verdict === 'pass' ? '通过' : v.verdict === 'warn' ? '注意' : v.verdict === 'fail' ? '不合格' : '未知'}
+                      </span>{' '}
+                      <b>{v.title}</b>
+                      <div className="muted">{v.evidence}</div>
+                      <div>{v.advice}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="radar-section">
+              <div className="radar-section-head">
+                <span className="card-title">生成爆款文案</span>
+              </div>
+              <div className="text-xs muted" style={{ lineHeight: 1.8, marginBottom: 8 }}>
+                按上方拆解框架生成可直接口播的复刻文案：前 3 秒抛卖点、保留阶段节奏、结尾转化动作，生成后打开创作室主稿。
+              </div>
+              <input
+                className="input"
+                data-testid="radar-viral-product"
+                placeholder="你的产品/门店（可选，如：xx 手机维修店）"
+                value={viralProduct}
+                onChange={(event) => setViralProduct(event.target.value)}
+              />
+              <div className="row" style={{ marginTop: 8 }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="radar-generate-viral"
+                  disabled={
+                    busy === 'viral' ||
+                    (selected.deconstruct === null && selected.deepBreakdown === null)
+                  }
+                  onClick={() => void generateViralCopy()}
+                >
+                  {busy === 'viral' ? '生成中…' : '一键生成爆款文案'}
+                </Button>
+                {selected.deconstruct === null && selected.deepBreakdown === null ? (
+                  <span className="text-xs muted">先完成拆解（简单或深度任一）再生成</span>
+                ) : null}
+              </div>
             </div>
 
             <div className="radar-section">

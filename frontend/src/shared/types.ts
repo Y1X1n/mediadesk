@@ -1165,6 +1165,14 @@ export interface BreakdownSummaryDto {
   sourceUrl: string | null;
   updatedAt: string;
 }
+export interface PlaybookVerdictDto {
+  id: string;
+  title: string;
+  verdict: 'pass' | 'warn' | 'fail' | 'unknown';
+  evidence: string;
+  advice: string;
+}
+
 export interface TodayOutlierWorkDto {
   id: string;
   title: string;
@@ -1712,6 +1720,12 @@ export interface MediadeskApi {
     search(query: string, count?: number): Promise<IpcResult<DeepseekSearchItemDto[]>>;
     importSearch(items: DeepseekSearchItemDto[]): Promise<IpcResult<ImportStatsDto>>;
     toggleStar(id: string): Promise<IpcResult<ReferenceDto>>;
+    playbookDiagnose(input: { referenceId: string }): Promise<
+      IpcResult<{ verdicts: PlaybookVerdictDto[]; counts: Record<string, number> }>
+    >;
+    generateViralCopy(input: { referenceId: string; productContext?: string }): Promise<
+      IpcResult<{ projectId: string; text: string; frameworkSource: string }>
+    >;
   };
   deconstruct: {
     run(
