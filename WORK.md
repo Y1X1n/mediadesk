@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 33 完成：设置页分页签重构 + 模型发现/管理；抖音/Anthropic 登录按用户要求不再跟进）
+- **当前活动里程碑**：无（里程碑 34 完成：按 HanaAgent 复刻供应商设置（分组列表/凭据分区/Headers/用量台账）；抖音/Anthropic 登录按用户要求不再跟进）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -49,6 +49,7 @@
 - [x] 里程碑 31：供应商结构改造全部完成（方案 `docs/PRD-PROVIDER.md`，借鉴 HanaAgent 四层结构、clean-room 自有 Go）：P0 薄定义+注册表搬迁（协议改名、OAuth flow 查表、金测守恒）+ P1 compat 分发器（通用清理 + DeepSeek reasoner 模块，chat/utility 双模式金测）+ P2 生图能力查表与 `models.provider_overrides` 覆盖层（端点替换/隐藏供应商，catalog 统一合并，设置页入口）+ P3 文件式供应商定义（`<UserData>/provider-defs/*.json`，优先级 内置>文件>自定义，协议白名单/禁 OAuth 声明/mtime 缓存）；secrets/models.default/custom_providers 形状零改动；临时工作区冒烟：file 定义注册、隐藏/端点覆盖/清除、ghost 与坏 URL 拒绝全对；真实库重启冒烟 catalog 与 testProvider openai-codex 正常（2026-12-11 验收通过）
 - [x] 里程碑 32：形状对账补漏 + AI 路径实机验证（用户指示登录事项暂放一边，先做别的）：复现并修复 `script.save` 前后端入参形状脱节——前端发单对象 `{projectId, content, ...}`（StudioPage/ShortVideoCopyPage 的保存路径），后端按双参取参导致「项目不存在」，创作室手动保存实际不可用；handler 改为双形状兼容并加单对象表单回归测试（同类 `argString(args,0)` 站点审计：accounts.update/testProvider/logout/diagnose 等均已有兜底，无同类问题）；临时工作区 + 真实 Codex 凭据实测全链路：breakdown.runFromText 23s 出 4 阶段报告、frameworks.fromBreakdown 沉淀成功、copy.scan 四命中、copy.score 真实评分（27/待打磨）、copy.optimize 优化并复评 71 分且主稿落盘；`make package` 刷新分发 zip（build/MediaDesk-5.2.0-mac.zip，6.8M，含 install.sh/启动器）（2026-12-11 验收通过）
 - [x] 里程碑 33：设置页重构（学 HanaAgent 模型设置：主从布局 + 模型发现 + 表单补协议）：11 个板块收敛为 4 个分页签（模型服务/外部工具/连接与集成/工作区，面板常驻 DOM 仅 hidden 切换）；厂商与密钥改主从布局（左供应商列表分组排序、右详情面板：凭据/OAuth/端点覆盖/隐藏全保留）；详情内新增模型管理（chips 增删、手动添加、自动发现）；后端新增 `settings.discoverModels`（按协议拉 /models，Codex 如实报错）与覆盖层整表替换 `models` 字段，自定义供应商表单新增 API 协议选择（后端校验 + 注册表生效，旧数据默认 openai-completions）；`make check` 全绿，真实库冒烟 catalog/discover 错误路径正常（2026-12-11 验收通过）
+- [x] 里程碑 34：复刻 HanaAgent 供应商设置界面（用户指示原样复刻、自有代码重写）：左栏分组列表（OAuth订阅/已配置/待接入/已隐藏，状态点+模型计数）+ 右详情按 Hana 分区（凭据与连接：OAuth 块、API Key 显示切换、Headers 文本域、Base URL、协议行、测试连接；模型区：已添加行列表、搜索拉取发现、手动添加）；后端补齐：自定义 Headers 全链路（三来源、凭据类头过滤、五处客户端生效）、迁移 v10 `provider_usage` 用量表 + Complete 统一落账 + `settings.usageLedger` 台账、catalog 输出 protocol/headers；未复刻项：单模型元数据编辑（context/能力图标）与未保存钥匙测连；临时库冒烟：Headers 保存/凭据头拒绝/testProvider 落账（codex 1 次 13 tokens）全对，真实库已迁移 v10（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（exit 0）+ 临时工作区 serve 冒烟（127.0.0.1:17699）：analytics CSV 导入 2 行/xlsx 拒绝提示、copy.scan 命中根治/百分百/第一名并 applyFixes 替换落盘、topics/cards/frameworks/projects 删除路径、frameworks create→update→get→delete、radar.importUrl 真实抓取、discover.sync 抖音源拉取 50 条；真实工作区只读冒烟：breakdown.list/frameworks.list(8)/materials.status 正常；未配置 AI 时 breakdown.runFromText/copy.score 优雅报错（非 ERR_UNSUPPORTED）
