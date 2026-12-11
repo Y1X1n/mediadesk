@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/numparse"
 )
 
 //go:embed extractors.js
@@ -69,87 +70,12 @@ func decodeInto[T any](raw json.RawMessage) (T, error) {
 }
 
 func countMetric(value any) *int64 {
-	if value == nil {
-		return nil
-	}
-	s, ok := value.(string)
-	if !ok {
-		if f, ok := value.(float64); ok {
-			v := int64(f)
-			return &v
-		}
-		return nil
-	}
-	s = strings.TrimSpace(strings.ReplaceAll(s, ",", ""))
-	mult := int64(1)
-	switch {
-	case strings.HasSuffix(s, "万") || strings.HasSuffix(s, "億") || strings.HasSuffix(s, "亿"):
-		mult = 10000
-		s = s[:len(s)-len("万")]
-		if strings.HasSuffix(s, "億") || strings.HasSuffix(s, "亿") {
-			mult = 100000000
-		}
-	case strings.HasSuffix(s, "w") || strings.HasSuffix(s, "W"):
-		mult = 10000
-		s = s[:len(s)-1]
-	case strings.HasSuffix(s, "k") || strings.HasSuffix(s, "K"):
-		mult = 1000
-		s = s[:len(s)-1]
-	case strings.HasSuffix(s, "m") || strings.HasSuffix(s, "M"):
-		mult = 1000000
-		s = s[:len(s)-1]
-	}
-	var f float64
-	if _, err := fmt.Sscan(s, &f); err != nil {
-		return nil
-	}
-	v := int64(f * float64(mult))
-	return &v
+	return numparse.Truncate(value)
 }
 
 func parseCountToken(text string) *int64 {
-	cleaned := strings.ReplaceAll(text, ",", "")
-	// take leading numeric token with optional unit
-	end := 0
-	for end < len(cleaned) {
-		c := cleaned[end]
-		if (c >= '0' && c <= '9') || c == '.' {
-			end++
-			continue
-		}
-		break
-	}
-	if end == 0 {
-		return nil
-	}
-	numPart := cleaned[:end]
-	rest := strings.TrimSpace(cleaned[end:])
-	mult := int64(1)
-	unit := ""
-	if len(rest) > 0 {
-		r := []rune(rest)
-		unit = string(r[0])
-	}
-	switch strings.ToLower(unit) {
-	case "万", "億", "亿", "w":
-		mult = 10000
-		if unit == "億" || unit == "亿" {
-			mult = 100000000
-		}
-	case "k":
-		mult = 1000
-	case "m":
-		mult = 1000000
-	}
-	var f float64
-	if _, err := fmt.Sscan(numPart, &f); err != nil {
-		return nil
-	}
-	v := int64(f * float64(mult))
-	return &v
+	return numparse.LeadingToken(text)
 }
-
-// ---------- Douyin ----------
 
 type douyinSnapshot struct {
 	Error     string                   `json:"error"`

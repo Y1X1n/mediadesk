@@ -48,3 +48,25 @@ func TestLabelNumberGolden(t *testing.T) {
 		t.Fatal("missing label number must be nil")
 	}
 }
+
+func TestTruncateGolden(t *testing.T) {
+	expectInt(t, Truncate("1.5亿"), 150000000) // 亿 fix (was 15000 in the old switch)
+	expectInt(t, Truncate("1.2万"), 12000)
+	expectInt(t, Truncate("10万+"), 10) // Sscan tolerance: trailing junk ignored, no suffix applied
+	expectInt(t, Truncate(987.6), 987) // truncating, unlike Compact rounding
+	expectInt(t, Truncate("2.5k"), 2500)
+	if Truncate("abc") != nil || Truncate(nil) != nil || Truncate("") != nil {
+		t.Fatal("garbage must be nil")
+	}
+}
+
+func TestLeadingTokenGolden(t *testing.T) {
+	expectInt(t, LeadingToken("1.2万播放"), 12000)
+	expectInt(t, LeadingToken("1.5亿观看"), 150000000)
+	expectInt(t, LeadingToken("3456"), 3456)
+	expectInt(t, LeadingToken("2.5k粉丝"), 2500)
+	expectInt(t, LeadingToken("3.9万"), 39000)
+	if LeadingToken("abc123") != nil || LeadingToken("") != nil {
+		t.Fatal("non-numeric leading token must be nil")
+	}
+}

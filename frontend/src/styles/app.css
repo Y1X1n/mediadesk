@@ -3301,3 +3301,12 @@ a {
   flex-direction: column;
   gap: 10px;
 }
+
+/* List virtualization: browser-native content-visibility skips offscreen
+   row rendering/layout for long discover/radar lists (rows keep an
+   intrinsic estimate so scroll height stays stable). */
+.material-row,
+.radar-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}

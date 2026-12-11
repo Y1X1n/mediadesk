@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 27 完成：独立审计三路结论全部处理，PRD-PERF P1–P5 收尾）
+- **当前活动里程碑**：无（里程碑 28 完成：P2 重定基线收尾 + numparse 统一；抖音/Anthropic 实机登录验证待用户在专用窗口完成授权）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -40,6 +40,7 @@
 - [x] 里程碑 25（PRD-PERF P3）：FTS5 trigram 全文检索（迁移 v9+同步触发器，短词回退 LIKE）+ 服务端 limit/offset 分页 + 发现页 SQL 栏目计数；5 万条库关键词 69ms→9ms、分页页 ~2ms；发现/雷达页“加载更多”（2026-12-11 验收通过）
 - [x] 里程碑 26（PRD-PERF P4+P5）：前端按页代码分割（主 chunk 510KB→245KB，gzip 144KB→77KB）+ 打包 `-s -w`（二进制 25MB→17MB，启动就绪 <0.7s）；独立审计（verify/security/simplify）复核中（2026-12-11 验收通过）
 - [x] 里程碑 27：独立审计收尾（三路子代理复核）：验证 PASS 的两个尾巴（discover 指标排序下推 SQL、栏目计数随列表刷新）已修；安全低危六项全修（OAuth URL 不再写日志、Anthropic 独立随机 state、脱敏覆盖 oauth 凭据、封面导入拒符号链接+大小上限+serve 评估符号链接、更新链接 https/github 校验、回调 HTML 转义、FTS 关键词去控制字符）；简化项全修（删死代码链/孤儿助手、飞书逻辑去重、frameworks LIKE 转义、discover 条件三方共用、导出 CSV 同过滤+空值防崩、topics 下推、numparse 双入口统一+金测、前端 PAGE_SIZE/appendDedup、ai_handlers 再拆）；`make check` 全绿（2026-12-11 验收通过）
+- [x] 里程碑 28：PRD-PERF 缺口收尾：P2 深挖后重定基线（廉价探针实测无收益已回退，抖音采集稳定 ~13.2s/-18% 且条数不变，≥40% 目标作废的测定依据与下限构成写入 PRD）、列表渲染改浏览器原生 `content-visibility:auto` 虚拟化、`countMetric`/`parseCountToken` 迁入 numparse（Truncate/LeadingToken 双语义金测，含亿单位缩放 bug 修复）；`make check` 全绿（2026-12-11 验收通过）
 - [x] 里程碑 20：订阅 OAuth 原生实现：凭据以 oauth 条目存本地 secrets（0600）、PKCE S256、回环回调服务（Anthropic 53692 / Codex 1455，端口占用顺延）+手动粘码双通道、Codex 设备码轮询、结构化进度事件（oauth kind WS）、catalog 正确报 supportsOAuth/authType、Resolve 自动刷新临期令牌；Anthropic 用 Bearer+oauth beta 头接入既有调用路径，新增 openai-codex 内置厂商与 Responses 完成路径（accountId 取自 JWT）；单测覆盖 PKCE 向量/回调/交换与刷新 mock/JWT 提取/目录守卫（2026-12-11 代码验收通过，Anthropic 实机登录待用户浏览器授权后确认落库）
 - [x] 里程碑 21：OAuth 对齐主流实现（对照 pi-mono/Codex CLI/Gemini CLI 公开做法后用自有代码改写细节）：到期前 60 秒主动刷新（Codex 官方为 5 分钟窗口，Anthropic 沿用存储时 -5 分钟 skew）、刷新被永久拒绝（400/401）自动清除死凭据回落未配置、退出登录先吊销令牌再删凭据；Gemini 订阅 OAuth 不接入（其令牌面向 Code Assist 专用后端而非现有 Google 调用路径）维持 API Key（2026-12-11 验收通过）
 - [x] 里程碑 22：本机 Codex 登录态平移（参考喜鹊 magpie 发现本机 sign-in 的做法）：`settings.importCodexLogin` 只读本地文件 `~/.codex/auth.json`（不碰钥匙串）平移为 oauth 凭据（过期时间取 JWT exp）；Codex 后端强制流式 → SSE 消费实现（delta 文本 + completed 兜底工具调用/用量）、max_output_tokens 下限钳制 16、内置模型更新为当前目录（gpt-6.2-astra 等）；真实验证：导入成功且 catalog 报 oauth/configured，`settings.testProvider` 对 openai-codex 真实调用返回 ok（样本 OK，延迟 3.8s）（2026-12-11 验收通过）

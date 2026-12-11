@@ -5,6 +5,7 @@
 package numparse
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -99,4 +100,91 @@ func LabelNumber(text, label string) *int64 {
 		return nil
 	}
 	return Compact(after[1])
+}
+
+// Truncate parses a messy metric cell tolerantly: suffix magnitude is
+// stripped when present, then the leading float is scanned and the result
+// truncates toward zero (collectors' original countMetric semantics).
+// Note: includes the 亿 multiplier fix (the original suffix switch checked
+// 万 first and mis-scaled 亿 values by 10000x).
+func Truncate(input any) *int64 {
+	if input == nil {
+		return nil
+	}
+	if s, ok := input.(string); !ok {
+		if f, ok := input.(float64); ok {
+			v := int64(f)
+			return &v
+		}
+		return nil
+	} else {
+		s = strings.TrimSpace(strings.ReplaceAll(s, ",", ""))
+		mult := int64(1)
+		switch {
+		case strings.HasSuffix(s, "亿"), strings.HasSuffix(s, "億"):
+			mult = 100000000
+			s = strings.TrimSuffix(strings.TrimSuffix(s, "亿"), "億")
+		case strings.HasSuffix(s, "万"):
+			mult = 10000
+			s = strings.TrimSuffix(s, "万")
+		case strings.HasSuffix(s, "w"), strings.HasSuffix(s, "W"):
+			mult = 10000
+			s = s[:len(s)-1]
+		case strings.HasSuffix(s, "k"), strings.HasSuffix(s, "K"):
+			mult = 1000
+			s = s[:len(s)-1]
+		case strings.HasSuffix(s, "m"), strings.HasSuffix(s, "M"):
+			mult = 1000000
+			s = s[:len(s)-1]
+		}
+		var f float64
+		if _, err := fmt.Sscan(s, &f); err != nil {
+			return nil
+		}
+		v := int64(f * float64(mult))
+		return &v
+	}
+}
+
+// LeadingToken parses a leading numeric token with an optional magnitude
+// unit from the start of text ("1.2万播放" -> 12000), truncating.
+func LeadingToken(text string) *int64 {
+	cleaned := strings.ReplaceAll(text, ",", "")
+	end := 0
+	for end < len(cleaned) {
+		c := cleaned[end]
+		if (c >= '0' && c <= '9') || c == '.' {
+			end++
+			continue
+		}
+		break
+	}
+	if end == 0 {
+		return nil
+	}
+	numPart := cleaned[:end]
+	rest := strings.TrimSpace(cleaned[end:])
+	mult := int64(1)
+	unit := ""
+	if len(rest) > 0 {
+		r := []rune(rest)
+		unit = string(r[0])
+	}
+	switch strings.ToLower(unit) {
+	case "万", "億", "亿", "w":
+		mult = 10000
+		if unit == "億" || unit == "亿" {
+			mult = 100000000
+		}
+	case "k":
+		mult = 1000
+	case "m":
+		mult = 1000000
+	}
+	var f float64
+	if _, err := fmt.Sscan(numPart, &f); err != nil {
+		return nil
+	}
+	v := int64(f * float64(mult))
+	return &v
 }

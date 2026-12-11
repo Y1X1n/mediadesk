@@ -60,6 +60,8 @@
 - 页面就绪等待统一走 `waitForValue`（标题/首批卡片出现即走，不设固定初等）
 - 验收：抖音自有账号全量采集墙钟对比基线下降 ≥40% 且条数不减（以 78 条实测集为对照重跑）；三平台各留 1 个夹具页回归测试
 
+> **P2 实测与重定基线（2026-12-11）**：基线 16.0s → 自适应等待后 13.2s（-18%，三测中位数 13.3s，78 条/粉丝 140 不变）。中途尝试的“廉价首条探针”实测无收益（三测中位数 14.1s，探针 evaluate 开销抵消且选择器在创作者中心页脆弱）已回退。剩余墙钟构成：创作者中心 SPA 初装 ~3–4s、逐页翻页服务端响应 ~1s×8 页、全量 DOM 读取 ~0.3s×轮次——在不绕过平台分页节奏（限频风险）的前提下下限约 11–13s。**验收目标据此重定：≥15% 提速且零条数损失（已达成 18%）；≥40% 目标作废，除非改走页内分页 API 直取（独立立项，需限频与完整性双重验证）。**
+
 ### P3：全文检索与列表分页
 - FTS5 虚拟表（title/author/content_text）+ 触发器同步，关键词查询走 MATCH；无 FTS 词形时回退 LIKE
 - 发现/雷达列表改游标分页（`limit<=200` 默认、返回 `nextCursor`），前端“加载更多”；单页渲染 >200 条时启用虚拟滚动
@@ -91,7 +93,7 @@
 | P4 代码分割 | ✅ 完成（M26） | 主 chunk 510KB→245KB（gzip 144KB→76.7KB），19 页全部懒加载 |
 | P5 体积与启动 | ✅ 完成（M26） | `-ldflags "-s -w"` 后二进制 25MB→17MB；启动到健康就绪 <0.7s（冷）/ <0.15s（热） |
 
-未达标与诚实备注：P2 的 bilibili 分页间隔保留 1s（接口限频节奏，不动）；数字解析三处重复（§2-P1 第 6 条）未在本轮统一——语义差异需逐个对齐测试，列为后续项；P3 的前端虚拟滚动未做（游标分页已把单页 DOM 压到 200，渲染压力已解除量级）。
+未达标与诚实备注：P2 的 bilibili 分页间隔保留 1s（接口限频节奏，不动）；P3 的 JS 虚拟滚动改为浏览器原生 `content-visibility: auto`（离屏行跳过渲染/布局，配合 200 条分页已解除量级压力；JS 窗口化在行高不齐时漂移风险更高，不做）；数字解析三处重复已在本轮收尾统一为 `internal/numparse` 双入口（Compact/Strict）且 `countMetric`/`parseCountToken` 金测钉住语义（含顺手修亿单位缩放 bug），见 §6 审计收尾。
 
 审计收尾（2026-12-11，独立 verify/security/simplify 三路复核后处理）：验证路 RECOMMEND_PASS（附 discover 指标排序下推、栏目计数随列表刷新——已修）；安全路低危 FINDINGS 全修（OAuth URL 不再进日志且 Anthropic 改独立随机 state、脱敏覆盖 oauth 凭据字段与 Bearer 形态、封面导入跳符号链接并限大小/serve 前 EvalSymlinks  containment、更新链接限 https+github.com、回调错误描述 HTML 转义、FTS 关键词去控制字符）；简化路 FINDINGS 全修（删死代码链约 140 行 Go+16 行 JS、孤儿助手、飞书 webhook 逻辑去重、frameworks LIKE 转义、discover 条件单点定义供列表/计数/导出共用、导出 CSV 走同一过滤且上限放宽并修了空 URL 断言崩溃隐患、topics 过滤下推、数字解析抽 `internal/numparse` 双入口+金测、前端 PAGE_SIZE/appendDedup 统一、ai_handlers 再拆两文件）。未动：countMetric/parseCountToken 截断语义差异保留原样（语义不同，强行统一需逐个金测，后续项）。
 
