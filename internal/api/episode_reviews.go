@@ -52,6 +52,17 @@ type EpisodeReviewSummary struct {
 	TopWorks           []map[string]any      `json:"topWorks"`
 	PreviousTotalViews int64                 `json:"previousTotalViews"`
 	DeltaPct           *float64              `json:"deltaPct"`
+	Diagnosis          *ReviewDiagnosis      `json:"diagnosis,omitempty"`
+}
+
+// ReviewDiagnosis is distilled from the short-video-ads-master playbook:
+// lifecycle stage (learning/growth/decay) + creative bottlenecks + advice.
+type ReviewDiagnosis struct {
+	Stage       string   `json:"stage"`
+	StageLabel  string   `json:"stageLabel"`
+	Bottlenecks []string `json:"bottlenecks"`
+	Advice      []string `json:"advice"`
+	DecayRatio  *float64 `json:"decayRatio,omitempty"`
 }
 
 var reviewPlatformLabels = map[string]string{
@@ -310,6 +321,14 @@ func reviewPreviousRows(all []loadedReviewRow, current []ReviewSnapshotRow, mile
 // deterministic summary (thresholds per docs/NEW-MEDIA-SOP.md review rules).
 // EngagementRate is a percent value (e.g. 2.5 means 2.5%).
 func suggestRootCause(summary EpisodeReviewSummary) string {
+	if summary.Diagnosis != nil {
+		switch summary.Diagnosis.Stage {
+		case "decay":
+			return "素材衰减（增速回落）：批量上新变体轮换，不要硬撑单条"
+		case "learning":
+			return "尚在学习期：先不动标题/封面/正文，只维护评论，下个节点再归因"
+		}
+	}
 	if summary.DeltaPct != nil && *summary.DeltaPct <= -30 {
 		return "同比明显下滑：优先排查封面标题与发布时间窗口"
 	}
@@ -346,10 +365,18 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 		return
 	}
 	projectID := strField(obj, "projectId")
+	result, errCode, errMsg := s.generateEpisodeReviewInternal(milestoneDay, projectID, obj["notify"] == true)
+	if errCode != "" {
+		s.writeErr(w, errCode, errMsg)
+		return
+	}
+	writeOK(w, result)
+}
+
+func (s *Server) generateEpisodeReviewInternal(milestoneDay int, projectID string, notify bool) (map[string]any, string, string) {
 	all, err := s.loadReviewSnapshots()
 	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
+		return nil, "ERR_DB", err.Error()
 	}
 	now := time.Now()
 	current := reviewCurrentRows(all, milestoneDay, now)
@@ -358,11 +385,11 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 		if milestoneDay == 0 {
 			msg = "近 7 天没有已发布作品的快照，无法生成周报。"
 		}
-		s.writeErr(w, "ERR_NOT_FOUND", msg)
-		return
+		return nil, "ERR_NOT_FOUND", msg
 	}
 	previous := reviewPreviousRows(all, current, milestoneDay)
 	summary := buildReviewSummary(current, previous, milestoneDay, now)
+	summary.Diagnosis = diagnoseReview(current, all, milestoneDay, summary)
 
 	var aiInsight map[string]any
 	var aiError *string
@@ -388,7 +415,7 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 		}
 	}
 	notified := false
-	if obj["notify"] == true {
+	if notify {
 		var cfg map[string]any
 		webhook := ""
 		if ok, _ := s.Store.GetSetting("feishu.config", &cfg); ok && cfg != nil {
@@ -446,15 +473,14 @@ func (s *Server) handleEpisodeReviewGenerate(w http.ResponseWriter, args []json.
 		`INSERT INTO episode_reviews (id, project_id, milestone_day, summary_json, ai_insight_json, notified_feishu, created_at, root_cause, next_action)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')`,
 		id, projectArg, milestoneDay, string(summaryJSON), insightArg, notifiedInt, nowISO, rootCause); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
+		return nil, "ERR_DB", err.Error()
 	}
-	writeOK(w, map[string]any{
+	return map[string]any{
 		"id": id, "projectId": projectArg, "milestoneDay": milestoneDay,
 		"summary": summary, "aiInsight": aiInsight, "aiError": aiError,
 		"notifiedFeishu": notified, "createdAt": nowISO,
 		"rootCause": rootCause, "nextAction": "", "closedAt": nil,
-	})
+	}, "", ""
 }
 
 func (s *Server) handleEpisodeReviewList(w http.ResponseWriter, args []json.RawMessage) {
@@ -548,4 +574,117 @@ func (s *Server) handleEpisodeReviewUpdate(w http.ResponseWriter, args []json.Ra
 		return
 	}
 	writeOK(w, map[string]any{"updated": true})
+}
+
+// workVelocityDecay compares per-day view velocity in the first 3 days
+// after publish vs later snapshots, aggregated across works. Ratio < 0.4
+// means late velocity collapsed to under 40% of early velocity.
+func workVelocityDecay(all []loadedReviewRow) (float64, bool) {
+	byWork := map[string][]loadedReviewRow{}
+	for _, row := range all {
+		if row.Views == nil || row.Days < 0 {
+			continue
+		}
+		key := row.Platform + ":" + row.PlatformItemID
+		byWork[key] = append(byWork[key], row)
+	}
+	var earlyRate, lateRate float64
+	earlyWorks, lateWorks := 0, 0
+	for _, rows := range byWork {
+		sort.Slice(rows, func(i, j int) bool { return rows[i].Days < rows[j].Days })
+		var earlySum, lateSum, earlyDays, lateDays float64
+		for i := 1; i < len(rows); i++ {
+			dd := float64(rows[i].Days - rows[i-1].Days)
+			if dd <= 0 {
+				continue
+			}
+			dv := float64(*rows[i].Views - *rows[i-1].Views)
+			if dv < 0 {
+				dv = 0
+			}
+			if rows[i-1].Days < 3 {
+				earlySum += dv
+				earlyDays += dd
+			} else {
+				lateSum += dv
+				lateDays += dd
+			}
+		}
+		if earlyDays > 0 {
+			earlyRate += earlySum / earlyDays
+			earlyWorks++
+		}
+		if lateDays > 0 {
+			lateRate += lateSum / lateDays
+			lateWorks++
+		}
+	}
+	if earlyWorks == 0 || lateWorks == 0 || earlyRate <= 0 {
+		return 0, false
+	}
+	return (lateRate / float64(lateWorks)) / (earlyRate / float64(earlyWorks)), true
+}
+
+// diagnoseReview distills the short-video-ads-master playbook into a
+// deterministic stage + bottleneck diagnosis for one review generation.
+func diagnoseReview(current []ReviewSnapshotRow, all []loadedReviewRow, milestoneDay int, summary EpisodeReviewSummary) *ReviewDiagnosis {
+	diag := &ReviewDiagnosis{Bottlenecks: []string{}, Advice: []string{}}
+	ratio, hasDecay := workVelocityDecay(all)
+	if hasDecay {
+		v := ratio
+		diag.DecayRatio = &v
+	}
+	switch milestoneDay {
+	case 1:
+		diag.Stage, diag.StageLabel = "learning", "学习期"
+	case 3:
+		diag.Stage, diag.StageLabel = "growth", "成长期"
+	default:
+		if hasDecay && ratio < 0.4 {
+			diag.Stage, diag.StageLabel = "decay", "衰减期"
+		} else {
+			diag.Stage, diag.StageLabel = "growth", "成长期"
+		}
+	}
+	if milestoneDay == 3 && hasDecay && ratio < 0.4 {
+		diag.Stage, diag.StageLabel = "decay", "衰减期"
+	}
+	// Bottlenecks from deterministic thresholds (same口径 as suggestRootCause).
+	if summary.DeltaPct != nil && *summary.DeltaPct <= -30 {
+		diag.Bottlenecks = append(diag.Bottlenecks, "封面标题/发布时间")
+	}
+	for _, slice := range summary.Platforms {
+		if slice.EngagementRate != nil && *slice.EngagementRate < 2.0 {
+			diag.Bottlenecks = append(diag.Bottlenecks, "开头钩子/互动引导")
+			break
+		}
+	}
+	if summary.TotalViews > 0 && len(summary.TopWorks) > 0 {
+		if topViews, ok := summary.TopWorks[0]["views"].(*int64); ok && topViews != nil {
+			if float64(*topViews)/float64(summary.TotalViews) > 0.6 {
+				diag.Bottlenecks = append(diag.Bottlenecks, "选题分布（单点依赖）")
+			}
+		}
+	}
+	// Advice from the playbook.
+	switch diag.Stage {
+	case "learning":
+		diag.Advice = append(diag.Advice, "学习期铁律：前 50 个互动内不要改标题、封面、正文和发布时间，只回复评论让样本跑完")
+	case "decay":
+		diag.Advice = append(diag.Advice, "素材衰减（7-14 天增速回落）：用框架批量生成 3 版变体轮换，不要硬撑单条")
+	default:
+		diag.Advice = append(diag.Advice, "保持当前节奏，把有效动作（标题/钩子/时机）沉淀为模板复用")
+	}
+	for _, b := range diag.Bottlenecks {
+		switch b {
+		case "封面标题/发布时间":
+			diag.Advice = append(diag.Advice, "先改封面标题再看数据：同一个选题换 2 个封面标题小样测试，别急着改正文")
+		case "开头钩子/互动引导":
+			diag.Advice = append(diag.Advice, "强化前 3 秒钩子（痛点/悬念前置），结尾加明确提问引导评论")
+		case "选题分布（单点依赖）":
+			diag.Advice = append(diag.Advice, "把头部选题拆成系列（换人群/换场景续拍），降低单点依赖")
+		}
+	}
+	diag.Advice = append(diag.Advice, "AI 出初稿 + 人工注入真人感（70/30），不要 AI 全自动直发")
+	return diag
 }

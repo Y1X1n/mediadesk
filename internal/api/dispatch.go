@@ -234,6 +234,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleEpisodeReviewList(w, args)
 	case "reviews.update":
 		s.handleEpisodeReviewUpdate(w, args)
+	case "reviews.autoInfo":
+		s.handleReviewsAutoInfo(w, args)
+	case "settings.saveReviewsAuto":
+		s.handleSaveReviewsAuto(w, args)
 	case "frameworks.generate":
 		s.handleFrameworkGenerate(w, args)
 	case "benchmark.matrix":

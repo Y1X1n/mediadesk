@@ -12,6 +12,7 @@ export function EpisodeReviewsPanel(): ReactNode {
   const [busy, setBusy] = useState<string | null>(null);
   const [reviewMilestone, setReviewMilestone] = useState('1');
   const [notifyReview, setNotifyReview] = useState(false);
+  const [reviewsAuto, setReviewsAuto] = useState(false);
   const [episodeReviews, setEpisodeReviews] = useState<EpisodeReviewDto[]>([]);
   const [drafts, setDrafts] = useState<Record<string, { rootCause: string; nextAction: string }>>({});
 
@@ -46,6 +47,27 @@ export function EpisodeReviewsPanel(): ReactNode {
   useEffect(() => {
     void loadEpisodeReviews();
   }, [loadEpisodeReviews]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const info = await unwrap(window.mediadesk.reviews.autoInfo());
+        setReviewsAuto(info.enabled);
+      } catch {
+        // 自动复盘开关仅作提示
+      }
+    })();
+  }, []);
+
+  const toggleReviewsAuto = async (enabled: boolean): Promise<void> => {
+    setReviewsAuto(enabled);
+    try {
+      await unwrap(window.mediadesk.settings.saveReviewsAuto({ enabled }));
+    } catch (error) {
+      setReviewsAuto(!enabled);
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
 
   const generateEpisodeReview = async (): Promise<void> => {
     setBusy('episode-review');
@@ -96,6 +118,15 @@ export function EpisodeReviewsPanel(): ReactNode {
                     />{' '}
                     飞书通知
                   </label>
+                  <label className="text-xs">
+                    <input
+                      type="checkbox"
+                      data-testid="reviews-auto"
+                      checked={reviewsAuto}
+                      onChange={(event) => void toggleReviewsAuto(event.target.checked)}
+                    />{' '}
+                    每日自动复盘
+                  </label>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -120,6 +151,21 @@ export function EpisodeReviewsPanel(): ReactNode {
                           .map((slice) => `${slice.label} ${slice.views} 播放（${slice.sharePct}%）`)
                           .join('；')}
                       </div>
+                      {review.summary.diagnosis ? (
+                        <div style={{ marginTop: 4 }} data-testid={`review-diagnosis-${review.id}`}>
+                          <span className="badge">{review.summary.diagnosis.stageLabel}</span>{' '}
+                          {review.summary.diagnosis.bottlenecks.map((b) => (
+                            <span key={b} className="badge" style={{ marginRight: 4 }}>
+                              {b}
+                            </span>
+                          ))}
+                          {review.summary.diagnosis.advice.map((a) => (
+                            <div key={a} className="muted">
+                              {a}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
                       <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div className="row" style={{ flexWrap: 'wrap' }}>
                           <span className={`badge${review.closedAt ? ' is-success' : ''}`}>

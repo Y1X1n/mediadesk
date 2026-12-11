@@ -180,6 +180,13 @@ export interface EpisodeReviewDto {
     topWorks: Array<{ platform: string; title: string; views: number | null }>;
     previousTotalViews: number;
     deltaPct: number | null;
+    diagnosis?: {
+      stage: string;
+      stageLabel: string;
+      bottlenecks: string[];
+      advice: string[];
+      decayRatio: number | null;
+    } | null;
   };
   aiInsight: { conclusion: string; insights: string[]; actions: string[] } | null;
   aiError?: string | null;
@@ -1288,6 +1295,9 @@ export interface MediadeskApi {
     saveHotspotBrief(input: { enabled: boolean; hour?: number }): Promise<
       IpcResult<{ enabled: boolean; hour: number; lastSent: string }>
     >;
+    saveReviewsAuto(input: { enabled: boolean; hour?: number }): Promise<
+      IpcResult<{ enabled: boolean; hour: number; lastDate: string }>
+    >;
     saveKey(input: { providerId: string; key: string }): Promise<IpcResult<{ maskedKey: string }>>;
     deleteKey(providerId: string): Promise<IpcResult<ModelCatalogDto>>;
     testProvider(input: {
@@ -1478,6 +1488,7 @@ export interface MediadeskApi {
       nextAction?: string;
       closed?: boolean;
     }): Promise<IpcResult<{ updated: boolean }>>;
+    autoInfo(): Promise<IpcResult<{ enabled: boolean; hour: number; lastDate: string }>>;
   };
   portal: {
     collect(

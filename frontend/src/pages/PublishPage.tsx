@@ -815,6 +815,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
               {(
                 [
+                  ['freeze', '学习期内不动标题/封面/正文（前 50 个互动转化内只回评论）'],
                   ['reply', '发布后 30 分钟内回复前排评论'],
                   ['pin', '置顶一条引导讨论（提问或补充信息）'],
                   ['data1h', '1 小时后看首轮数据：播放 / 完播 / 互动'],
