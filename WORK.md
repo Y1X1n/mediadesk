@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 36 完成：作品明细整页化；TTS 与登录验证按用户要求不做；评论采集为下一候选）
+- **当前活动里程碑**：无（里程碑 37 完成：选题拆解 P0 相对指标 + P1 闭环连接；TTS 与登录按用户要求不做；评论采集/指标历史为下一候选）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -52,6 +52,7 @@
 - [x] 里程碑 34：复刻 HanaAgent 供应商设置界面（用户指示原样复刻、自有代码重写）：左栏分组列表（OAuth订阅/已配置/待接入/已隐藏，状态点+模型计数）+ 右详情按 Hana 分区（凭据与连接：OAuth 块、API Key 显示切换、Headers 文本域、Base URL、协议行、测试连接；模型区：已添加行列表、搜索拉取发现、手动添加）；后端补齐：自定义 Headers 全链路（三来源、凭据类头过滤、五处客户端生效）、迁移 v10 `provider_usage` 用量表 + Complete 统一落账 + `settings.usageLedger` 台账、catalog 输出 protocol/headers；未复刻项：单模型元数据编辑（context/能力图标）与未保存钥匙测连；临时库冒烟：Headers 保存/凭据头拒绝/testProvider 落账（codex 1 次 13 tokens）全对，真实库已迁移 v10（2026-12-11 验收通过）
 - [x] 里程碑 35：按 GitHub 千星调研优化（`docs/GITHUB-BENCHMARK.md`）：删剪映自动化（exportJianying/pick/clear handler、340 行草稿生成器、双前端入口与类型，净删 532 行；edit_plan 读写保留）；供应商预置 6→16 家（通义/智谱/Kimi/SiliconFlow/Groq/Mistral/Together/Fireworks/MiniMax/Ollama，免钥匙本地供应商全链路可用）；热点趋势层（迁移 v11 first/last_seen+appear_count，两处写入点维护，前端 🆕 与出现次数）+ 每日 AI 简报（`hotspot.dailyBrief` 生成/推送飞书、9 点自动推送调度、热门资讯页入口与开关）；TTS（本地与云端）按用户决定不做；临时库实测：GitHub Trending 两轮刷新 appear_count 1→2、简报 12 条正常生成；真实库已迁移 v11（2026-12-11 验收通过）
 - [x] 里程碑 36：作品明细整页化（用户反馈弹窗太小）：`WorksDetailModal` 删除，改为独立页面 `WorksDetailPage`（新页面键 `works`、AppContext `worksChannel` 传参，模式同 pendingBreakdownRefId）；账号数据页渠道卡「作品明细」改为整页跳转，页内搜索/刷新/趋势展开保留，表格占满页面滚动区；直接打开无渠道参数时显示空状态引导返回；`make check` 全绿（2026-12-11 验收通过）
+- [x] 里程碑 37：选题拆解功能逻辑补强 P0+P1（调研 `docs/TOPIC-WORKFLOW-OPT.md`，参照 Beav 日报闭环与 viral-scout/reverse-niche 离群算法；P0 提交误标 m36-p0 不回改）：P0 相对指标层——参考条目统一计算 lowFanScore/engageRate/collectRate 并接入 Discover/Radar 排序（低粉爆款/互动率/收藏率）与徽章，博主作品与自有作品离群分层（≥3×爆款/≥1.5×潜力/≤0.3×扑街，基线剔除 <7 天、样本 ≥5），作品趋势文本改柱状图；P1 闭环——拆解完成自动沉淀角度、批量拆解（我的选题多选）、评论分析三类产出接「加入选题库/去创作室」、首页「今日值得跟」选题台（48h 持续热点 + 低粉爆款 + 博主离群新作一键入库/直达拆解）；实测批量 2/2、角度自动落库、评论出 3 选题；P2 指标历史/评论采集未启动（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（exit 0）+ 临时工作区 serve 冒烟（127.0.0.1:17699）：analytics CSV 导入 2 行/xlsx 拒绝提示、copy.scan 命中根治/百分百/第一名并 applyFixes 替换落盘、topics/cards/frameworks/projects 删除路径、frameworks create→update→get→delete、radar.importUrl 真实抓取、discover.sync 抖音源拉取 50 条；真实工作区只读冒烟：breakdown.list/frameworks.list(8)/materials.status 正常；未配置 AI 时 breakdown.runFromText/copy.score 优雅报错（非 ERR_UNSUPPORTED）
