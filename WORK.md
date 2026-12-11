@@ -12,7 +12,7 @@
 
 ## 当前恢复指针
 - **分支 / 基线提交**：`main`（新仓，尚无提交；旧仓基线 `ea9ad2e` + 大量未提交采集改动，只读保护）
-- **当前活动里程碑**：无（里程碑 37 完成：选题拆解 P0 相对指标 + P1 闭环连接；TTS 与登录按用户要求不做；评论采集/指标历史为下一候选）
+- **当前活动里程碑**：无（里程碑 38 完成：大厂新媒体 SOP 全量落地 SOP-1~5；TTS 与登录按用户要求不做；评论采集/指标历史为下一候选）
 - **阻塞 / 失败计数**：无（0/2）
 
 ## 里程碑进度（每次只做 1 项）
@@ -53,6 +53,7 @@
 - [x] 里程碑 35：按 GitHub 千星调研优化（`docs/GITHUB-BENCHMARK.md`）：删剪映自动化（exportJianying/pick/clear handler、340 行草稿生成器、双前端入口与类型，净删 532 行；edit_plan 读写保留）；供应商预置 6→16 家（通义/智谱/Kimi/SiliconFlow/Groq/Mistral/Together/Fireworks/MiniMax/Ollama，免钥匙本地供应商全链路可用）；热点趋势层（迁移 v11 first/last_seen+appear_count，两处写入点维护，前端 🆕 与出现次数）+ 每日 AI 简报（`hotspot.dailyBrief` 生成/推送飞书、9 点自动推送调度、热门资讯页入口与开关）；TTS（本地与云端）按用户决定不做；临时库实测：GitHub Trending 两轮刷新 appear_count 1→2、简报 12 条正常生成；真实库已迁移 v11（2026-12-11 验收通过）
 - [x] 里程碑 36：作品明细整页化（用户反馈弹窗太小）：`WorksDetailModal` 删除，改为独立页面 `WorksDetailPage`（新页面键 `works`、AppContext `worksChannel` 传参，模式同 pendingBreakdownRefId）；账号数据页渠道卡「作品明细」改为整页跳转，页内搜索/刷新/趋势展开保留，表格占满页面滚动区；直接打开无渠道参数时显示空状态引导返回；`make check` 全绿（2026-12-11 验收通过）
 - [x] 里程碑 37：选题拆解功能逻辑补强 P0+P1（调研 `docs/TOPIC-WORKFLOW-OPT.md`，参照 Beav 日报闭环与 viral-scout/reverse-niche 离群算法；P0 提交误标 m36-p0 不回改）：P0 相对指标层——参考条目统一计算 lowFanScore/engageRate/collectRate 并接入 Discover/Radar 排序（低粉爆款/互动率/收藏率）与徽章，博主作品与自有作品离群分层（≥3×爆款/≥1.5×潜力/≤0.3×扑街，基线剔除 <7 天、样本 ≥5），作品趋势文本改柱状图；P1 闭环——拆解完成自动沉淀角度、批量拆解（我的选题多选）、评论分析三类产出接「加入选题库/去创作室」、首页「今日值得跟」选题台（48h 持续热点 + 低粉爆款 + 博主离群新作一键入库/直达拆解）；实测批量 2/2、角度自动落库、评论出 3 选题；P2 指标历史/评论采集未启动（2026-12-11 验收通过）
+- [x] 里程碑 38：大厂新媒体运营 SOP 全量落地（调研 `docs/NEW-MEDIA-SOP.md`：抖音创作者学院/开放平台规范、小红书社区公约 2.0、公众号六大环节 SOP、PingCode 创作团队 SOP；用户选「都要」）：SOP-1 合规词库升级为平台红线四组（绝对化/资质声称/诱导互动/站外导流，含手机号与微信号正则、重叠去重）+ 发布页终检清单（标题字数/封面/发布时间窗口/一键合规扫描/AI 标注确认/预览确认）；SOP-2 选题五维评分（需求/时效/传播/匹配/成本，匹配维度按账号人设关键词重合计算，`topicscore` 排序接入选题页）；SOP-3 标题公式库（抖音/小红书/公众号/通用 14 公式，发布页套用进标题候选）；SOP-4 复盘根因闭环（迁移 v12 root_cause/next_action/closed_at，生成时按阈值预填根因建议，面板可改可关闭整改）；SOP-5 冷启动提醒卡（发布 2 小时内出现，30 分钟回复/置顶引导/1h 看数/24h 决策四项清单，localStorage 持久化）；实测合规扫描六类命中正确、根因阈值单测过、真实库迁移 v12（2026-12-11 验收通过）
 
 ## 最近一次真实校验记录
 - 命令：`make check`（exit 0）+ 临时工作区 serve 冒烟（127.0.0.1:17699）：analytics CSV 导入 2 行/xlsx 拒绝提示、copy.scan 命中根治/百分百/第一名并 applyFixes 替换落盘、topics/cards/frameworks/projects 删除路径、frameworks create→update→get→delete、radar.importUrl 真实抓取、discover.sync 抖音源拉取 50 条；真实工作区只读冒烟：breakdown.list/frameworks.list(8)/materials.status 正常；未配置 AI 时 breakdown.runFromText/copy.score 优雅报错（非 ERR_UNSUPPORTED）
