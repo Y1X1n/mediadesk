@@ -91,14 +91,15 @@ export function DiscoverMaterialsPage(): ReactNode {
           aihotNewsItems?: number;
         };
         const byPlatform = status.referencesByPlatform ?? {};
-        const parts = Object.entries(byPlatform)
-          .filter(([, n]) => n > 0)
-          .map(([platform, n]) => `${platform} ${n}`);
+        const parts = Object.entries(byPlatform).filter(([, n]) => n > 0);
         const extra: string[] = [];
         if (status.trackedCreators) extra.push(`追踪创作者 ${status.trackedCreators}`);
         if (status.aihotNewsItems) extra.push(`AI 热点 ${status.aihotNewsItems}`);
         if (parts.length > 0 || extra.length > 0) {
-          setMaterialsStatus(`本地素材库：${[...parts, ...extra].join(' · ')}`);
+          const totalRefs = parts.reduce((sum, [, n]) => sum + n, 0);
+          setMaterialsStatus(
+            `本地素材 ${totalRefs} 条${extra.length > 0 ? ` · ${extra.join(' · ')}` : ''}`,
+          );
         }
       } catch {
         // 状态行仅作提示，失败不打扰。
@@ -305,7 +306,9 @@ export function DiscoverMaterialsPage(): ReactNode {
           </p>
         ) : null}
         <div className="discover-tabs">
-          {columns.map((entry) => (
+          {columns
+            .filter((entry) => countOf(entry.key) > 0 || column === entry.key)
+            .map((entry) => (
             <button
               key={entry.key}
               type="button"

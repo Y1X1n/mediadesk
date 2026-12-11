@@ -207,7 +207,7 @@ export function HomeOverviewPage(): ReactNode {
               </div>
             </div>
             {overview === null ? (
-              <div className="trend-empty" style={{ height: 170 }}>
+              <div className="trend-empty" style={{ minHeight: 110 }}>
                 正在载入…
               </div>
             ) : (

@@ -3097,3 +3097,67 @@ a {
   content-visibility: auto;
   contain-intrinsic-size: auto 84px;
 }
+
+/* ===== Layout normalization (2026-12-11): density, width cap, tables ===== */
+.md-page-head {
+  padding: 12px 24px 10px;
+}
+.cal-card {
+  width: 42px;
+  height: 46px;
+}
+.cal-day {
+  font-size: 18px;
+}
+.md-title {
+  font-size: 22px;
+}
+.page-canvas > * {
+  max-width: 1480px;
+  margin-inline: auto;
+}
+.page-canvas table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.page-canvas th {
+  text-align: left;
+  color: var(--md-muted);
+  font-weight: 500;
+  font-size: 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--md-line);
+  white-space: nowrap;
+}
+.page-canvas td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--md-hairline, var(--md-line));
+  vertical-align: middle;
+}
+.page-canvas tbody tr:hover {
+  background: var(--md-surface);
+}
+.card-header .card-title {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.card-header .text-xs {
+  min-width: 0;
+}
+.nav-item {
+  height: 31px;
+}
+.sidebar-nav {
+  gap: 1px;
+  padding: 6px 8px;
+}
+.nav-group {
+  margin-top: 6px;
+}
+.share-box .input {
+  height: 36px;
+}
+.material-row {
+  padding: 8px 12px;
+}

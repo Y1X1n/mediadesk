@@ -832,7 +832,7 @@ export function SettingsPage(): ReactNode {
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>
               <span className="text-xs muted">
-                支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点；也可把 JSON 定义文件放进用户目录的 provider-defs/ 自动注册
+                支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点
               </span>
             </div>
             <div className="card-body">
@@ -877,6 +877,9 @@ export function SettingsPage(): ReactNode {
                   )}
                 </div>
               </div>
+              <p className="text-xs muted" style={{ marginTop: 10 }}>
+                进阶：将 JSON 定义文件放进用户数据目录的 provider-defs/ 可自动注册为供应商（与内置同级，可在左侧列表管理）。
+              </p>
               <div style={{ marginTop: 18 }}>
                 <div className="row-between">
                   <span className="section-title">用量台账（近 30 天）</span>
