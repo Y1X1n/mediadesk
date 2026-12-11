@@ -21,12 +21,12 @@
   --md-placeholder: #94a3b8;
 
   /* 墨黑主色 + 暖橙高亮 + 翡翠绿语义 */
-  --md-primary: #0f172a;
-  --md-primary-hover: #1e293b;
-  --md-spark: #ea580c;
-  --md-spark-deep: #c2410c;
-  --md-spark-soft: #fff7ed;
-  --md-spark-border: rgba(234, 88, 12, 0.26);
+  --md-primary: #1f5fd6;
+  --md-primary-hover: #1a53b8;
+  --md-spark: #1f5fd6;
+  --md-spark-deep: #1a53b8;
+  --md-spark-soft: #eef4ff;
+  --md-spark-border: rgba(31, 95, 214, 0.26);
 
   --md-ok: #047857;
   --md-ok-soft: #ecfdf5;
@@ -49,15 +49,13 @@
   --md-plat-github: #334155;
 
   /* 圆角与多层次实体阴影 */
-  --md-radius-xl: 20px;
-  --md-radius-lg: 16px;
-  --md-radius-md: 12px;
-  --md-radius-sm: 8px;
+  --md-radius-xl: 12px;
+  --md-radius-lg: 8px;
+  --md-radius-md: 6px;
+  --md-radius-sm: 5px;
   --md-radius-pill: 999px;
 
-  --md-shadow-card:
-    inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 1px 2px rgba(15, 23, 42, 0.05),
-    0 10px 26px -14px rgba(15, 23, 42, 0.09);
+  --md-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
   --md-shadow-hover:
     inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 4px 12px -2px rgba(15, 23, 42, 0.07),
     0 18px 36px -16px rgba(15, 23, 42, 0.13);
@@ -70,7 +68,7 @@
     'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
   --md-font-mono: 'GeistMono', 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
   --md-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --md-sidebar-w: 232px;
+  --md-sidebar-w: 208px;
   --md-sidebar-collapsed-w: 68px;
   --md-topbar-h: 56px;
 
@@ -101,9 +99,9 @@
   --text-base: 14px;
   --text-lg: 16px;
   --text-xl: 18px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 5px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
   --shadow-sm: var(--md-shadow-card);
   --shadow-popover: var(--md-shadow-modal);
   --sidebar-width: var(--md-sidebar-w);

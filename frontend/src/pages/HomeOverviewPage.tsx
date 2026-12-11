@@ -152,30 +152,46 @@ export function HomeOverviewPage(): ReactNode {
         }
       />
       <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
-        <div className="bento-grid">
-          <section className="bento-card hero-card">
-            <div className="hero-head">
-              <span className="md-kicker">总粉丝</span>
-              <span className={`badge${anyConfigured ? ' is-success' : ''}`}>
-                {anyConfigured ? '模型已连接' : '模型未配置'}
-              </span>
-            </div>
-            <div className="hero-number tabular-nums">
+        <div className="kpi-strip">
+          <div className="kpi-cell">
+            <div className="k">总粉丝</div>
+            <div className="v tabular-nums">
               {loading ? '…' : formatNumber(overview?.totalFollowers ?? null)}
             </div>
-            <div className="hero-sub">
-              已连接 {channels.length} 个渠道账号 · 覆盖 {connectedPlatforms.size} 个平台
+            <div className="d">{anyConfigured ? '模型已连接' : '模型未配置'}</div>
+          </div>
+          <div className="kpi-cell">
+            <div className="k">渠道账号</div>
+            <div className="v tabular-nums">{channels.length}</div>
+            <div className="d">覆盖 {connectedPlatforms.size} 个平台</div>
+          </div>
+          <div className="kpi-cell">
+            <div className="k">累计播放</div>
+            <div className="v tabular-nums">
+              {formatNumber(channels.reduce((sum, c) => sum + (c.totalPlays ?? 0), 0))}
             </div>
-            <div className="hero-actions">
-              <Button variant="primary" size="sm" onClick={() => setPage('selfmedia')}>
+            <div className="d">各渠道作品播放总和</div>
+          </div>
+          <div className="kpi-cell">
+            <div className="k">近期项目</div>
+            <div className="v tabular-nums">{visibleProjects.length}</div>
+            <div className="d">
+              <Button variant="ghost" size="sm" onClick={() => setPage('selfmedia')}>
                 管理账号数据
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => void load()}>
-                刷新
-              </Button>
             </div>
-          </section>
-
+          </div>
+          <div className="kpi-cell">
+            <div className="k">今日候选</div>
+            <div className="v tabular-nums">
+              {picks === null
+                ? '…'
+                : picks.hotspots.length + picks.lowFanRefs.length + picks.outlierWorks.length}
+            </div>
+            <div className="d">热点 + 低粉爆款 + 离群新作</div>
+          </div>
+        </div>
+        <div>
           <section className="bento-card trend-card">
             <div className="card-head-row">
               <span className="card-title">趋势</span>
@@ -216,7 +232,7 @@ export function HomeOverviewPage(): ReactNode {
           </section>
         </div>
 
-        <section className="card" style={{ marginTop: 16 }} data-testid="today-picks">
+        <section className="card" style={{ marginTop: 12 }} data-testid="today-picks">
           <div className="card-header">
             <span className="card-title">今日值得跟</span>
             <Button variant="ghost" size="sm" onClick={() => void loadPicks()}>

@@ -3161,3 +3161,119 @@ a {
 .material-row {
   padding: 8px 12px;
 }
+
+/* ===== Style A compact console (2026-12-11): density pass ===== */
+body {
+  font-size: 13.5px;
+}
+.md-page-head {
+  padding: 10px 24px 8px;
+}
+.md-title {
+  font-size: 19px;
+  font-weight: 650;
+}
+.btn {
+  height: 28px;
+  font-size: 12.5px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+.input,
+.select {
+  height: 30px;
+  font-size: 13px;
+}
+.chip {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.card {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.card-header {
+  padding: 10px 14px;
+}
+.card-body {
+  padding: 12px 14px;
+}
+.bento-card {
+  border-radius: 6px;
+  box-shadow: none;
+  padding: 14px 16px;
+}
+.hero-number {
+  font-size: 34px;
+}
+.nav-item {
+  height: 28px;
+  font-size: 13px;
+}
+.nav-item.is-active {
+  background: #e8effc;
+  color: #1f5fd6;
+}
+.material-list {
+  background: #fff;
+  border: 1px solid var(--md-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.material-row {
+  border: none;
+  border-bottom: 1px solid #f0f2f5;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 12px;
+}
+.material-row:last-child {
+  border-bottom: none;
+}
+.material-title {
+  font-size: 13.5px;
+}
+.section-title {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.channel-card,
+.topic-card,
+.provider-card {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.kpi-cell {
+  background: #fff;
+  border: 1px solid var(--md-line);
+  border-radius: 6px;
+  padding: 10px 14px;
+  min-width: 0;
+}
+.kpi-cell .k {
+  font-size: 11px;
+  color: var(--md-muted);
+}
+.kpi-cell .v {
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.kpi-cell .d {
+  font-size: 11px;
+  color: var(--md-muted);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-strip {
+  align-items: start;
+}
