@@ -2,6 +2,7 @@ package api
 
 // 设置域：模型目录、密钥、DeepSeek/ASR/解析器配置、MCP 与飞书配置。
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -127,6 +128,14 @@ func (s *Server) handleSaveCustomProviders(w http.ResponseWriter, args []json.Ra
 		if entry == nil {
 			continue
 		}
+		if proto, ok := entry["protocol"].(string); ok && strings.TrimSpace(proto) != "" {
+			switch strings.TrimSpace(proto) {
+			case "openai-completions", "anthropic-messages", "google-generate", "codex-responses":
+			default:
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "自定义供应商协议不合法。")
+				return
+			}
+		}
 		if baseURL, ok := entry["baseUrl"].(string); ok && strings.TrimSpace(baseURL) != "" {
 			parsed, err := url.Parse(strings.TrimSpace(baseURL))
 			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
@@ -191,6 +200,31 @@ func (s *Server) handleSaveProviderOverride(w http.ResponseWriter, args []json.R
 			delete(current, "baseUrl")
 		}
 	}
+	if rawModels, present := obj["models"]; present {
+		arr, ok := rawModels.([]any)
+		if !ok {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "models 必须是字符串数组。")
+			return
+		}
+		if len(arr) > 500 {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "模型列表过长（最多 500 个）。")
+			return
+		}
+		cleaned := []string{}
+		for _, item := range arr {
+			mid, isStr := item.(string)
+			if !isStr || strings.TrimSpace(mid) == "" || len(mid) > 200 {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "模型 ID 不合法。")
+				return
+			}
+			cleaned = append(cleaned, strings.TrimSpace(mid))
+		}
+		if len(cleaned) == 0 {
+			delete(current, "models")
+		} else {
+			current["models"] = cleaned
+		}
+	}
 	if _, present := obj["hidden"]; present {
 		if obj["hidden"] == true {
 			current["hidden"] = true
@@ -208,6 +242,33 @@ func (s *Server) handleSaveProviderOverride(w http.ResponseWriter, args []json.R
 		return
 	}
 	writeOK(w, s.catalog())
+}
+
+func (s *Server) handleDiscoverModels(w http.ResponseWriter, args []json.RawMessage) {
+	if s.AI == nil {
+		s.writeErr(w, "ERR_UNAVAILABLE", "AI 服务未初始化。")
+		return
+	}
+	obj := argObject(args, 0)
+	providerID := strField(obj, "provider")
+	if providerID == "" {
+		providerID = strField(obj, "providerId")
+	}
+	if providerID == "" {
+		providerID = argString(args, 0)
+	}
+	if providerID == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 provider。")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	models, err := s.AI.DiscoverModels(ctx, providerID)
+	if err != nil {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
+		return
+	}
+	writeOK(w, map[string]any{"models": models})
 }
 
 func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {

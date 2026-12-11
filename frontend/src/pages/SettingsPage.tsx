@@ -52,6 +52,12 @@ export function SettingsPage(): ReactNode {
     utility: null,
     image: null,
   });
+  const [tab, setTab] = useState<'models' | 'tools' | 'connect' | 'workspace'>('models');
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [discoveredByProvider, setDiscoveredByProvider] = useState<Record<string, string[]>>({});
+  const [discoveringId, setDiscoveringId] = useState<string | null>(null);
+  const [modelInputs, setModelInputs] = useState<Record<string, string>>({});
+  const [customProtocol, setCustomProtocol] = useState('openai-completions');
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
   const [overrideInputs, setOverrideInputs] = useState<Record<string, string>>({});
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
@@ -125,6 +131,11 @@ export function SettingsPage(): ReactNode {
   }, []);
 
   const providers = catalog?.providers ?? [];
+  const selectedProvider =
+    providers.find((p) => p.id === selectedProviderId) ??
+    providers.find((p) => p.configured && !p.hidden) ??
+    providers[0] ??
+    null;
   const customProviders = catalog?.customProviders ?? [];
 
   const saveKey = async (provider: ProviderCardDto): Promise<void> => {
@@ -217,7 +228,7 @@ export function SettingsPage(): ReactNode {
     setSavingCustom(true);
     try {
       const id = `custom-${Date.now().toString(36)}`;
-      const next: CustomProviderDto[] = [...customProviders, { id, name, baseUrl, modelIds }];
+      const next: CustomProviderDto[] = [...customProviders, { id, name, baseUrl, modelIds, protocol: customProtocol }];
       await unwrap(window.mediadesk.settings.saveCustomProviders(next));
       const key = customKey.trim();
       if (key.length > 0) {
@@ -229,6 +240,7 @@ export function SettingsPage(): ReactNode {
       setCustomBaseUrl('');
       setCustomModels('');
       setCustomKey('');
+      setCustomProtocol('openai-completions');
       toast.notify('自定义端点已添加。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -283,6 +295,46 @@ export function SettingsPage(): ReactNode {
     }
   };
 
+  const applyModels = async (provider: ProviderCardDto, next: string[]): Promise<void> => {
+    const cleaned = [...new Set(next.map((m) => m.trim()).filter((m) => m.length > 0))];
+    try {
+      if (provider.kind === 'custom') {
+        await unwrap(
+          window.mediadesk.settings.saveCustomProviders(
+            customProviders.map((p) => (p.id === provider.id ? { ...p, modelIds: cleaned } : p)),
+          ),
+        );
+      } else {
+        await unwrap(
+          window.mediadesk.settings.saveProviderOverride({ id: provider.id, models: cleaned }),
+        );
+      }
+      await refreshCatalog();
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    }
+  };
+
+  const addManualModel = async (provider: ProviderCardDto): Promise<void> => {
+    const value = (modelInputs[provider.id] ?? '').trim();
+    if (value.length === 0) return;
+    setModelInputs((current) => ({ ...current, [provider.id]: '' }));
+    await applyModels(provider, [...provider.models, value]);
+  };
+
+  const discoverModels = async (provider: ProviderCardDto): Promise<void> => {
+    setDiscoveringId(provider.id);
+    try {
+      const result = await unwrap(window.mediadesk.settings.discoverModels({ provider: provider.id }));
+      setDiscoveredByProvider((current) => ({ ...current, [provider.id]: result.models }));
+      toast.notify(`发现 ${result.models.length} 个模型，点 + 添加到列表。`, 'success');
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setDiscoveringId(null);
+    }
+  };
+
   const renderProviderCard = (provider: ProviderCardDto): ReactNode => {
     const result = testResults[provider.id];
     return (
@@ -325,6 +377,81 @@ export function SettingsPage(): ReactNode {
               : '尚未保存密钥'}
           {provider.baseUrl !== undefined ? `\nBase URL：${provider.baseUrl}` : ''}
           {`\n模型：${provider.models.length} 个对话${provider.imageModels.length > 0 ? ` · ${provider.imageModels.length} 个生图` : ''}`}
+        </div>
+        <div className="field" style={{ marginTop: 8 }}>
+          <label className="field-label">模型（{provider.models.length}）</label>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {provider.models.map((mid) => (
+              <span key={mid} className="chip">
+                {mid}
+                <button
+                  type="button"
+                  data-testid={`provider-model-remove-${provider.id}-${mid}`}
+                  aria-label={`移除模型 ${mid}`}
+                  style={{ border: 'none', background: 'none', cursor: 'pointer', padding: '0 2px', fontSize: 12 }}
+                  onClick={() => void applyModels(provider, provider.models.filter((m) => m !== mid))}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {provider.models.length === 0 ? (
+              <span className="text-xs muted">暂无模型，用下方自动发现或手动添加</span>
+            ) : null}
+          </div>
+          <div className="row" style={{ marginTop: 6, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 160 }}
+              data-testid={`provider-model-input-${provider.id}`}
+              placeholder="手动添加模型 ID，如 deepseek-chat"
+              value={modelInputs[provider.id] ?? ''}
+              onChange={(event) => {
+                setModelInputs((current) => ({ ...current, [provider.id]: event.target.value }));
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void addManualModel(provider);
+              }}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid={`provider-model-add-${provider.id}`}
+              onClick={() => void addManualModel(provider)}
+            >
+              添加
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid={`provider-discover-${provider.id}`}
+              disabled={discoveringId === provider.id}
+              onClick={() => void discoverModels(provider)}
+            >
+              {discoveringId === provider.id ? '发现中…' : '自动发现'}
+            </Button>
+          </div>
+          {(discoveredByProvider[provider.id] ?? []).length > 0 ? (
+            <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+              <span className="text-xs muted">发现的模型（点 + 添加）：</span>
+              {(discoveredByProvider[provider.id] ?? [])
+                .filter((mid) => !provider.models.includes(mid))
+                .map((mid) => (
+                  <button
+                    key={mid}
+                    type="button"
+                    className="chip"
+                    data-testid={`provider-discovered-add-${provider.id}-${mid}`}
+                    onClick={() => void applyModels(provider, [...provider.models, mid])}
+                  >
+                    + {mid}
+                  </button>
+                ))}
+            </div>
+          ) : null}
+          {provider.imageModels.length > 0 ? (
+            <div className="field-hint">生图模型：{provider.imageModels.join('、')}</div>
+          ) : null}
         </div>
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {provider.kind === 'builtin' ? (
@@ -488,7 +615,28 @@ export function SettingsPage(): ReactNode {
       <div className="page-canvas">
         <div className="section-stack">
           <UpdateBanner />
-          <section className="card">
+          <div className="discover-tabs" style={{ marginBottom: 4 }} role="tablist" aria-label="设置分类">
+            {([
+              ['models', '模型服务'],
+              ['tools', '外部工具'],
+              ['connect', '连接与集成'],
+              ['workspace', '工作区'],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                data-testid={`settings-tab-${key}`}
+                className={`chip${tab === key ? ' is-on' : ''}`}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+                    <div hidden={tab !== 'models'}>
+<section className="card">
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>
               <span className="text-xs muted">
@@ -496,8 +644,40 @@ export function SettingsPage(): ReactNode {
               </span>
             </div>
             <div className="card-body">
-              <div className="provider-grid">
-                {providers.map((provider) => renderProviderCard(provider))}
+              <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+                <div className="creator-list" style={{ width: 230, flexShrink: 0 }}>
+                  <div className="section-title">全部供应商</div>
+                  {[...providers]
+                    .sort(
+                      (a, b) =>
+                        Number(b.configured) - Number(a.configured) || Number(a.hidden) - Number(b.hidden),
+                    )
+                    .map((provider) => (
+                      <button
+                        key={provider.id}
+                        type="button"
+                        data-testid={`provider-item-${provider.id}`}
+                        className={`creator-item${provider.id === selectedProvider?.id ? ' is-active' : ''}`}
+                        style={provider.hidden ? { opacity: 0.55 } : undefined}
+                        onClick={() => setSelectedProviderId(provider.id)}
+                      >
+                        <span className="creator-item-main">
+                          <span className="creator-name">{provider.name}</span>
+                          <span className="creator-meta">
+                            {provider.configured ? '已连接' : '未配置'} · {provider.models.length} 模型
+                            {provider.hidden ? ' · 已隐藏' : ''}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {selectedProvider ? (
+                    renderProviderCard(selectedProvider)
+                  ) : (
+                    <div className="text-xs muted">暂无供应商</div>
+                  )}
+                </div>
               </div>
             </div>
           </section>
@@ -585,7 +765,10 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-          <section className="card">
+                    <div hidden={tab !== 'tools'}>
+          </div>
+
+<section className="card">
             <div className="card-header">
               <span className="card-title">内容源与解析服务（可选）</span>
               <span
@@ -808,8 +991,6 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-          <McpCard />
-          <FeishuCard />
           <DeepseekToolsCard />
           <AsrCard />
           <section className="card">
@@ -940,7 +1121,15 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-          <section className="card">
+                    <div hidden={tab !== 'workspace'}>
+          <div hidden={tab !== 'connect'}>
+          <McpCard />
+          <FeishuCard />
+          </div>
+
+          </div>
+
+<section className="card">
             <div className="card-header">
               <span className="card-title">本地环境与工作区</span>
               {info === null ? null : (
@@ -1030,6 +1219,7 @@ export function SettingsPage(): ReactNode {
               )}
             </div>
           </section>
+          </div>
         </div>
       </div>
 
@@ -1078,7 +1268,21 @@ export function SettingsPage(): ReactNode {
             <div className="field-hint">必须兼容 OpenAI Chat Completions 接口。</div>
           </div>
           <div className="field">
-            <label className="field-label">模型 ID（逗号或换行分隔）</label>
+            <label className="field-label">API 协议</label>
+            <select
+              className="select"
+              data-testid="custom-provider-protocol"
+              value={customProtocol}
+              onChange={(event) => setCustomProtocol(event.target.value)}
+            >
+              <option value="openai-completions">OpenAI 兼容</option>
+              <option value="anthropic-messages">Anthropic Messages</option>
+              <option value="google-generate">Google Gemini</option>
+              <option value="codex-responses">OpenAI Responses (Codex)</option>
+            </select>
+          </div>
+          <div className="field">
+            <label className="field-label">模型 ID（逗号或换行分隔，可留待自动发现）</label>
             <textarea
               className="textarea"
               rows={3}

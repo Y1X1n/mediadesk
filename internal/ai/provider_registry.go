@@ -41,6 +41,9 @@ func BuiltinProviders() []ProviderConfig {
 type providerOverride struct {
 	BaseURL string `json:"baseUrl,omitempty"`
 	Hidden  bool   `json:"hidden,omitempty"`
+	// Models, when non-nil, replaces the entry chat model list outright
+	// (user-curated list: discovered + manual additions/removals).
+	Models []string `json:"models,omitempty"`
 }
 
 func (s *Service) providerOverrides() map[string]providerOverride {
@@ -62,6 +65,9 @@ func (s *Service) mergedProviders() []ProviderConfig {
 				out[i].BaseURL = strings.TrimRight(ov.BaseURL, "/")
 			}
 			out[i].Hidden = ov.Hidden
+			if ov.Models != nil {
+				out[i].Models = append([]string{}, ov.Models...)
+			}
 		}
 	}
 	return out
@@ -127,12 +133,16 @@ func (s *Service) rawMergedProviders() []ProviderConfig {
 					}
 				}
 			}
+			protocol := "openai-completions"
+			if declared, _ := c["protocol"].(string); allowedFileProtocols[strings.TrimSpace(declared)] {
+				protocol = strings.TrimSpace(declared)
+			}
 			out = append(out, ProviderConfig{
 				Source:   "custom",
 				ID:       id,
 				Name:     name,
 				BaseURL:  strings.TrimRight(base, "/"),
-				Protocol: "openai-completions",
+				Protocol: protocol,
 				Models:   models,
 			})
 		}

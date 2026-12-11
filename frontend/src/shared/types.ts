@@ -278,6 +278,7 @@ export interface CustomProviderDto {
   name: string;
   baseUrl: string;
   modelIds: string[];
+  protocol?: string;
 }
 
 export interface ProviderCardDto {
@@ -1229,7 +1230,11 @@ export interface MediadeskApi {
       id: string;
       baseUrl?: string;
       hidden?: boolean;
+      models?: string[];
     }): Promise<IpcResult<ModelCatalogDto>>;
+    discoverModels(input: {
+      provider: string;
+    }): Promise<IpcResult<{ models: string[] }>>;
     saveKey(input: { providerId: string; key: string }): Promise<IpcResult<{ maskedKey: string }>>;
     deleteKey(providerId: string): Promise<IpcResult<ModelCatalogDto>>;
     testProvider(input: {

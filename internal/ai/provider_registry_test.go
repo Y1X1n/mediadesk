@@ -1,6 +1,9 @@
 package ai
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -220,5 +223,66 @@ func TestFileProviderDefsMerge(t *testing.T) {
 	p, _ = svc.providerByID("file-llm")
 	if p.Source != "custom" || p.BaseURL != "https://custom.example.com/v1" {
 		t.Fatalf("settings custom must win over file def: %+v", p)
+	}
+}
+
+func TestOverrideModelsReplacesList(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := NewService(st, store.NewSecrets(dir), dir)
+	if err := st.SetSetting("models.provider_overrides", map[string]any{
+		"deepseek": map[string]any{"models": []any{"deepseek-chat", "deepseek-v4"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := svc.providerByID("deepseek")
+	if !reflect.DeepEqual(p.Models, []string{"deepseek-chat", "deepseek-v4"}) {
+		t.Fatalf("override models not applied: %+v", p.Models)
+	}
+}
+
+func TestDiscoverModelsOpenAICompatible(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"m-a"},{"id":"m-b"},{"id":"m-a"}]}`))
+	}))
+	defer srv.Close()
+	if err := st.SetSetting("models.custom_providers", []map[string]any{
+		{"id": "disc-proxy", "name": "Disc", "baseUrl": srv.URL + "/v1", "modelIds": []any{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secrets := store.NewSecrets(dir)
+	if err := secrets.Set("disc-proxy", map[string]any{"type": "api_key", "key": "sk-disc"}); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(st, secrets, dir)
+	ids, err := svc.DiscoverModels(context.Background(), "disc-proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids, []string{"m-a", "m-b"}) {
+		t.Fatalf("discovered=%v want [m-a m-b]", ids)
+	}
+	if gotAuth != "Bearer sk-disc" {
+		t.Fatalf("authorization header=%q", gotAuth)
+	}
+	if _, err := svc.DiscoverModels(context.Background(), "openai-codex"); err == nil {
+		t.Fatal("codex discovery must error")
 	}
 }

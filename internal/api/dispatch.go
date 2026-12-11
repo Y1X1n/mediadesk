@@ -70,6 +70,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleSaveCustomProviders(w, args)
 	case "settings.saveProviderOverride":
 		s.handleSaveProviderOverride(w, args)
+	case "settings.discoverModels":
+		s.handleDiscoverModels(w, args)
 	case "settings.saveKey":
 		s.handleSaveKey(w, args)
 	case "settings.deleteKey":
