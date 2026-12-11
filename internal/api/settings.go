@@ -51,6 +51,13 @@ func (s *Server) customProviders() []any {
 	return list
 }
 
+// providerSupportsOAuth derives the OAuth badge from the builtin provider
+// definition (auth type + declared flow), not from hardcoded ids.
+func providerSupportsOAuth(id string) bool {
+	def, ok := ai.BuiltinProviderDef(id)
+	return ok && def.SupportsOAuth()
+}
+
 func (s *Server) catalog() map[string]any {
 	providers := []any{}
 	for _, p := range ai.BuiltinProviders() {
@@ -64,7 +71,7 @@ func (s *Server) catalog() map[string]any {
 			"id": p.ID, "name": p.Name, "kind": "builtin",
 			"configured":    configured,
 			"authType":      authType,
-			"supportsOAuth": p.ID == "anthropic" || p.ID == "openai-codex",
+			"supportsOAuth": providerSupportsOAuth(p.ID),
 			"maskedKey":     masked,
 			"models":        p.Models,
 			"imageModels":   []string{},

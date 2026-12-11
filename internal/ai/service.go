@@ -276,7 +276,7 @@ func (s *Service) ResolveImageModel() (ResolvedModel, error) {
 		}
 	}
 	for _, p := range s.allProviders() {
-		if p.APIType != "openai" {
+		if p.Protocol != "openai-completions" {
 			continue
 		}
 		key := s.Secrets.KeyOf(p.ID)

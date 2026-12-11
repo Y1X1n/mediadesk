@@ -50,59 +50,6 @@ func (u *Usage) add(o Usage) {
 	u.CostTotal += o.CostTotal
 }
 
-type ProviderConfig struct {
-	ID      string
-	Name    string
-	BaseURL string
-	APIType string // openai | anthropic | google
-	Models  []string
-}
-
-var builtinProviders = []ProviderConfig{
-	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", APIType: "openai", Models: []string{"deepseek-chat", "deepseek-reasoner"}},
-	{ID: "openai", Name: "OpenAI", BaseURL: "https://api.openai.com/v1", APIType: "openai", Models: []string{"gpt-4o-mini", "gpt-4o"}},
-	{ID: "anthropic", Name: "Anthropic", BaseURL: "https://api.anthropic.com/v1", APIType: "anthropic", Models: []string{"claude-sonnet-4-5"}},
-	{ID: "openai-codex", Name: "OpenAI Codex (ChatGPT 订阅)", BaseURL: "https://chatgpt.com/backend-api/codex", APIType: "codex", Models: []string{"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-sol", "gpt-5.6-sol"}},
-	{ID: "google", Name: "Google Gemini", BaseURL: "https://generativelanguage.googleapis.com/v1beta", APIType: "google", Models: []string{"gemini-2.0-flash"}},
-	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", APIType: "openai", Models: []string{}},
-}
-
-// BuiltinProviders returns a copy of the built-in provider presets.
-func BuiltinProviders() []ProviderConfig {
-	out := make([]ProviderConfig, len(builtinProviders))
-	copy(out, builtinProviders)
-	return out
-}
-
-func (s *Service) allProviders() []ProviderConfig {
-	out := append([]ProviderConfig{}, builtinProviders...)
-	known := map[string]bool{}
-	for _, p := range builtinProviders {
-		known[p.ID] = true
-	}
-	var customs []map[string]any
-	if ok, _ := s.Store.GetSetting("models.custom_providers", &customs); ok {
-		for _, c := range customs {
-			id, _ := c["id"].(string)
-			if id == "" || known[id] {
-				continue
-			}
-			name, _ := c["name"].(string)
-			base, _ := c["baseUrl"].(string)
-			models := []string{}
-			if raw, ok := c["modelIds"].([]any); ok {
-				for _, m := range raw {
-					if str, ok := m.(string); ok {
-						models = append(models, str)
-					}
-				}
-			}
-			out = append(out, ProviderConfig{ID: id, Name: name, BaseURL: strings.TrimRight(base, "/"), APIType: "openai", Models: models})
-		}
-	}
-	return out
-}
-
 func (s *Service) modelsConfig() map[string]any {
 	var cfg map[string]any
 	if ok, _ := s.Store.GetSetting("models.default", &cfg); !ok || cfg == nil {
@@ -117,15 +64,6 @@ type ResolvedModel struct {
 	APIKey    string
 	AuthType  string // "api_key" | "oauth"
 	AccountID string // Codex subscription account id (OAuth only)
-}
-
-func (s *Service) providerByID(id string) (ProviderConfig, bool) {
-	for _, p := range s.allProviders() {
-		if p.ID == id {
-			return p, true
-		}
-	}
-	return ProviderConfig{}, false
 }
 
 // Resolve picks the configured selection for a slot, falling back to the
@@ -190,12 +128,12 @@ type chatRequest struct {
 }
 
 func (s *Service) Complete(ctx context.Context, resolved ResolvedModel, req chatRequest) (Message, Usage, error) {
-	switch resolved.Provider.APIType {
-	case "codex":
+	switch resolved.Provider.Protocol {
+	case "codex-responses":
 		return s.completeCodex(ctx, resolved, req)
-	case "anthropic":
+	case "anthropic-messages":
 		return s.completeAnthropic(ctx, resolved, req)
-	case "google":
+	case "google-generate":
 		return s.completeGoogle(ctx, resolved, req)
 	default:
 		return s.completeOpenAI(ctx, resolved, req)

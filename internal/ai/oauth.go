@@ -111,6 +111,16 @@ func (s *Service) CredentialStatus(providerID string) (configured bool, authType
 // providerCredential returns the usable secret for a provider: a fresh OAuth
 // access token when an OAuth credential exists (refreshing if needed), else
 // the stored API key.
+// oauthFlowKey maps a provider id to its declared OAuth flow key via the
+// builtin definition registry ("" when the provider has no flow).
+func oauthFlowKey(providerID string) string {
+	def, ok := builtinDefByID(providerID)
+	if !ok {
+		return ""
+	}
+	return def.OAuthFlow
+}
+
 func (s *Service) providerCredential(providerID string) (string, string, string) {
 	entry, ok := s.Secrets.Get(providerID)
 	if ok && entry["type"] == "oauth" {
@@ -163,10 +173,10 @@ func (s *Service) ensureOAuthAccess(providerID string) string {
 	defer cancel()
 	var refreshed map[string]any
 	var err error
-	switch providerID {
+	switch oauthFlowKey(providerID) {
 	case "anthropic":
 		refreshed, err = refreshAnthropicToken(ctx, refresh)
-	case "openai-codex":
+	case "codex":
 		refreshed, err = refreshCodexToken(ctx, refresh)
 	default:
 		return access
@@ -419,10 +429,10 @@ func oauthTokenEntry(token map[string]any, skewMS int64) (access, refresh string
 // SubmitOAuthInput. Blocks until success, failure, or flow timeout.
 func (s *Service) StartOAuthLogin(ctx context.Context, providerID string) error {
 	requestID := randomHexBytes(8)
-	switch providerID {
+	switch oauthFlowKey(providerID) {
 	case "anthropic":
 		return s.loginAnthropic(ctx, requestID)
-	case "openai-codex":
+	case "codex":
 		return s.loginCodex(ctx, requestID)
 	default:
 		return fmt.Errorf("%w：%s", ErrOAuthUnsupported, providerID)
@@ -848,12 +858,12 @@ func (s *Service) RevokeOAuthIfAny(providerID string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	switch providerID {
+	switch oauthFlowKey(providerID) {
 	case "anthropic":
 		_, _ = postOAuthJSON(ctx, anthropicRevokeURL, map[string]any{
 			"client_id": anthropicClientID, "token": token, "token_type_hint": "refresh_token",
 		})
-	case "openai-codex":
+	case "codex":
 		_, _ = postOAuthForm(ctx, codexRevokeURL, url.Values{
 			"client_id": {codexClientID}, "token": {token}, "token_type_hint": {"refresh_token"},
 		})
