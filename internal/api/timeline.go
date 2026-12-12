@@ -218,7 +218,17 @@ func (s *Server) handleTimelineRemoveCueText(w http.ResponseWriter, args []json.
 
 func (s *Server) handleTimelineExportSrt(w http.ResponseWriter, args []json.RawMessage) {
 	projectID := timelineProjectID(args)
-	content, relPath, err := s.editManager().ExportSRT(projectID)
+	var expected *int
+	if revision, ok := argObject(args, 0)["expectedRevision"]; ok {
+		n, ok := revision.(float64)
+		if !ok || n < 0 || float64(int(n)) != n {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "时间线版本不合法。")
+			return
+		}
+		val := int(n)
+		expected = &val
+	}
+	content, relPath, err := s.editManager().ExportSRTAt(projectID, expected)
 	if err != nil {
 		s.writeEditErr(w, err)
 		return
@@ -320,6 +330,30 @@ func (s *Server) handleProjectMedia(w http.ResponseWriter, r *http.Request) {
 	projectID := parts[0]
 	relPath := parts[1]
 	mgr := s.editManager()
+	if r.URL.Query().Has("delivery") {
+		f, delivery, err := mgr.OpenDelivery(projectID, r.URL.Query().Get("delivery"))
+		if err != nil {
+			http.Error(w, "交付已失效，请在本项目中重新导出。", http.StatusNotFound)
+			return
+		}
+		defer f.Close()
+		if relPath != "exports/"+delivery.FileName {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		info, err := f.Stat()
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if delivery.Kind == "srt" {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		http.ServeContent(w, r, delivery.FileName, info.ModTime(), f)
+		return
+	}
 	target, _, err := mgr.ProjectMediaURLPath(projectID, relPath)
 	if err != nil {
 		s.writeEditErr(w, err)
@@ -352,4 +386,28 @@ func (s *Server) handleProjectMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "private, max-age=0")
 	http.ServeFile(w, r, evalTarget)
+}
+
+func (s *Server) handleTimelineDeliveries(w http.ResponseWriter, args []json.RawMessage) {
+	projectID := timelineProjectID(args)
+	items, err := s.editManager().Deliveries(projectID)
+	if err != nil {
+		s.writeEditErr(w, err)
+		return
+	}
+	writeOK(w, map[string]any{"projectId": projectID, "items": items})
+}
+
+func (s *Server) handleTimelineOpenDelivery(w http.ResponseWriter, args []json.RawMessage) {
+	projectID := timelineProjectID(args)
+	id := strField(argObject(args, 0), "id")
+	f, delivery, err := s.editManager().OpenDelivery(projectID, id)
+	if err != nil {
+		s.writeEditErr(w, err)
+		return
+	}
+	defer f.Close()
+	// Resolve the path solely from the verified receipt, never an RPC path.
+	verified, _ := json.Marshal(map[string]string{"projectId": projectID, "relPath": "exports/" + delivery.FileName})
+	s.handleMediaOpenPath(w, []json.RawMessage{verified})
 }

@@ -1,3 +1,4 @@
+import '../styles/workflows.css';
 import { CollectionDialog } from '../components/CollectionDialog';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -47,8 +48,15 @@ interface SnapshotDraft {
   plays: string;
 }
 
-function todayString(): string {
+interface AccountView {
+  id: string;
+  platformFilter?: string;
+  rangeDays?: number;
+}
+
+function todayString(offset = 0): string {
   const date = new Date();
+  date.setDate(date.getDate() + offset);
   const pad = (value: number): string => String(value).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
@@ -63,11 +71,20 @@ function parseOptional(value: string): number | null {
     return null;
   }
   const parsed = Number(trimmed);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : null;
+  return /^\d+$/.test(trimmed) && Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 export function SelfMediaDataPage(): ReactNode {
-  const { accounts, setPage, setWorksChannel } = useApp();
+  const { accounts, setPage, worksChannel, setWorksChannel } = useApp();
+  const [returnView] = useState<AccountView | null>(worksChannel);
+  const restoreFocus = useRef(returnView?.id);
+  const activeChannel = useRef<HTMLButtonElement>(null);
+  const loadSequence = useRef(0);
+  const savePending = useRef(false);
+  const [snapshotSaving, setSnapshotSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saved, setSaved] = useState('');
   const toast = useToast();
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [collect, setCollect] = useState<{ id: string; name: string } | null>(null);
@@ -76,8 +93,12 @@ export function SelfMediaDataPage(): ReactNode {
   >([]);
   const [platforms, setPlatforms] = useState<ChannelPlatformDto[]>([]);
   const [overview, setOverview] = useState<AnalyticsOverviewDto | null>(null);
-  const [filterPlatform, setFilterPlatform] = useState('all');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [filterPlatform, setFilterPlatform] = useState(returnView?.platformFilter ?? 'all');
+  const [rangeDays, setRangeDays] = useState(returnView?.rangeDays ?? 30);
+  const [selectedId, setSelectedId] = useState<string | null>(returnView?.id ?? null);
+  const [snapshotsBusy, setSnapshotsBusy] = useState(false);
+  const [snapshotsError, setSnapshotsError] = useState('');
+  const [snapshotRevision, setSnapshotRevision] = useState(0);
   const [snapshots, setSnapshots] = useState<ChannelSnapshotDto[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -89,18 +110,20 @@ export function SelfMediaDataPage(): ReactNode {
   const [editingChannel, setEditingChannel] = useState<ChannelAccountDto | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++loadSequence.current;
+    setLoading(true);
     try {
       const [channelList, platformList, overviewResult] = await Promise.all([
         unwrap(window.mediadesk.analytics.listChannels()),
         unwrap(window.mediadesk.analytics.platforms()),
         unwrap(window.mediadesk.analytics.overview('new_followers', 7)),
       ]);
-      setChannels(
-        channelList.map((channel) => ({
-          ...channel,
-          latest: overviewResult.channels.find((item) => item.id === channel.id)?.latest ?? null,
-        })),
-      );
+      if (seq !== loadSequence.current) return;
+      // The overview carries the last known value of each metric, not a
+      // fabricated single-day snapshot built out of several dates.
+      const byId = new Map(overviewResult.channels.map((c) => [c.id, c]));
+      setChannels(channelList.map((channel) => byId.get(channel.id) ?? channel));
+      setLoadError('');
       setPlatforms(platformList);
       setOverview(overviewResult);
       setSelectedId((current) => {
@@ -110,39 +133,48 @@ export function SelfMediaDataPage(): ReactNode {
         return channelList[0]?.id ?? null;
       });
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (seq === loadSequence.current) setLoadError(errorMessage(error));
+    } finally {
+      if (seq === loadSequence.current) setLoading(false);
     }
-  }, [toast]);
+  }, []);
 
   useEffect(() => {
+    if (returnView) setWorksChannel(null);
     void load();
-  }, [load]);
+    return () => { ++loadSequence.current; };
+  }, [load, returnView, setWorksChannel]);
 
+  const filtered = filterPlatform === 'all' ? channels : channels.filter((c) => c.platform === filterPlatform);
+  const selected = filtered.find((c) => c.id === selectedId) ?? filtered[0] ?? null;
+  const visibleId = selected?.id;
   useEffect(() => {
-    if (selectedId === null) {
-      setSnapshots([]);
-      return;
+    if (!restoreFocus.current || loading || !visibleId) return;
+    restoreFocus.current = undefined;
+    activeChannel.current?.focus({ preventScroll: true });
+    activeChannel.current?.scrollIntoView({ block: 'nearest' });
+  }, [visibleId, loading]);
+  useEffect(() => {
+    let current = true;
+    setSnapshots([]);
+    setSnapshotsError('');
+    setSnapshotsBusy(Boolean(visibleId));
+    if (visibleId) {
+      void unwrap(window.mediadesk.analytics.listSnapshots(visibleId))
+        .then((next) => { if (current) setSnapshots(next); })
+        .catch((error) => { if (current) setSnapshotsError(errorMessage(error)); })
+        .finally(() => { if (current) setSnapshotsBusy(false); });
     }
-    void (async () => {
-      try {
-        const list = await unwrap(window.mediadesk.analytics.listSnapshots(selectedId));
-        setSnapshots(list);
-      } catch {
-        setSnapshots([]);
-      }
-    })();
-  }, [selectedId]);
+    return () => { current = false; };
+  }, [visibleId, snapshotRevision]);
 
-  const filtered =
-    filterPlatform === 'all'
-      ? channels
-      : channels.filter((channel) => channel.platform === filterPlatform);
-  const selected = channels.find((channel) => channel.id === selectedId) ?? null;
-  const selectedSnapshots = [...snapshots].reverse();
-  const trendPoints = selectedSnapshots.map((snapshot) => ({
-    date: snapshot.statDate,
-    value: snapshot.followers,
-  }));
+  const selectedSnapshots = snapshots.filter((sn) => sn.channelAccountId === visibleId).reverse();
+  const dates = Array.from({ length: rangeDays }, (_, i) => todayString(i - rangeDays + 1));
+  const daily = new Map(selectedSnapshots.map((sn) => [sn.statDate, sn]));
+  const trendPoints = rangeDays
+    ? dates.map((date) => ({ date, value: daily.get(date)?.followers ?? null }))
+    : selectedSnapshots.map((sn) => ({ date: sn.statDate, value: sn.followers }));
+  const visibleCount = rangeDays ? dates.filter((date) => daily.has(date)).length : selectedSnapshots.length;
   const newFollowersSeries = overview?.series ?? [];
   const newFollowerValues = newFollowersSeries
     .map((point) => point.value)
@@ -154,6 +186,10 @@ export function SelfMediaDataPage(): ReactNode {
     }
     if (draft.handleName.trim().length === 0) {
       toast.notify('请填写账号名称。', 'error');
+      return;
+    }
+    if (draft.followers.trim() && parseOptional(draft.followers) === null) {
+      toast.notify('当前粉丝请输入非负整数，未知可留空。', 'error');
       return;
     }
     setBusy('channel');
@@ -181,13 +217,32 @@ export function SelfMediaDataPage(): ReactNode {
     }
   };
 
+  const closeSnapshot = (): void => {
+    if (!savePending.current) setSnapshotDraft(null);
+  };
+
   const saveSnapshot = async (): Promise<void> => {
-    if (snapshotDraft === null) {
+    if (!snapshotDraft || savePending.current) return;
+    const values = [snapshotDraft.followers, snapshotDraft.newFollowers, snapshotDraft.reads, snapshotDraft.plays];
+    if (!snapshotDraft.channelAccountId || !snapshotDraft.statDate || !values.some((n) => n.trim())) {
+      toast.notify('请选择渠道和日期，并填写至少一个指标。', 'error');
       return;
     }
-    setBusy('snapshot');
+    const date = snapshotDraft.statDate;
+    const day = new Date(date + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(day.getTime()) ||
+        day.toISOString().slice(0, 10) !== date || date < '0001-01-01' || date > todayString()) {
+      toast.notify('请输入有效日期（YYYY-MM-DD），不能晚于今天。', 'error');
+      return;
+    }
+    if (values.some((n) => n.trim() && parseOptional(n) === null)) {
+      toast.notify('指标请输入非负整数，不清楚的项目请留空。', 'error');
+      return;
+    }
+    savePending.current = true;
+    setSnapshotSaving(true);
     try {
-      await unwrap(
+      const receipt = await unwrap(
         window.mediadesk.analytics.recordSnapshot({
           channelAccountId: snapshotDraft.channelAccountId,
           statDate: snapshotDraft.statDate,
@@ -206,15 +261,19 @@ export function SelfMediaDataPage(): ReactNode {
         }),
       );
       setSnapshotDraft(null);
-      await load();
-      if (selectedId !== null) {
-        setSnapshots(await unwrap(window.mediadesk.analytics.listSnapshots(selectedId)));
-      }
-      toast.notify('今日数据已记录。', 'success');
+      if (!filtered.some((item) => item.id === receipt.channelAccountId)) setFilterPlatform('all');
+      setSelectedId(receipt.channelAccountId);
+      setSnapshotRevision((v) => v + 1);
+      const name = channels.find((c) => c.id === receipt.channelAccountId)?.handleName;
+      setSaved(`${name ?? '渠道'} · ${receipt.statDate} 快照已保存。`);
+      // Commit and readback are distinct. A slow refresh must never steal
+      // another selection or send a second write when the user retries.
+      void load();
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
-      setBusy(null);
+      savePending.current = false;
+      setSnapshotSaving(false);
     }
   };
 
@@ -281,11 +340,11 @@ export function SelfMediaDataPage(): ReactNode {
   const syncOfficial = async (channel: ChannelAccountDto): Promise<void> => {
     setBusy(`sync-${channel.id}`);
     try {
-      await unwrap(window.mediadesk.analytics.syncOfficial(channel.id));
+      const result = await unwrap(window.mediadesk.analytics.syncOfficial(channel.id));
       setSelectedId(channel.id);
       await load();
-      setSnapshots(await unwrap(window.mediadesk.analytics.listSnapshots(channel.id)));
-      toast.notify('官方数据已同步。', 'success');
+      setSnapshotRevision((v) => v + 1);
+      toast.notify(`${channel.handleName} · ${result.snapshot?.statDate ?? ''} 数据已同步。`, 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -387,11 +446,10 @@ export function SelfMediaDataPage(): ReactNode {
         variant="secondary"
         size="sm"
         data-testid="selfmedia-quick-record"
-        disabled={channels.length === 0}
+        disabled={!selected || snapshotSaving}
         onClick={() => {
-          const first = channels[0];
           setSnapshotDraft({
-            channelAccountId: first?.id ?? selected?.id ?? '',
+            channelAccountId: selected?.id ?? '',
             statDate: todayString(),
             followers: '',
             newFollowers: '',
@@ -431,10 +489,21 @@ export function SelfMediaDataPage(): ReactNode {
       )}
       <PageHeader
         title="账号数据"
-        subtitle="7 渠道 KPI、CSV/Excel 导入、官方同步与 AI 诊断"
+        subtitle="7 渠道 KPI、CSV 导入、官方同步与 AI 诊断"
         actions={headerActions}
       />
       <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
+        {saved && <div className="workflow-note" role="status" data-testid="snapshot-receipt">
+          {saved}
+          <Button variant="ghost" size="sm" onClick={() => setSaved('')}>知道了</Button>
+        </div>}
+        {loadError && <div className="workflow-note is-warning" role="alert" data-testid="metrics-refresh-error">
+          {channels.length ? '汇总刷新失败，卡片仍为上次读取的数据。' : '账号数据暂未载入。'}{loadError}
+          <Button size="sm" disabled={loading} onClick={() => void load()}>{loading ? '刷新中…' : '重试刷新'}</Button>
+        </div>}
+        {channels.length === 0 && (loading || loadError) ? (
+          loading ? <p role="status">正在读取账号数据…</p> : null
+        ) : <>
         <div className="kpi-grid">
           <div className="kpi-card">
             <span className="kpi-label">总粉丝</span>
@@ -472,7 +541,7 @@ export function SelfMediaDataPage(): ReactNode {
             <button
               type="button"
               className={`chip${filterPlatform === 'all' ? ' is-on' : ''}`}
-              onClick={() => setFilterPlatform('all')}
+              aria-pressed={filterPlatform === 'all'} onClick={() => setFilterPlatform('all')}
             >
               全部
             </button>
@@ -481,7 +550,7 @@ export function SelfMediaDataPage(): ReactNode {
                 key={platform.id}
                 type="button"
                 className={`chip${filterPlatform === platform.id ? ' is-on' : ''}`}
-                onClick={() => setFilterPlatform(platform.id)}
+                aria-pressed={filterPlatform === platform.id} onClick={() => setFilterPlatform(platform.id)}
               >
                 {platform.label}
                 {channels.filter((channel) => channel.platform === platform.id).length > 0
@@ -492,23 +561,30 @@ export function SelfMediaDataPage(): ReactNode {
           </div>
         </div>
 
+        <div className="account-trend-layout" data-single={filtered.length === 1}>
         {channels.length === 0 ? (
           <EmptyState
             icon="chart"
             title="还没有渠道账号数据"
-            description="添加渠道账号后，可导入 CSV/Excel、快录数据，或在公众号/YouTube 上同步官方数据。所有缺失指标显示 —，不会伪造 0。"
+            description="添加渠道账号后，可导入 CSV、快录数据，或在公众号/YouTube 上同步官方数据。所有缺失指标显示 —，不会伪造 0。"
             action={
               <Button variant="primary" onClick={() => setDraft({ ...EMPTY_DRAFT })}>
                 添加第一个渠道
               </Button>
             }
           />
+        ) : filtered.length === 0 ? (
+          <EmptyState icon="chart" title="当前平台还没添加渠道" description="返回全部账号，或添加该平台的第一个渠道。"
+            action={<div className="row">
+              <Button variant="secondary" onClick={() => setFilterPlatform('all')}>查看全部渠道</Button>
+              <Button variant="primary" onClick={() => setDraft({...EMPTY_DRAFT, platform: filterPlatform})}>添加渠道</Button>
+            </div>} />
         ) : (
           <div className="channel-grid">
             {filtered.map((channel) => (
               <div
                 key={channel.id}
-                className={`channel-card${channel.id === selectedId ? ' is-selected' : ''}`}
+                className={`channel-card${channel.id === visibleId ? ' is-selected' : ''}`}
                 onClick={() => setSelectedId(channel.id)}
               >
                 <div className="channel-head">
@@ -517,30 +593,38 @@ export function SelfMediaDataPage(): ReactNode {
                   </span>
                   {channel.platform === 'wechat' ||
                   channel.platform === 'youtube' ||
-                  channel.platform === 'bilibili' ||
-                  channel.platform === 'x' ||
-                  channel.platform === 'douyin' ? (
+                  channel.platform === 'bilibili' ? (
                     <button
                       type="button"
                       className="chip"
                       disabled={busy === `sync-${channel.id}`}
                       onClick={(event) => {
                         event.stopPropagation();
-                        void syncOfficial(channel);
+                        if (channel.platform === 'wechat' && (channel.authMode !== 'official_api' || !channel.platformUid?.startsWith('wxapp:'))) {
+                          setEditingChannel(channel);
+                        } else {
+                          void syncOfficial(channel);
+                        }
                       }}
                     >
-                      {busy === `sync-${channel.id}` ? '同步中…' : '同步官方'}
+                      {busy === `sync-${channel.id}` ? '同步中…'
+                        : channel.platform === 'wechat' && (channel.authMode !== 'official_api' || !channel.platformUid?.startsWith('wxapp:'))
+                          ? '验证连接' : channel.platform === 'bilibili' ? '同步公开资料' : '同步官方'}
                     </button>
                   ) : null}
                 </div>
-                <div className="channel-name">{channel.handleName}</div>
+                <button type="button" className="channel-name"
+                  ref={channel.id === visibleId ? activeChannel : undefined}
+                  aria-pressed={channel.id === visibleId}
+                  title="查看粉丝趋势"
+                  onClick={() => setSelectedId(channel.id)}>{channel.handleName}</button>
                 {(channel.platform === 'channels' ||
                   channel.platform === 'douyin' ||
                   channel.platform === 'xiaohongshu' ||
                   channel.platform === 'bilibili' ||
                   channel.platform === 'youtube' ||
                   channel.platform === 'x') && (
-                  <>
+                  <div className="work-tools">
                     <button
                       className="chip"
                       onClick={() => setCollect({ id: channel.id, name: channel.handleName })}
@@ -550,7 +634,8 @@ export function SelfMediaDataPage(): ReactNode {
                     <button
                       className="chip"
                       onClick={() => {
-                        setWorksChannel({ id: channel.id, name: channel.handleName });
+                        const target = { id: channel.id, name: channel.handleName, platformFilter: filterPlatform, rangeDays };
+                        setWorksChannel(target);
                         setPage('works');
                       }}
                     >
@@ -566,7 +651,7 @@ export function SelfMediaDataPage(): ReactNode {
                     >
                       {busy === `syncall-${channel.id}` ? '同步中…' : '全量同步'}
                     </button>
-                  </>
+                  </div>
                 )}
                 <div className="channel-stats">
                   <div>
@@ -589,8 +674,10 @@ export function SelfMediaDataPage(): ReactNode {
                   </div>
                 </div>
                 <div className="channel-meta">
-                  {channel.lastSyncedAt === null
-                    ? '尚未同步官方数据'
+                  {channel.platform === 'wechat' && channel.authMode !== 'official_api'
+                    ? '本机档案 · 未连接官方同步'
+                    : channel.lastSyncedAt === null
+                    ? '本机档案 · 尚未同步'
                     : `上次同步 ${formatDateTime(channel.lastSyncedAt)}`}
                 </div>
                 <div className="channel-actions">
@@ -653,11 +740,16 @@ export function SelfMediaDataPage(): ReactNode {
         )}
 
         {selected === null ? null : (
-          <section className="bento-card" style={{ marginTop: 18 }}>
-            <div className="card-head-row">
+          <section className="bento-card">
+            <div className="card-head-row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="card-title">
-                {selected.handleName} · 粉丝趋势（{selectedSnapshots.length} 条快照）
+                {selected.handleName} · 粉丝趋势（{visibleCount} 条快照）
               </span>
+              <select className="select" style={{ width: 'auto' }} aria-label="粉丝趋势时间范围"
+                value={rangeDays} onChange={(event) => setRangeDays(Number(event.target.value))}>
+                {[7, 14, 30].map((days) => <option key={days} value={days}>近 {days} 天</option>)}
+                <option value={0}>最近 30 条记录</option>
+              </select>
               <Button
                 variant="secondary"
                 size="sm"
@@ -672,10 +764,13 @@ export function SelfMediaDataPage(): ReactNode {
                   });
                 }}
               >
-                快录这一天
+                补录数据
               </Button>
             </div>
-            <TrendChart points={trendPoints} />
+            {snapshotsBusy ? <p role="status">正在读取趋势…</p>
+              : snapshotsError ? <div className="workflow-note is-warning">{snapshotsError}
+                <Button size="sm" onClick={() => setSnapshotRevision((v) => v + 1)}>重试</Button></div>
+              : <TrendChart points={trendPoints} height={208} />}
             {selected.diagnosis === null ? null : (
               <div className="diagnosis-inline">
                 <div className="text-sm">{(selected.diagnosis as ChannelDiagnosisDto).summary}</div>
@@ -683,6 +778,8 @@ export function SelfMediaDataPage(): ReactNode {
             )}
           </section>
         )}
+        </div>
+        </>}
       </div>
 
       {draft !== null ? (
@@ -710,7 +807,7 @@ export function SelfMediaDataPage(): ReactNode {
               <label className="field-label">平台</label>
               <select
                 className="select"
-                value={draft.platform}
+                aria-label="渠道平台" value={draft.platform}
                 onChange={(event) => setDraft({ ...draft, platform: event.target.value })}
               >
                 {platforms.map((platform) => (
@@ -725,7 +822,7 @@ export function SelfMediaDataPage(): ReactNode {
               <input
                 className="input"
                 data-testid="channel-handle"
-                value={draft.handleName}
+                aria-label="渠道账号名称" value={draft.handleName}
                 onChange={(event) => setDraft({ ...draft, handleName: event.target.value })}
               />
             </div>
@@ -735,7 +832,7 @@ export function SelfMediaDataPage(): ReactNode {
             <select
               className="select"
               data-testid="channel-account-link"
-              value={draft.accountId}
+              aria-label="关联人设账号" value={draft.accountId}
               onChange={(event) => setDraft({ ...draft, accountId: event.target.value })}
             >
               <option value="">不关联</option>
@@ -751,7 +848,7 @@ export function SelfMediaDataPage(): ReactNode {
             <label className="field-label">平台 UID / Channel ID（YouTube 同步必填）</label>
             <input
               className="input"
-              value={draft.platformUid}
+              aria-label="平台用户 ID" value={draft.platformUid}
               onChange={(event) => setDraft({ ...draft, platformUid: event.target.value })}
             />
           </div>
@@ -759,7 +856,7 @@ export function SelfMediaDataPage(): ReactNode {
             <label className="field-label">主页链接（可选）</label>
             <input
               className="input"
-              value={draft.profileUrl}
+              aria-label="账号主页地址" value={draft.profileUrl}
               onChange={(event) => setDraft({ ...draft, profileUrl: event.target.value })}
             />
           </div>
@@ -768,7 +865,7 @@ export function SelfMediaDataPage(): ReactNode {
             <input
               className="input"
               inputMode="numeric"
-              value={draft.followers}
+              aria-label="当前粉丝数" value={draft.followers}
               onChange={(event) => setDraft({ ...draft, followers: event.target.value })}
             />
           </div>
@@ -778,19 +875,19 @@ export function SelfMediaDataPage(): ReactNode {
       {snapshotDraft !== null ? (
         <Modal
           title="快录今日数据"
-          onClose={() => setSnapshotDraft(null)}
+          onClose={closeSnapshot}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setSnapshotDraft(null)}>
+              <Button variant="ghost" disabled={snapshotSaving} onClick={closeSnapshot}>
                 取消
               </Button>
               <Button
                 variant="primary"
                 data-testid="snap-save"
-                disabled={busy === 'snapshot'}
+                disabled={snapshotSaving}
                 onClick={() => void saveSnapshot()}
               >
-                保存快照
+                {snapshotSaving ? '正在保存…' : '保存快照'}
               </Button>
             </>
           }
@@ -799,7 +896,8 @@ export function SelfMediaDataPage(): ReactNode {
             <label className="field-label">渠道账号</label>
             <select
               className="select"
-              value={snapshotDraft.channelAccountId}
+              disabled={snapshotSaving}
+              aria-label="快录目标账号" value={snapshotDraft.channelAccountId}
               onChange={(event) =>
                 setSnapshotDraft({ ...snapshotDraft, channelAccountId: event.target.value })
               }
@@ -816,7 +914,8 @@ export function SelfMediaDataPage(): ReactNode {
             <label className="field-label">日期</label>
             <input
               className="input"
-              value={snapshotDraft.statDate}
+              disabled={snapshotSaving} placeholder="YYYY-MM-DD"
+              aria-label="数据日期" value={snapshotDraft.statDate}
               onChange={(event) =>
                 setSnapshotDraft({ ...snapshotDraft, statDate: event.target.value })
               }
@@ -832,12 +931,12 @@ export function SelfMediaDataPage(): ReactNode {
               ] as const
             ).map(([field, label]) => (
               <div key={field} className="field">
-                <label className="field-label">{label}（未知留空 → —）</label>
+                <label className="field-label">{label}（留空不改）</label>
                 <input
                   className="input"
                   data-testid={`snap-${field}`}
-                  inputMode="numeric"
-                  value={snapshotDraft[field]}
+                  disabled={snapshotSaving} inputMode="numeric"
+                  aria-label={label} value={snapshotDraft[field]}
                   onChange={(event) =>
                     setSnapshotDraft({ ...snapshotDraft, [field]: event.target.value })
                   }
@@ -845,6 +944,7 @@ export function SelfMediaDataPage(): ReactNode {
               </div>
             ))}
           </div>
+          <div className="field-hint">同一天再次录入只更新已填指标。未记录的值显示为 —，0 表示实际为零。</div>
         </Modal>
       ) : null}
 

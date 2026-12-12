@@ -1,0 +1,102 @@
+/* Report navigation remains inside the page canvas, not the application shell. */
+.breakdown-report {
+  container: report / inline-size;
+}
+.report-history-heading { gap: 8px; margin: 20px 0 8px; }
+.report-history-heading .section-title { margin: 0; }
+.report-history-heading .input { width: min(220px, 100%); }
+.report-contents {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 6px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-lg);
+  background: var(--md-surface);
+  box-shadow: var(--md-shadow-card);
+}
+.report-contents button {
+  padding: 7px 10px;
+  border-radius: var(--md-radius-sm);
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--md-sub);
+}
+.report-contents button:hover { background: var(--md-surface-2); }
+.report-contents button[aria-current] {
+  font-weight: 600;
+  color: var(--md-ink);
+  background: var(--md-spark-soft);
+  box-shadow: inset 0 -2px var(--md-spark);
+}
+.report-contents .report-top { margin-left: auto; }
+.report-contents select { display: none; }
+.breakdown-report select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--md-ink);
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-sm);
+}
+.report-jump select { width: min(200px, 100%); }
+.breakdown-report :is(h2, button, select, input, .stage-card) { scroll-margin-top: 68px; }
+.breakdown-report :is(h2, button, select, input, .stage-card):focus-visible {
+  outline: 2px solid var(--md-spark);
+  outline-offset: 2px;
+}
+.breakdown-report h2 { margin: 0; }
+.breakdown-report :is(.script-chain .chip, .kpi-value) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+.breakdown-report .stage-scale {
+  height: 38px;
+  margin: 0;
+  overflow: visible;
+}
+.breakdown-report .stage-segment {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 0;
+  background-image: linear-gradient(#0003, #0003);
+  box-shadow: inset 1px 0 #ffffff50;
+}
+.breakdown-report .stage-segment:first-child { border-radius: 6px 0 0 6px; }
+.breakdown-report .stage-segment:last-child { border-radius: 0 6px 6px 0; }
+.breakdown-report .stage-segment:hover { filter: brightness(0.9); }
+.breakdown-report .stage-segment[aria-pressed=true] { box-shadow: inset 0 0 0 3px #ffffffbd; }
+.breakdown-report .stage-segment:focus-visible { position: relative; z-index: 1; }
+.report-product .input { min-width: 0; flex: 1 1 255px; }
+.report-draft-info {
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  background: var(--md-surface-2);
+  border-radius: var(--md-radius-md);
+  color: var(--md-sub);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.report-draft-info strong { color: var(--md-ink); }
+@container (width < 24px) {
+  .breakdown-report .stage-segment span { display: none; }
+}
+@container report (width < 660px) {
+  .report-contents button:not(.report-top) { display: none; }
+  .report-contents select { display: block; flex: 1; }
+  .breakdown-report .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .breakdown-report .kpi-value { font-size: 18px; }
+  .breakdown-report .report-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container report (width < 400px) {
+  .breakdown-report .report-section { padding: 14px 12px; }
+  .report-jump select { width: 100%; }
+}

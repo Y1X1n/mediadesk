@@ -96,6 +96,7 @@ export function AsrCard(): ReactNode {
                 <input
                   className="input"
                   type="password"
+                  aria-label="Whisper 兼容接口 API Key（可选）"
                   value={asrKey}
                   placeholder="Whisper 兼容接口 API Key（可选）"
                   onChange={(event) => setAsrKey(event.target.value)}
@@ -111,7 +112,7 @@ export function AsrCard(): ReactNode {
                         setAsrKey('');
                         const info = await unwrap(window.mediadesk.settings.asrTools());
                         setAsrInfo(info);
-                        toast.notify('语音转写密钥已加密保存。', 'success');
+                        toast.notify('语音转写密钥已保存到本机文件。', 'success');
                       } catch (error) {
                         toast.notify(errorMessage(error), 'error');
                       }

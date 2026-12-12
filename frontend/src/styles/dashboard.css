@@ -1,0 +1,58 @@
+.overview-picks .pick-group + .pick-group {
+  margin-top: 14px;
+}
+.overview-picks .pick-group h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+.overview-pick {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 7px;
+  padding: 8px 0;
+  border-top: 1px solid var(--md-border, #e5ebe6);
+}
+.overview-pick .row {
+  gap: 6px;
+}
+.overview-pick .row .btn {
+  padding-inline: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  height: auto;
+  min-height: 28px;
+}
+.overview-pick strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.pick-error {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  color: #9b382c;
+}
+.pick-excerpt {
+  overflow: auto;
+  max-height: 28vh;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f3f6f1;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.overview-canvas .trend-summary {
+  font-size: 12px;
+  min-height: 20px;
+  color: var(--md-sub);
+  font-variant-numeric: tabular-nums;
+}
+.overview-canvas .trend-summary > strong {
+  color: inherit;
+}
+.overview-canvas .overview-unavailable {
+  margin-block: 12px;
+  font-size: 13px;
+  color: var(--md-sub);
+}

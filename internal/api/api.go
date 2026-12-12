@@ -31,6 +31,8 @@ import (
 )
 
 type Server struct {
+	frameworkRuns frameworkSessions
+
 	Store       *store.Store
 	Secrets     *store.Secrets
 	UserDataDir string
@@ -44,6 +46,7 @@ type Server struct {
 	hubMu       sync.Mutex
 	hubSubs     map[chan []byte]bool
 	editMu      sync.Mutex
+	scriptMu    sync.Mutex // Short disk commits only. Never held over a model request.
 }
 
 // TimelineManager exposes the shared timeline/render service so the MCP

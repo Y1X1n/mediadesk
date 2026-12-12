@@ -15,6 +15,8 @@ interface ToastApi {
 
 const ToastContext = createContext<ToastApi | null>(null);
 
+const ItemsContext = createContext<ToastItem[]>([]);
+
 let nextId = 1;
 
 export function ToastProvider({ children }: { children: ReactNode }): ReactNode {
@@ -23,30 +25,43 @@ export function ToastProvider({ children }: { children: ReactNode }): ReactNode 
   const notify = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = nextId;
     nextId += 1;
-    setItems((current) => [...current, { id, kind, message }].slice(-4));
-    window.setTimeout(() => {
-      setItems((current) => current.filter((item) => item.id !== id));
-    }, 4200);
+    setItems((current) => {
+      // Fast consecutive edits should not cover the document with success messages.
+      const retained = current.filter(
+        (item) => item.message !== message && (item.kind === 'error' || kind === 'error'),
+      );
+      return [...retained, { id, kind, message }].slice(-3);
+    });
+    window.setTimeout(
+      () => {
+        setItems((current) => current.filter((item) => item.id !== id));
+      },
+      kind === 'success' ? 2600 : 4800,
+    );
   }, []);
 
   const api = useMemo(() => ({ notify }), [notify]);
 
   return (
     <ToastContext.Provider value={api}>
-      {children}
-      <div className="toast-stack">
-        {items.map((item) => (
-          <div
-            key={item.id}
-            className={`toast${item.kind === 'error' ? ' is-error' : ''}${
-              item.kind === 'success' ? ' is-success' : ''
-            }`}
-          >
-            {item.message}
-          </div>
-        ))}
-      </div>
+      <ItemsContext.Provider value={items}>
+        {children}
+        <ToastRegion />
+      </ItemsContext.Provider>
     </ToastContext.Provider>
+  );
+}
+
+export function ToastRegion(): ReactNode {
+  const items = useContext(ItemsContext);
+  return (
+    <div className="toast-stack" role="status" aria-live="polite" aria-relevant="additions">
+      {items.map((item) => (
+        <div key={item.id} className={`toast is-${item.kind}`}>
+          {item.message}
+        </div>
+      ))}
+    </div>
   );
 }
 

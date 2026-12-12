@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/store"
 )
 
@@ -30,8 +31,11 @@ func (s *Server) handleDiscoverColumns(w http.ResponseWriter) {
 		key := col["key"]
 		cond, condParams := discoverColumnCondition(key)
 		var count int
-		_ = s.Store.DB.QueryRow(
-			`SELECT COUNT(*) FROM references_items WHERE status = 'active' AND `+cond, condParams...).Scan(&count)
+		if err := s.Store.DB.QueryRow(
+			`SELECT COUNT(*) FROM references_items WHERE status = 'active' AND `+cond, condParams...).Scan(&count); err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
 		out = append(out, map[string]any{"key": key, "label": col["label"], "count": count})
 	}
 	writeOK(w, out)
@@ -111,16 +115,30 @@ func (s *Server) handleDiscoverSetStatus(w http.ResponseWriter, args []json.RawM
 	if status == "" {
 		status = argString(args, 1)
 	}
-	if _, err := s.getReference(id); err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+	if status != "active" && status != "junk" && status != "hidden" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择正常素材、已隐藏或不合适。")
 		return
 	}
-	if _, err := s.Store.DB.Exec(`UPDATE references_items SET status = ?, updated_at = ? WHERE id = ?`,
-		status, store.NowISO(), id); err != nil {
+	result, err := s.Store.DB.Exec(`UPDATE references_items SET status = ?, updated_at = ? WHERE id = ?`,
+		status, store.NowISO(), id)
+	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	ref, _ := s.getReference(id)
+	count, err := result.RowsAffected()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if count == 0 {
+		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
+		return
+	}
+	ref, err := s.getReference(id)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
 	writeOK(w, ref)
 }
 
@@ -157,6 +175,38 @@ func (s *Server) handleDiscoverImportResolved(w http.ResponseWriter, args []json
 	if content == "" {
 		content = strField(obj, "summary")
 	}
+	if strField(obj, "sourceLayer") == "douyin_public" {
+		if idPtr == nil || urlPtr == nil || !ai.IsCanonicalDouyinWork(*urlPtr, *idPtr) {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "尚未定位到有效的抖音作品，不能入库。")
+			return
+		}
+		// One SQLite statement: concurrent partial reads cannot erase a saved
+		// title or transcript. Avoid the update path used by general imports.
+		id, now := newUUID(), store.NowISO()
+		result, err := s.Store.DB.Exec(
+			`INSERT INTO references_items (id,source,source_item_id,url,title,author,observed_at,views,likes,comments,
+              shares,fans,content_text,created_at,updated_at,platform,collects,duration_sec)
+             SELECT ?, 'url_fetch', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'douyin', ?, ?
+             WHERE NOT EXISTS (SELECT 1 FROM references_items
+               WHERE source_item_id=? AND (platform='douyin' OR source='url_fetch'))`,
+			id, *idPtr, *urlPtr, title, strField(obj, "author"), now, numPtr("views"), numPtr("likes"), numPtr("comments"),
+			numPtr("shares"), numPtr("fans"), strField(obj, "contentText"), now, now, numPtr("collects"), numPtr("durationSec"), *idPtr)
+		if err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		if rows, _ := result.RowsAffected(); rows == 0 {
+			s.writeErr(w, "ERR_ALREADY_EXISTS", "该作品已在素材库中，未覆盖已有记录。")
+			return
+		}
+		ref, err := s.getReference(id)
+		if err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+		writeOK(w, ref)
+		return
+	}
 	ref, _, err := s.upsertParsedRef(parsedRef{
 		Source: strFieldDef(obj, "source", "manual"), SourceItemID: idPtr, URL: urlPtr,
 		Title: title, Author: strField(obj, "author"), PublishedAt: strStringPtr(obj, "publishedAt"),
@@ -182,10 +232,59 @@ func strStringPtr(obj map[string]any, key string) *string {
 func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawMessage) {
 	filter := argObject(args, 0)
 	conds, params := discoverFilterConditions(filter)
-	refs, err := s.queryReferencesWhere(strings.Join(conds, " AND "), params, 100000, 0, "created_at DESC")
+	// A supplied selection is always an intersection with the visible filter.
+	// Stale/empty selections must never silently export the entire library.
+	selected := 0
+	if input, ok := filter["referenceIds"]; ok {
+		values, valid := input.([]any)
+		if !valid || len(values) == 0 || len(values) > 100000 {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择需要导出的素材。")
+			return
+		}
+		ids := map[string]bool{}
+		for _, v := range values {
+			id, valid := v.(string)
+			if !valid || strings.TrimSpace(id) == "" || ids[id] {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "勾选项无效，请重新选择。")
+				return
+			}
+			ids[id] = true
+		}
+		selected = len(values)
+		raw, _ := json.Marshal(values)
+		conds = append(conds, `id IN (SELECT value FROM json_each(?))`)
+		params = append(params, string(raw))
+	}
+	where := strings.Join(conds, " AND ")
+	var count int
+	if err := s.Store.DB.QueryRow(`SELECT COUNT(*) FROM references_items WHERE `+where, params...).Scan(&count); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if count > 100000 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "结果超过十万条，请缩小筛选范围后再导出。")
+		return
+	}
+	refs, err := s.queryReferencesWhere(where, params, 100000, 0, referenceSortOrder(strField(filter, "sort")))
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
+	}
+	if len(refs) != count || selected > 0 && selected != len(refs) {
+		s.writeErr(w, "ERR_STATE_CHANGED", "素材已变化，请重新核对筛选或勾选项。")
+		return
+	}
+	protected := 0
+	// CSV is often opened directly in a spreadsheet. Keep untrusted text
+	// literal rather than allowing formula-looking metadata to be evaluated.
+	safeText := func(value string) string {
+		clean := strings.TrimSpace(value)
+		if strings.HasPrefix(value, "\t") || strings.HasPrefix(value, "\r") || strings.HasPrefix(value, "\n") ||
+			(len(clean) > 0 && strings.ContainsAny(clean[:1], "=+-@")) {
+			protected++
+			return "'" + value
+		}
+		return value
 	}
 	strOrEmpty := func(v *string) string {
 		if v == nil {
@@ -195,7 +294,7 @@ func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawM
 	}
 	var buf bytes.Buffer
 	wr := csv.NewWriter(&buf)
-	_ = wr.Write([]string{"id", "title", "url", "author", "platform", "category", "views", "likes", "comments", "shares", "collects", "fans", "publishedAt", "status"})
+	_ = wr.Write([]string{"id", "title", "url", "author", "platform", "category", "views", "likes", "comments", "shares", "collects", "fans", "publishedAt", "status", "contentText", "source", "sourceItemId", "isStarred"})
 	for _, r := range refs {
 		num := func(v *int64) string {
 			if v == nil {
@@ -204,13 +303,17 @@ func (s *Server) handleDiscoverExportCsv(w http.ResponseWriter, args []json.RawM
 			return jsonNumber(*v)
 		}
 		_ = wr.Write([]string{
-			r.ID, r.Title, strOrEmpty(r.URL), r.Author, r.Platform, r.Category,
+			safeText(r.ID), safeText(r.Title), safeText(strOrEmpty(r.URL)), safeText(r.Author), safeText(r.Platform), safeText(r.Category),
 			num(r.Views), num(r.Likes), num(r.Comments), num(r.Shares), num(r.Collects), num(r.Fans),
-			strOrEmpty(r.PublishedAt), r.Status,
+			safeText(strOrEmpty(r.PublishedAt)), safeText(r.Status), safeText(r.ContentText), safeText(r.Source), safeText(strOrEmpty(r.SourceItemID)), fmt.Sprint(r.IsStarred),
 		})
 	}
 	wr.Flush()
-	writeOK(w, map[string]any{"csv": buf.String()})
+	if err := wr.Error(); err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"csv": buf.String(), "count": len(refs), "protected": protected})
 }
 
 func jsonNumber(v int64) string {

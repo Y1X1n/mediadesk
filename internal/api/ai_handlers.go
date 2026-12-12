@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/store"
 )
 
@@ -127,7 +128,12 @@ func (s *Server) handleWritingPrepDocs(w http.ResponseWriter, args []json.RawMes
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
-	result, err := s.AI.GeneratePrepDocs(ctx, firstArgString(args, argObject(args, 0), "projectId"))
+	guard := ai.PrepGuard{CommitLock: &s.scriptMu}
+	if len(args) > 1 {
+		source := argString(args, 1)
+		guard.Source = &source
+	}
+	result, err := s.AI.GeneratePrepDocs(ctx, firstArgString(args, argObject(args, 0), "projectId"), guard)
 	if err != nil {
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
@@ -229,15 +235,23 @@ func (s *Server) handleAnalyticsDiagnose(w http.ResponseWriter, args []json.RawM
 }
 
 func parseBilibiliUID(input string) string {
-	re := regexp.MustCompile(`(?:space\.bilibili\.com/)?(\d+)`)
-	m := re.FindStringSubmatch(input)
-	if len(m) > 1 {
-		return m[1]
+	input = strings.TrimSpace(input)
+	if regexp.MustCompile(`^[1-9][0-9]{0,19}$`).MatchString(input) {
+		return input
+	}
+	link, err := url.Parse(input)
+	if err != nil || (link.Scheme != "https" && link.Scheme != "http") || !strings.EqualFold(link.Hostname(), "space.bilibili.com") || link.User != nil {
+		return ""
+	}
+	parts := strings.Split(strings.Trim(link.Path, "/"), "/")
+	if regexp.MustCompile(`^[1-9][0-9]{0,19}$`).MatchString(parts[0]) {
+		return parts[0]
 	}
 	return ""
 }
 
 func (s *Server) fetchBilibiliPublicProfile(uid string) (map[string]any, error) {
+	uid = parseBilibiliUID(uid)
 	if uid == "" {
 		return nil, fmt.Errorf("缺少 B站 UID")
 	}
@@ -256,18 +270,18 @@ func (s *Server) fetchBilibiliPublicProfile(uid string) (map[string]any, error) 
 			Card struct {
 				Name string `json:"name"`
 				Face string `json:"face"`
-				Fans int64  `json:"fans"`
+				Fans *int64 `json:"fans"`
 			} `json:"card"`
 			LikeNum int64 `json:"like_num"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(data, &parsed) != nil || parsed.Code != 0 {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(data, &parsed) != nil || parsed.Code != 0 || strings.TrimSpace(parsed.Data.Card.Name) == "" || parsed.Data.Card.Fans == nil || *parsed.Data.Card.Fans < 0 {
 		return nil, fmt.Errorf("B站公开资料读取失败")
 	}
 	return map[string]any{
 		"platform": "bilibili", "platformUid": uid,
 		"handleName": parsed.Data.Card.Name, "avatarUrl": parsed.Data.Card.Face,
-		"followers": parsed.Data.Card.Fans, "totalReads": nil, "totalPlays": nil,
+		"followers": *parsed.Data.Card.Fans, "totalReads": nil, "totalPlays": nil,
 		"totalLikes": parsed.Data.LikeNum,
 	}, nil
 }
@@ -372,35 +386,8 @@ func (s *Server) handleAnalyticsSyncOfficial(w http.ResponseWriter, args []json.
 			return
 		}
 	case "wechat":
-		appID, appSecret, ok := s.wechatCredentials()
-		if !ok {
-			s.writeErr(w, "ERR_PROVIDER_AUTH", "尚未配置公众号 AppID/AppSecret。")
-			return
-		}
-		token, err := s.wechatAccessToken(appID, appSecret, globalWechatTokenCache)
-		if err != nil {
-			s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
-			return
-		}
-		// datacube: last 7 days new user net change applied to current followers
-		end := time.Now().AddDate(0, 0, -1)
-		begin := end.AddDate(0, 0, -6)
-		net, err := fetchWechatUserSummary(ctx, token, begin, end)
-		if err != nil {
-			s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
-			return
-		}
-		base := int64(0)
-		if channel.Followers != nil {
-			base = *channel.Followers
-		}
-		total := base + net
-		if total < 0 {
-			total = 0
-		}
-		if s.Analytics != nil {
-			_ = s.Analytics.RecordSnapshot(channelID, "", &total, nil)
-		}
+		s.syncBoundWechat(w, channel)
+		return
 	default:
 		s.writeErr(w, "ERR_UNSUPPORTED", "该平台暂不支持官方同步，请使用作品采集。")
 		return
@@ -462,11 +449,11 @@ func (s *Server) applyChannelStats(channelID string, stats map[string]any) error
 }
 
 func fetchYouTubeChannelStats(ctx context.Context, channelID, apiKey string) (map[string]any, error) {
-	url := "https://www.googleapis.com/youtube/v3/channels?part=statistics&id=" + channelID + "&key=" + url.QueryEscape(apiKey)
+	url := "https://www.googleapis.com/youtube/v3/channels?part=statistics&id=" + url.QueryEscape(channelID) + "&key=" + url.QueryEscape(apiKey)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("YouTube 统计请求失败，请检查网络或 API 配置。")
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -486,33 +473,4 @@ func fetchYouTubeChannelStats(ctx context.Context, channelID, apiKey string) (ma
 		out[k] = v
 	}
 	return out, nil
-}
-
-func fetchWechatUserSummary(ctx context.Context, token string, begin, end time.Time) (int64, error) {
-	body, _ := json.Marshal(map[string]any{
-		"begin_date": begin.Format("2006-01-02"), "end_date": end.Format("2006-01-02"),
-	})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://api.weixin.qq.com/datacube/getusersummary?access_token="+token, strings.NewReader(string(body)))
-	req.Header.Set("content-type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	var parsed struct {
-		List []struct {
-			NewUser int64 `json:"new_user"`
-			DelUser int64 `json:"del_user"`
-		} `json:"list"`
-	}
-	if json.Unmarshal(data, &parsed) != nil {
-		return 0, fmt.Errorf("公众号数据摘要解析失败")
-	}
-	var net int64
-	for _, item := range parsed.List {
-		net += item.NewUser - item.DelUser
-	}
-	return net, nil
 }

@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"mediadesk-go/internal/store"
+	"mediadesk-go/internal/ai"
 )
 
 // ---------- breakdown facade (frontend VideoBreakdownPage contract) ----------
@@ -41,39 +41,23 @@ func splitTranscriptChunks(text string, count int) []string {
 	if count <= 0 {
 		return nil
 	}
-	sentences := breakdownSentences(text)
 	chunks := make([]string, count)
-	if len(sentences) == 0 {
-		trimmed := strings.TrimSpace(text)
-		if trimmed == "" {
-			return chunks
-		}
-		runes := []rune(trimmed)
-		per := (len(runes) + count - 1) / count
-		for i := 0; i < count; i++ {
-			start := i * per
-			if start >= len(runes) {
-				break
-			}
-			end := start + per
-			if end > len(runes) {
-				end = len(runes)
-			}
-			chunks[i] = string(runes[start:end])
+	sentences := breakdownSentences(text)
+	// Divide the remaining sentences across the remaining stages. A fixed
+	// ceiling-sized slice leaves the end of long reports needlessly empty.
+	if len(sentences) >= count {
+		for i := range chunks {
+			end := (i + 1) * len(sentences) / count
+			chunks[i] = strings.Join(sentences[i*len(sentences)/count:end], "")
 		}
 		return chunks
 	}
-	per := (len(sentences) + count - 1) / count
-	for i := 0; i < count; i++ {
-		start := i * per
-		if start >= len(sentences) {
-			break
-		}
-		end := start + per
-		if end > len(sentences) {
-			end = len(sentences)
-		}
-		chunks[i] = strings.Join(sentences[start:end], "")
+	// Unpunctuated speech-to-text can be one long sentence. Use rune
+	// boundaries in this case; never split a multibyte character.
+	runes := []rune(strings.TrimSpace(text))
+	parts := min(len(runes), count)
+	for i := 0; i < parts; i++ {
+		chunks[i] = string(runes[i*len(runes)/parts : (i+1)*len(runes)/parts])
 	}
 	return chunks
 }
@@ -116,16 +100,9 @@ func adaptDeepReport(ref Reference, raw map[string]any) map[string]any {
 		durationLabel = fmt.Sprintf("约%d秒", durationSec)
 	}
 
-	equal := make([]int, len(structure))
-	for i := range equal {
-		equal[i] = 100 / maxInt(len(structure), 1)
-	}
-	// normalizePct expects values summing near 100; equal weights are fine.
-	pcts := normalizePct(equal)
 	stageColors := []string{"#e8590c", "#1971c2", "#2f9e44", "#7048e8", "#1098ad", "#f08c00", "#e64980", "#495057"}
 	stages := []any{}
 	segments := []any{}
-	cumulative := 0
 	labels := []string{}
 	for i, itemRaw := range structure {
 		item, _ := itemRaw.(map[string]any)
@@ -142,13 +119,13 @@ func adaptDeepReport(ref Reference, raw map[string]any) map[string]any {
 		} else if i == len(structure)-1 {
 			roleTag = "cta"
 		}
-		pct := 0
-		if i < len(pcts) {
-			pct = pcts[i]
-		}
-		spanSec := int(float64(durationSec) * float64(pct) / 100.0)
-		secRange := fmt.Sprintf("%s-%s", mmss(cumulative), mmss(cumulative+spanSec))
-		cumulative += spanSec
+		// These are estimated boundaries, not measured timestamps. Rounding
+		// the cumulative positions avoids losing seconds on every stage.
+		count := len(structure)
+		pct := (i+1)*100/count - i*100/count
+		start := i * durationSec / count
+		end := (i + 1) * durationSec / count
+		secRange := fmt.Sprintf("%s-%s", mmss(start), mmss(end))
 		transcript := ""
 		if i < len(chunks) {
 			transcript = chunks[i]
@@ -158,7 +135,7 @@ func adaptDeepReport(ref Reference, raw map[string]any) map[string]any {
 			"name": label, "kind": roleTag, "roleTag": roleTag,
 			"color": stageColors[i%len(stageColors)], "purpose": purpose,
 			"transcriptSegment":    transcript,
-			"timeMarks":            []any{map[string]any{"time": mmss(cumulative - spanSec), "note": purpose}},
+			"timeMarks":            []any{map[string]any{"time": mmss(start), "note": purpose}},
 			"reusableStructureTip": technique,
 		})
 		segments = append(segments, map[string]any{
@@ -218,16 +195,9 @@ func adaptDeepReport(ref Reference, raw map[string]any) map[string]any {
 		mainMetaphor = insights[0]
 	}
 	templateSteps := []any{}
-	cumulative = 0
 	for i, itemRaw := range structure {
 		item, _ := itemRaw.(map[string]any)
-		pct := 0
-		if i < len(pcts) {
-			pct = pcts[i]
-		}
-		spanSec := int(float64(durationSec) * float64(pct) / 100.0)
-		secRange := fmt.Sprintf("%s-%s", mmss(cumulative), mmss(cumulative+spanSec))
-		cumulative += spanSec
+		secRange := recordOf(stages[i])["rangeLabel"]
 		pattern := textOf(item["technique"])
 		if pattern == "" {
 			pattern = textOf(item["summary"])
@@ -403,6 +373,9 @@ func (s *Server) handleBreakdownGet(w http.ResponseWriter, args []json.RawMessag
 }
 
 func (s *Server) runBreakdownForReference(ctx context.Context, ref Reference) (map[string]any, error) {
+	if ref.Platform == "douyin" && ref.Source == "url_fetch" && utf8.RuneCountInString(strings.TrimSpace(ref.ContentText)) < 30 {
+		return nil, fmt.Errorf("抖音素材的逐字稿不足 30 字，请先补录，不会根据标题拆解。")
+	}
 	if s.AI == nil {
 		return nil, fmt.Errorf("AI 服务未初始化。")
 	}
@@ -464,6 +437,10 @@ func (s *Server) handleBreakdownRunFromInput(w http.ResponseWriter, args []json.
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
+	if ai.IsDouyinShare(rawInput) {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "抖音作品请先直连解析并核对逐字稿；不会自动调用拆解模型。")
+		return
+	}
 	resolved, err := s.AI.ResolveShare(ctx, rawInput, true)
 	if err != nil {
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
@@ -539,9 +516,17 @@ func (s *Server) handleBreakdownRewriteForProduct(w http.ResponseWriter, args []
 	}
 	report := adaptDeepReport(ref, raw)
 	segments, _ := recordOf(report["readyToShoot"])["segments"].([]any)
+	if len(segments) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "当前报告没有可改写的段落，请先补全逐字稿并重新拆解。")
+		return
+	}
 	lines := []string{}
 	for _, segRaw := range segments {
 		seg, _ := segRaw.(map[string]any)
+		if strings.TrimSpace(textOf(seg["spokenText"])) == "" {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "原稿有空白段落，请先补全逐字稿并重新拆解。")
+			return
+		}
 		lines = append(lines, fmt.Sprintf("[%s] %s", textOf(seg["name"]), textOf(seg["spokenText"])))
 	}
 	prompt := "下面是一篇短视频逐字稿（按段落标注）。请按每段的段落功能，把文案改写成适合以下产品/行业的版本：" + productContext + "。只替换产品、场景与卖点表达，保留段落顺序与结构功能；不得编造产品参数与功效数据，不确定的用中性表达。每段输出一版改写后的完整口播文本。只输出 JSON：{\"segments\":[{\"spokenText\":\"...\"}]}，segments 数量必须与输入一致。\n\n" + strings.Join(lines, "\n")
@@ -553,22 +538,27 @@ func (s *Server) handleBreakdownRewriteForProduct(w http.ResponseWriter, args []
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
 		return
 	}
-	newSegments := anySlice(generated["segments"])
-	if len(newSegments) == 0 {
-		s.writeErr(w, "ERR_PROVIDER_REQUEST", "AI 返回的改写段落为空。")
+	if !applyReportRewrite(report, productContext, anySlice(generated["segments"])) {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", "改写结果不完整，已保留之前的逐字稿，请重试。")
 		return
 	}
+	writeOK(w, report)
+}
+
+// Do not present a mix of newly generated and original lines as a successful rewrite.
+func applyReportRewrite(report map[string]any, product string, replacements []any) bool {
 	ready := recordOf(report["readyToShoot"])
-	ready["customProductPrompt"] = productContext
-	rebuilt := []any{}
+	segments, _ := ready["segments"].([]any)
+	if len(segments) == 0 || len(replacements) != len(segments) {
+		return false
+	}
+	rebuilt := make([]any, 0, len(segments))
 	total := 0
 	for i, segRaw := range segments {
 		seg := recordOf(segRaw)
-		spoken := textOf(seg["spokenText"])
-		if i < len(newSegments) {
-			if replacement := textOf(recordOf(newSegments[i])["spokenText"]); strings.TrimSpace(replacement) != "" {
-				spoken = replacement
-			}
+		spoken := strings.TrimSpace(textOf(recordOf(replacements[i])["spokenText"]))
+		if spoken == "" {
+			return false
 		}
 		total += utf8.RuneCountInString(spoken)
 		rebuilt = append(rebuilt, map[string]any{
@@ -577,9 +567,10 @@ func (s *Server) handleBreakdownRewriteForProduct(w http.ResponseWriter, args []
 			"spokenText": spoken,
 		})
 	}
+	ready["customProductPrompt"] = product
 	ready["segments"] = rebuilt
 	ready["totalChars"] = total
-	writeOK(w, report)
+	return true
 }
 
 func (s *Server) handleBreakdownSendToCopy(w http.ResponseWriter, args []json.RawMessage) {
@@ -590,6 +581,29 @@ func (s *Server) handleBreakdownSendToCopy(w http.ResponseWriter, args []json.Ra
 	ref, err := s.getReference(referenceID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+		return
+	}
+	content := ref.ContentText
+	// A product rewrite is transient. Use the exact visible text sent by
+	// the page; older callers only send an ID and retain the prior fallback.
+	if len(args) > 1 {
+		content = argString(args, 1)
+	} else if raw, ok := s.storedDeepReport(ref); ok {
+		report := adaptDeepReport(ref, raw)
+		segments, _ := recordOf(report["readyToShoot"])["segments"].([]any)
+		lines := []string{}
+		for _, segRaw := range segments {
+			seg, _ := segRaw.(map[string]any)
+			if spoken := textOf(seg["spokenText"]); spoken != "" {
+				lines = append(lines, spoken)
+			}
+		}
+		if len(lines) > 0 {
+			content = strings.Join(lines, "\n")
+		}
+	}
+	if strings.TrimSpace(content) == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "当前没有可转入的口播内容，未创建项目。")
 		return
 	}
 	platform := ref.Platform
@@ -609,86 +623,12 @@ func (s *Server) handleBreakdownSendToCopy(w http.ResponseWriter, args []json.Ra
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
-	content := ref.ContentText
-	if raw, ok := s.storedDeepReport(ref); ok {
-		report := adaptDeepReport(ref, raw)
-		segments, _ := recordOf(report["readyToShoot"])["segments"].([]any)
-		lines := []string{}
-		for _, segRaw := range segments {
-			seg, _ := segRaw.(map[string]any)
-			if spoken := textOf(seg["spokenText"]); spoken != "" {
-				lines = append(lines, spoken)
-			}
-		}
-		if len(lines) > 0 {
-			content = strings.Join(lines, "\n")
-		}
-	}
-	if _, err := s.saveScriptInternal(project.ID, content, "import", "拆解导入", true, nil); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
+	result, err := s.saveScriptInternal(project.ID, content, "import", "拆解导入", true, nil)
+	if err != nil || result["saved"] != true {
+		s.writeErr(w, "ERR_IO", fmt.Sprintf("已创建项目「%s」，但口播稿未能保存。请先在工作台核对，不要重复创建。", project.Title))
 		return
 	}
 	writeOK(w, map[string]any{"projectId": project.ID})
-}
-
-func (s *Server) handleBreakdownAnalyzeComments(w http.ResponseWriter, args []json.RawMessage) {
-	if !s.aiOrErr(w) {
-		return
-	}
-	obj := argObject(args, 0)
-	referenceID := strField(obj, "referenceId")
-	text := strings.TrimSpace(strField(obj, "text"))
-	if text == "" {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请粘贴评论区文案。")
-		return
-	}
-	ref, err := s.getReference(referenceID)
-	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
-		return
-	}
-	sampleCount := 0
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) != "" {
-			sampleCount++
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
-	defer cancel()
-	generated, _, err := s.AI.CompleteJSON(ctx, "chat",
-		"你是短视频评论区分析师。只根据给定的评论样本做归纳，不得编造样本外的评论。输出严格 JSON：{\"painPoints\":[{\"keyword\":\"\",\"frequencyHint\":\"\",\"representativeQuote\":\"\",\"angleOpportunity\":\"\"}],\"unansweredQuestions\":[{\"question\":\"\",\"audienceIntent\":\"\",\"suggestedVideoTitle\":\"\"}],\"controversies\":[\"\"],\"recommendedTopics\":[{\"title\":\"\",\"hook\":\"\",\"whyItSquares\":\"\"}]}",
-		"原视频标题："+ref.Title+"\n评论样本（"+fmt.Sprint(sampleCount)+" 条）：\n"+truncateRunes(text, 8000)+"\n\n请归纳痛点词、未回答的问题、争议点与可拍选题角度。recommendedTopics 每项字段为 title/hook/whyItWorks。", 4000)
-	if err != nil {
-		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
-		return
-	}
-	analysis := map[string]any{
-		"sampleCount":         sampleCount,
-		"painPoints":          anySlice(generated["painPoints"]),
-		"unansweredQuestions": anySlice(generated["unansweredQuestions"]),
-		"controversies":       anySlice(generated["controversies"]),
-		"recommendedTopics":   normalizeTopics(anySlice(generated["recommendedTopics"])),
-	}
-	analysisJSON, _ := json.Marshal(analysis)
-	_, _ = s.Store.DB.Exec(
-		`UPDATE references_items SET comment_analysis_json = ?, updated_at = ? WHERE id = ?`,
-		string(analysisJSON), store.NowISO(), ref.ID)
-	writeOK(w, map[string]any{"analysis": analysis})
-}
-
-func normalizeTopics(items []any) []any {
-	out := []any{}
-	for _, raw := range items {
-		item := recordOf(raw)
-		why := textOf(item["whyItWorks"])
-		if why == "" {
-			why = textOf(item["whyItSquares"])
-		}
-		out = append(out, map[string]any{
-			"title": textOf(item["title"]), "hook": textOf(item["hook"]), "whyItWorks": why,
-		})
-	}
-	return out
 }
 
 // handleBreakdownRunBatch runs deep breakdowns sequentially for a small
