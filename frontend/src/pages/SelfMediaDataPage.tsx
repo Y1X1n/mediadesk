@@ -561,6 +561,7 @@ export function SelfMediaDataPage(): ReactNode {
           </div>
         </div>
 
+        <div className="account-trend-layout" data-single={filtered.length === 1}>
         {channels.length === 0 ? (
           <EmptyState
             icon="chart"
@@ -623,7 +624,7 @@ export function SelfMediaDataPage(): ReactNode {
                   channel.platform === 'bilibili' ||
                   channel.platform === 'youtube' ||
                   channel.platform === 'x') && (
-                  <>
+                  <div className="work-tools">
                     <button
                       className="chip"
                       onClick={() => setCollect({ id: channel.id, name: channel.handleName })}
@@ -650,7 +651,7 @@ export function SelfMediaDataPage(): ReactNode {
                     >
                       {busy === `syncall-${channel.id}` ? '同步中…' : '全量同步'}
                     </button>
-                  </>
+                  </div>
                 )}
                 <div className="channel-stats">
                   <div>
@@ -739,7 +740,7 @@ export function SelfMediaDataPage(): ReactNode {
         )}
 
         {selected === null ? null : (
-          <section className="bento-card" style={{ marginTop: 18 }}>
+          <section className="bento-card">
             <div className="card-head-row" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="card-title">
                 {selected.handleName} · 粉丝趋势（{visibleCount} 条快照）
@@ -769,7 +770,7 @@ export function SelfMediaDataPage(): ReactNode {
             {snapshotsBusy ? <p role="status">正在读取趋势…</p>
               : snapshotsError ? <div className="workflow-note is-warning">{snapshotsError}
                 <Button size="sm" onClick={() => setSnapshotRevision((v) => v + 1)}>重试</Button></div>
-              : <TrendChart points={trendPoints} />}
+              : <TrendChart points={trendPoints} height={208} />}
             {selected.diagnosis === null ? null : (
               <div className="diagnosis-inline">
                 <div className="text-sm">{(selected.diagnosis as ChannelDiagnosisDto).summary}</div>
@@ -777,6 +778,7 @@ export function SelfMediaDataPage(): ReactNode {
             )}
           </section>
         )}
+        </div>
         </>}
       </div>
 

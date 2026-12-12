@@ -80,6 +80,18 @@
 [data-testid="page-selfmedia"] .channel-name { text-align:left; overflow-wrap:anywhere; }
 [data-testid="page-selfmedia"] .channel-name:hover { color:var(--md-spark-deep); text-decoration:underline; }
 [data-testid="page-selfmedia"] .channel-meta { color:var(--md-sub); font-size:12px; }
+[data-testid="page-selfmedia"] .page-canvas { container:account-data / inline-size; }
+.account-trend-layout { display:grid; gap:18px; grid-template-columns:minmax(0,1fr); }
+.account-trend-layout > .bento-card { min-width:0; }
+.account-trend-layout .card-title { flex:1 1 200px; min-width:0; overflow-wrap:anywhere; }
+.account-trend-layout .work-tools { display:contents; }
+.account-trend-layout[data-single="true"] .channel-grid { grid-template-columns:minmax(0,1fr); }
+.account-trend-layout[data-single="true"] .channel-name { align-self:flex-start; }
+.account-trend-layout[data-single="true"] .work-tools { display:flex; gap:6px; flex-wrap:wrap; }
+.account-trend-layout[data-single="true"] .channel-actions { margin-top:auto; }
+@container account-data (min-width: 820px) {
+  .account-trend-layout[data-single="true"] { grid-template-columns:clamp(310px,30%,390px) minmax(0,1fr); }
+}
 [data-testid="page-works"] .works-table { overflow-x:auto; border-radius:var(--md-radius-md); background:var(--md-surface); border:1px solid var(--md-line); }
 [data-testid="page-works"] .works-table table { min-width:790px; }
 [data-testid="page-works"] td:first-child { overflow-wrap:anywhere; min-width:200px; }
