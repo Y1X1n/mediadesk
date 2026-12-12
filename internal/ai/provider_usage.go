@@ -30,6 +30,15 @@ func (s *Service) recordUsage(providerID, modelID string, usage Usage) {
 
 // UsageLedger aggregates recorded completions over the last days window.
 func (s *Service) UsageLedger(days int) []UsageRow {
+	rows, err := s.LoadUsageLedger(days)
+	if err != nil {
+		return []UsageRow{}
+	}
+	return rows
+}
+
+// LoadUsageLedger distinguishes an empty ledger from an unreadable one.
+func (s *Service) LoadUsageLedger(days int) ([]UsageRow, error) {
 	if days <= 0 {
 		days = 30
 	}
@@ -39,20 +48,21 @@ func (s *Service) UsageLedger(days int) []UsageRow {
 		 FROM provider_usage WHERE created_at >= ? GROUP BY provider_id, model_id`,
 		cutoff)
 	if err != nil {
-		return []UsageRow{}
+		return nil, err
 	}
 	defer rows.Close()
 	out := []UsageRow{}
 	for rows.Next() {
 		var r UsageRow
-		if err := rows.Scan(&r.ProviderID, &r.ModelID, &r.Requests, &r.InputTokens, &r.OutputTokens, &r.LastUsedAt); err == nil {
-			r.TotalTokens = r.InputTokens + r.OutputTokens
-			out = append(out, r)
+		if err := rows.Scan(&r.ProviderID, &r.ModelID, &r.Requests, &r.InputTokens, &r.OutputTokens, &r.LastUsedAt); err != nil {
+			return nil, err
 		}
+		r.TotalTokens = r.InputTokens + r.OutputTokens
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].TotalTokens > out[j].TotalTokens })
-	if out == nil {
-		return []UsageRow{}
-	}
-	return out
+	return out, nil
 }

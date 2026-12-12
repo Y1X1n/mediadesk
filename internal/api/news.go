@@ -79,6 +79,24 @@ func (s *Server) handleNewsFeeds(w http.ResponseWriter) {
 	writeOK(w, out)
 }
 
+func newsFeedRequest(raw string) (*http.Request, error) {
+	req, err := http.NewRequest(http.MethodGet, raw, nil)
+	if err != nil || req.URL.Hostname() == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+		return nil, fmt.Errorf("请填写完整的 HTTP 或 HTTPS 订阅地址。")
+	}
+	return req, nil
+}
+
+func (s *Server) writeNewsFeedError(w http.ResponseWriter, id, raw string, err error) {
+	// Check a duplicate only on failure, including concurrent inserts and renames.
+	var duplicate bool
+	if s.Store.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM news_feeds WHERE url = ? AND id <> ?)`, raw, id).Scan(&duplicate) == nil && duplicate {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "这个地址已订阅，请在订阅列表中刷新原订阅源。")
+		return
+	}
+	s.writeErr(w, "ERR_DB", err.Error())
+}
+
 func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
@@ -86,6 +104,10 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 	url := strings.TrimSpace(strField(obj, "url"))
 	if name == "" || url == "" {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "订阅源名称与地址必填。")
+		return
+	}
+	if _, err := newsFeedRequest(url); err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
 	}
 	category := strFieldDef(obj, "category", "AI资讯")
@@ -99,7 +121,7 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 			if _, err := s.Store.DB.Exec(
 				`UPDATE news_feeds SET name = ?, url = ?, category = ?, enabled = ? WHERE id = ?`,
 				name, url, category, enabled, id); err != nil {
-				s.writeErr(w, "ERR_DB", err.Error())
+				s.writeNewsFeedError(w, id, url, err)
 				return
 			}
 			feed, _ := s.getNewsFeed(id)
@@ -113,7 +135,7 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 		`INSERT INTO news_feeds (id, name, url, category, enabled, last_fetched_at, last_error, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)`,
 		id, name, url, category, enabled, now)
 	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
+		s.writeNewsFeedError(w, id, url, err)
 		return
 	}
 	feed, _ := s.getNewsFeed(id)
@@ -160,16 +182,29 @@ func (s *Server) listNewsItems(filter map[string]any) ([]NewsItem, error) {
 			limit = 1000
 		}
 	}
-	rows, err := s.Store.DB.Query(
-		`SELECT `+newsItemColumns+` FROM news_items ORDER BY published_at DESC, fetched_at DESC LIMIT ?`, limit)
+	keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword")))
+	query := `SELECT ` + newsItemColumns + ` FROM news_items WHERE 1=1`
+	var args []any
+	if category := strField(filter, "category"); category != "" {
+		query += ` AND category = ?`
+		args = append(args, category)
+	}
+	if filter["bookmarkedOnly"] == true {
+		query += ` AND is_bookmarked = 1`
+	}
+	query += ` ORDER BY published_at DESC, fetched_at DESC, id DESC`
+	// SQLite's built-in lower() is ASCII-only. For keyword searches count
+	// Unicode substring matches, not the newest unfiltered rows, toward the cap.
+	if keyword == "" {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := s.Store.DB.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []NewsItem{}
-	keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword")))
-	category := strField(filter, "category")
-	bookmarkedOnly := filter["bookmarkedOnly"] == true
 	for rows.Next() {
 		item, err := scanNewsItem(rows)
 		if err != nil {
@@ -178,13 +213,10 @@ func (s *Server) listNewsItems(filter map[string]any) ([]NewsItem, error) {
 		if keyword != "" && !strings.Contains(strings.ToLower(item.Title+" "+item.Summary+" "+item.SourceName), keyword) {
 			continue
 		}
-		if category != "" && item.Category != category {
-			continue
-		}
-		if bookmarkedOnly && !item.IsBookmarked {
-			continue
-		}
 		out = append(out, item)
+		if len(out) >= limit {
+			break
+		}
 	}
 	return out, rows.Err()
 }
@@ -227,8 +259,10 @@ func (s *Server) handleNewsToggleBookmark(w http.ResponseWriter, args []json.Raw
 // ---------- RSS refresh (own minimal parser) ----------
 
 type rssDocument struct {
+	XMLName xml.Name
 	Channel struct {
-		Items []struct {
+		XMLName xml.Name
+		Items   []struct {
 			Title       string `xml:"title"`
 			Link        string `xml:"link"`
 			Desc        string `xml:"description"`
@@ -293,7 +327,12 @@ type parsedNewsEntry struct {
 func parseFeedDocument(data []byte) ([]parsedNewsEntry, error) {
 	var doc rssDocument
 	if err := xml.Unmarshal(data, &doc); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("订阅内容不是有效的 XML，请检查 RSS 或 Atom 地址。")
+	}
+	isRSS := doc.XMLName.Local == "rss" && doc.Channel.XMLName.Local == "channel"
+	isAtom := doc.XMLName.Local == "feed" && (doc.XMLName.Space == "" || doc.XMLName.Space == "http://www.w3.org/2005/Atom")
+	if !isRSS && !isAtom {
+		return nil, fmt.Errorf("返回的内容不是 RSS 或 Atom 订阅，请检查是否误填了网站首页。")
 	}
 	entries := []parsedNewsEntry{}
 	for _, item := range doc.Channel.Items {
@@ -395,13 +434,20 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 	newItems := 0
 	failed := []map[string]any{}
 	now := store.NowISO()
+	fail := func(feed NewsFeed, msg string) {
+		_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, msg, feed.ID)
+		failed = append(failed, map[string]any{"feedId": feed.ID, "name": feed.Name, "error": msg})
+	}
 	for _, feed := range feeds {
-		req, _ := http.NewRequest(http.MethodGet, feed.URL, nil)
+		req, err := newsFeedRequest(feed.URL)
+		if err != nil {
+			fail(feed, err.Error())
+			continue
+		}
 		req.Header.Set("user-agent", "MediaDesk-Go/5.2 rss-refresh")
 		resp, err := client.Do(req)
 		if err != nil {
-			_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, err.Error(), feed.ID)
-			failed = append(failed, map[string]any{"feedId": feed.ID, "name": feed.Name, "error": err.Error()})
+			fail(feed, err.Error())
 			continue
 		}
 		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
@@ -411,16 +457,15 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 			if readErr != nil {
 				msg = readErr.Error()
 			}
-			_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, msg, feed.ID)
-			failed = append(failed, map[string]any{"feedId": feed.ID, "name": feed.Name, "error": msg})
+			fail(feed, msg)
 			continue
 		}
 		entries, parseErr := parseFeedDocument(data)
 		if parseErr != nil {
-			_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, parseErr.Error(), feed.ID)
-			failed = append(failed, map[string]any{"feedId": feed.ID, "name": feed.Name, "error": parseErr.Error()})
+			fail(feed, parseErr.Error())
 			continue
 		}
+		var saveErr error
 		for _, entry := range entries {
 			if entry.Title == "" {
 				continue
@@ -429,16 +474,28 @@ func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage
 				`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
 				newUUID(), feed.ID, entry.Title, entry.URL, feed.Name, entry.Summary, feed.Category, entry.PublishedAt, now, now, now)
-			if execErr == nil {
-				if n, _ := res.RowsAffected(); n > 0 {
-					newItems++
-				} else {
-					_, _ = s.Store.DB.Exec(
-						`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
+			if execErr != nil {
+				saveErr = execErr
+				break
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				newItems++
+			} else {
+				_, saveErr = s.Store.DB.Exec(
+					`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
+				if saveErr != nil {
+					break
 				}
 			}
 		}
-		_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_fetched_at = ?, last_error = '' WHERE id = ?`, now, feed.ID)
+		if saveErr != nil {
+			fail(feed, "部分资讯未能保存，请重试。")
+			continue
+		}
+		if _, err := s.Store.DB.Exec(`UPDATE news_feeds SET last_fetched_at = ?, last_error = '' WHERE id = ?`, now, feed.ID); err != nil {
+			fail(feed, "未能保存刷新状态，请重试。")
+			continue
+		}
 		fetchedFeeds++
 	}
 	writeOK(w, map[string]any{"fetchedFeeds": fetchedFeeds, "newItems": newItems, "failed": failed})

@@ -1,0 +1,62 @@
+.cc-deliveries {
+  margin: 0 0 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--md-ink);
+  border: 1px solid var(--md-line);
+  border-radius: 10px;
+  background: var(--md-surface);
+  overflow: hidden;
+}
+.cc-deliveries header,
+.cc-delivery > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cc-deliveries header {
+  padding: 4px 8px 4px 12px;
+  justify-content: space-between;
+  background: var(--md-surface-2);
+}
+.cc-deliveries > :is(p, small),
+.cc-deliveries summary,
+.cc-delivery {
+  padding: 9px 12px;
+}
+.cc-delivery,
+.cc-deliveries summary {
+  border-top: 1px solid var(--md-line);
+}
+.cc-deliveries summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cc-delivery > strong {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cc-delivery span {
+  color: var(--md-spark-deep);
+}
+.cc-delivery .cc-delivery-old {
+  color: var(--md-muted);
+}
+.cc-delivery-actions {
+  margin-top: 4px;
+}
+.cc-delivery-actions .btn {
+  padding-inline: 9px;
+  min-height: 29px;
+  text-decoration: none;
+}
+.cc-delivery video {
+  width: 100%;
+  max-height: 210px;
+  display: block;
+  margin-top: 8px;
+  background: #101815;
+  border-radius: 7px;
+}

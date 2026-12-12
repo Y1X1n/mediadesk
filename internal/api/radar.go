@@ -110,50 +110,6 @@ func (s *Server) handleRadarImportText(w http.ResponseWriter, args []json.RawMes
 	writeOK(w, ref)
 }
 
-func parseReferenceCSV(text string, source string) (items []parsedRef, failed []map[string]any) {
-	headers, rows, err := parseCSVText(text)
-	if err != nil {
-		return nil, []map[string]any{{"row": 1, "message": err.Error()}}
-	}
-	idxTitle := headerIndex(headers, "title", "标题", "name", "名称")
-	idxURL := headerIndex(headers, "url", "链接", "link")
-	idxAuthor := headerIndex(headers, "author", "作者")
-	idxViews := headerIndex(headers, "views", "播放", "播放量", "play")
-	idxLikes := headerIndex(headers, "likes", "点赞", "点赞量")
-	idxComments := headerIndex(headers, "comments", "评论", "评论量")
-	idxShares := headerIndex(headers, "shares", "转发", "转发量", "分享", "分享量")
-	idxFans := headerIndex(headers, "fans", "粉丝", "粉丝数")
-	idxCollects := headerIndex(headers, "collects", "favorites", "收藏", "收藏量")
-	idxContent := headerIndex(headers, "contentText", "content", "正文", "内容", "summary", "摘要", "desc", "description")
-	idxPublished := headerIndex(headers, "publishedAt", "发布时间", "published_at", "date", "日期")
-	idxPlatform := headerIndex(headers, "platform", "平台")
-	idxCategory := headerIndex(headers, "category", "分类")
-	idxID := headerIndex(headers, "id", "itemId", "sourceItemId", "作品id", "编号")
-	strPtr := func(s string) *string {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return nil
-		}
-		return &s
-	}
-	for i, row := range rows {
-		title := cell(row, idxTitle)
-		if title == "" {
-			failed = append(failed, map[string]any{"row": i + 2, "message": "标题为空"})
-			continue
-		}
-		items = append(items, parsedRef{
-			Source: source, SourceItemID: strPtr(cell(row, idxID)), URL: strPtr(cell(row, idxURL)),
-			Title: title, Author: cell(row, idxAuthor), PublishedAt: strPtr(cell(row, idxPublished)),
-			Views: parseMetricValue(cell(row, idxViews)), Likes: parseMetricValue(cell(row, idxLikes)),
-			Comments: parseMetricValue(cell(row, idxComments)), Shares: parseMetricValue(cell(row, idxShares)),
-			Fans: parseMetricValue(cell(row, idxFans)), Collects: parseMetricValue(cell(row, idxCollects)),
-			ContentText: cell(row, idxContent), Platform: cell(row, idxPlatform), Category: cell(row, idxCategory),
-		})
-	}
-	return items, failed
-}
-
 func (s *Server) upsertParsedBatch(items []parsedRef, failed []map[string]any, total int) map[string]any {
 	inserted, updated := 0, 0
 	for _, item := range items {
@@ -193,67 +149,11 @@ func (s *Server) textArgOrUnsupported(w http.ResponseWriter, args []json.RawMess
 }
 
 func (s *Server) handleRadarImportCsv(w http.ResponseWriter, args []json.RawMessage) {
-	text, ok := s.textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
-	if !ok {
-		return
-	}
-	items, failed := parseReferenceCSV(text, "csv")
-	writeOK(w, s.upsertParsedBatch(items, failed, len(items)+len(failed)))
+	s.importMaterialFile(w, args, "csv")
 }
 
 func (s *Server) handleRadarImportJson(w http.ResponseWriter, args []json.RawMessage) {
-	text, ok := s.textArgOrUnsupported(w, args, "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
-	if !ok {
-		return
-	}
-	var rawItems []map[string]any
-	if err := json.Unmarshal([]byte(text), &rawItems); err != nil {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "JSON 数组解析失败。")
-		return
-	}
-	items := []parsedRef{}
-	failed := []map[string]any{}
-	strPtr := func(v any) *string {
-		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-			return &s
-		}
-		return nil
-	}
-	numPtr := func(v any) *int64 {
-		if n, ok := v.(float64); ok {
-			iv := int64(n)
-			return &iv
-		}
-		if s, ok := v.(string); ok {
-			return parseMetricValue(s)
-		}
-		return nil
-	}
-	for i, raw := range rawItems {
-		title := strField(raw, "title")
-		if title == "" {
-			title = strField(raw, "name")
-		}
-		if strings.TrimSpace(title) == "" {
-			failed = append(failed, map[string]any{"row": i + 1, "message": "标题为空"})
-			continue
-		}
-		content := strField(raw, "contentText")
-		if content == "" {
-			content = strField(raw, "content")
-		}
-		if content == "" {
-			content = strField(raw, "summary")
-		}
-		items = append(items, parsedRef{
-			Source: "json", SourceItemID: strPtr(raw["id"]), URL: strPtr(raw["url"]),
-			Title: title, Author: strField(raw, "author"), PublishedAt: strPtr(raw["publishedAt"]),
-			Views: numPtr(raw["views"]), Likes: numPtr(raw["likes"]), Comments: numPtr(raw["comments"]),
-			Shares: numPtr(raw["shares"]), Fans: numPtr(raw["fans"]), Collects: numPtr(raw["collects"]),
-			ContentText: content, Platform: strField(raw, "platform"), Category: strField(raw, "category"),
-		})
-	}
-	writeOK(w, s.upsertParsedBatch(items, failed, len(rawItems)))
+	s.importMaterialFile(w, args, "json")
 }
 
 func (s *Server) handleRadarImportSearch(w http.ResponseWriter, args []json.RawMessage) {

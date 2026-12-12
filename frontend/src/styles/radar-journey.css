@@ -1,0 +1,89 @@
+.radar-page {
+  position: relative;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+.radar-page:has(.radar-drawer) {
+  grid-template-columns: minmax(0, 1fr) min(440px, 52%);
+}
+.radar-page > :is(.md-page-head, .workflow-note, .radar-toolbar) { grid-column: 1 / -1; }
+.radar-page > .page-canvas { grid-area: 4 / 1; }
+.radar-page > .radar-drawer {
+  grid-area: 4 / 2;
+  min-height: 0;
+  position: static;
+  width: auto;
+  max-width: none;
+  box-shadow: none;
+  z-index: auto;
+}
+.radar-page .radar-row[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.radar-page .radar-drawer-head > button { flex: none; }
+.radar-page .radar-drawer-title { flex: 1; min-width: 0; }
+.radar-page .radar-drawer-body { overflow-wrap: anywhere; }
+.radar-page .radar-drawer-body > * { flex-shrink: 0; }
+.radar-page .radar-section-head,
+.radar-page .radar-section .row { flex-wrap: wrap; }
+.radar-page .radar-drawer-body, .radar-page .angle-card { gap: 12px; }
+.radar-page .angle-card { padding: 12px; }
+.radar-page .angle-statement { font-weight: 600; white-space: pre-wrap; }
+.radar-page .radar-original > summary, .radar-page .radar-notes > summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: 3px;
+}
+.radar-page .radar-original > summary { font-size: var(--text-sm); }
+.radar-page .radar-original .radar-content {
+  margin-top: 8px;
+  padding: 10px;
+  max-height: 32vh;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+}
+.radar-page .radar-existing-project {
+  text-align: left;
+  padding: 6px 0;
+  background: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.radar-page .radar-angle-error, .radar-page .radar-context {
+  padding: 10px 12px;
+  font-size: var(--text-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  max-height: 25vh;
+  overflow-y: auto;
+}
+.radar-page .radar-angle-error { display: grid; gap: 8px; justify-items: start; }
+.radar-page .radar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.radar-page .radar-check input { accent-color: var(--accent); }
+.radar-page [data-testid="angle-preview"] .text-xs { line-height: 1.6; }
+@media (max-width: 920px) {
+  .radar-page:has(.radar-drawer) > :is(.page-canvas, .md-page-head, .workflow-note, .radar-toolbar) { display: none; }
+  .radar-page > .radar-drawer { grid-area: 1 / 1 / -1 / -1; border-left: none; }
+}
+@media (max-width: 610px) {
+  .radar-page .radar-toolbar { gap: 6px; }
+  .radar-page .radar-toolbar > * { min-width: 0; }
+  .radar-page .radar-toolbar input { flex: 1 1 100%; }
+  .radar-page .radar-toolbar .spacer { display: none; }
+}

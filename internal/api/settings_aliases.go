@@ -1,14 +1,12 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -87,6 +85,17 @@ func (s *Server) handleSettingsSaveYtdlpPath(w http.ResponseWriter, args []json.
 		path = strField(argObject(args, 0), "path")
 	}
 	path = strings.TrimSpace(path)
+	if path != "" {
+		value, err := localToolPath(path)
+		if err != nil {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+			return
+		}
+		path = value
+	} else if len(args) == 0 || (string(args[0]) != "null" && string(args[0]) != "\"\"" && argObject(args, 0)["path"] != "") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未提供有效路径，原设置已保留。")
+		return
+	}
 	if err := s.Store.SetSetting("tools.ytdlp.custom", path); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -95,33 +104,22 @@ func (s *Server) handleSettingsSaveYtdlpPath(w http.ResponseWriter, args []json.
 }
 
 func (s *Server) handleSettingsTestParser(w http.ResponseWriter, args []json.RawMessage) {
+	// A public Douyin URL bypasses the configured provider. Do not use
+	// that response as evidence that the user's parser or token works.
 	cfg := s.resolverConfig()
-	provider, _ := cfg["provider"].(string)
-	if provider == "" || provider == "off" {
-		writeOK(w, map[string]any{
-			"ok": false, "message": "未配置第三方解析服务，当前使用本地解析（无需测试）",
-		})
+	message := checkResolver(cfg)
+	if strField(cfg, "provider") == "off" {
+		message = "未启用第三方解析，不需要检查。"
+	}
+	if message == "" && !s.Secrets.HasKey("resolver-token") {
+		message = "尚未配置解析 Token，第三方解析不会启用。"
+	}
+	if message != "" {
+		writeOK(w, map[string]any{"ok": false, "message": message})
 		return
 	}
-	if !s.aiOrErrSoft() {
-		writeOK(w, map[string]any{"ok": false, "message": "AI 服务未初始化。"})
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	result, err := s.AI.ResolveShare(ctx, "https://www.douyin.com/video/1234567890", false)
-	if err != nil {
-		writeOK(w, map[string]any{"ok": false, "message": s.sanitizeSecrets(err.Error())})
-		return
-	}
-	if status, _ := result["status"].(string); status == "ok" {
-		writeOK(w, map[string]any{"ok": true, "message": "解析服务可用。"})
-		return
-	}
-	writeOK(w, map[string]any{"ok": false, "message": "解析服务返回为空（平台数据可能变化）。"})
+	writeOK(w, map[string]any{"ok": true, "message": "已填写解析地址和 Token。仅检查了本机配置，未联网验证服务。"})
 }
-
-func (s *Server) aiOrErrSoft() bool { return s.AI != nil }
 
 func (s *Server) handleSettingsTestYoutube(w http.ResponseWriter, args []json.RawMessage) {
 	key := s.Secrets.KeyOf("youtube-api")
@@ -129,91 +127,35 @@ func (s *Server) handleSettingsTestYoutube(w http.ResponseWriter, args []json.Ra
 		writeOK(w, map[string]any{"ok": false, "message": "尚未配置 YouTube API Key。"})
 		return
 	}
-	req, err := http.NewRequest(http.MethodGet,
-		"https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true&key="+key, nil)
+	// Query a public channel, not mine=true (which requires OAuth).
+	req, err := http.NewRequest(http.MethodGet, "https://www.googleapis.com/youtube/v3/channels?part=snippet&forUsername=YouTube&key="+url.QueryEscape(key), nil)
 	if err != nil {
-		writeOK(w, map[string]any{"ok": false, "message": err.Error()})
+		writeOK(w, map[string]any{"ok": false, "message": "无法创建 YouTube 请求。"})
 		return
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		writeOK(w, map[string]any{"ok": false, "message": s.sanitizeSecrets(err.Error())})
+		writeOK(w, map[string]any{"ok": false, "message": "无法连接 YouTube，请检查网络后重试。"})
 		return
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// Do not echo a URL, raw HTTP body or API key into the UI.
 	if resp.StatusCode != http.StatusOK {
-		writeOK(w, map[string]any{
-			"ok":      false,
-			"message": fmt.Sprintf("YouTube 接口返回 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(data))),
-		})
+		writeOK(w, map[string]any{"ok": false, "message": fmt.Sprintf("YouTube 返回 HTTP %d，请检查密钥、API 权限与配额。", resp.StatusCode)})
 		return
 	}
-	var payload struct {
-		Items []struct {
-			Snippet struct {
-				Title string `json:"title"`
-			} `json:"snippet"`
-		} `json:"items"`
+	var result struct {
+		Items []json.RawMessage `json:"items"`
 	}
-	_ = json.Unmarshal(data, &payload)
-	name := ""
-	if len(payload.Items) > 0 {
-		name = payload.Items[0].Snippet.Title
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil || json.Unmarshal(data, &result) != nil || result.Items == nil {
+		writeOK(w, map[string]any{"ok": false, "message": "YouTube 响应格式异常，无法确认连接。"})
+		return
 	}
-	msg := "YouTube 连接成功。"
-	if name != "" {
-		msg = "YouTube 连接成功：" + name
-	}
-	writeOK(w, map[string]any{"ok": true, "message": msg})
+	writeOK(w, map[string]any{"ok": true, "message": "YouTube 公开数据接口连接成功。"})
 }
 
-// handleSettingsPickWorkspace opens a native directory picker (macOS),
-// persists the choice, and reports it back. The running process keeps using
-// the current workspace; the picked root takes effect on next launch
-// (main.go reads workspace-root.txt). Cancellation returns current info.
 func (s *Server) handleSettingsPickWorkspace(w http.ResponseWriter, args []json.RawMessage) {
-	if runtime.GOOS != "darwin" {
-		s.writeErr(w, "ERR_UNSUPPORTED", "当前平台暂不支持目录选择对话框；请设置环境变量 MEDIADESK_WORKSPACE 后重启应用。")
-		return
-	}
-	script := `POSIX path of (choose folder with prompt "选择 MediaDesk 工作区目录")`
-	cmd := exec.Command("osascript", "-e", script)
-	out, err := cmd.Output()
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && strings.Contains(string(exitErr.Stderr), "User canceled") {
-			s.handleSettingsInfo(w)
-			return
-		}
-		s.writeErr(w, "ERR_IO", "打开目录选择对话框失败："+s.sanitizeSecrets(err.Error()))
-		return
-	}
-	picked := strings.TrimSpace(string(out))
-	if picked == "" {
-		s.handleSettingsInfo(w)
-		return
-	}
-	if err := os.MkdirAll(s.UserDataDir, 0o755); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
-	if err := os.WriteFile(filepath.Join(s.UserDataDir, "workspace-root.txt"), []byte(picked+"\n"), 0o600); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
-	writeOK(w, map[string]any{
-		"engine": map[string]any{
-			"version":         s.Version,
-			"workspaceRoot":   picked,
-			"dbPath":          filepath.Join(picked, "mediadesk.db"),
-			"schemaVersion":   s.Store.SchemaVersion,
-			"sqlite":          true,
-			"restartRequired": true,
-		},
-		"encryption": map[string]any{
-			"available": true,
-			"warning":   "新工作区将于下次启动时生效；当前会话仍使用原工作区。",
-		},
-	})
+	s.pickWorkspace(w, chooseWorkspace)
 }

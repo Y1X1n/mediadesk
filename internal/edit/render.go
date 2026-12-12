@@ -21,13 +21,14 @@ import (
 
 // RenderOptions overrides persisted render settings for one job.
 type RenderOptions struct {
-	Width         int    `json:"width"`
-	Height        int    `json:"height"`
-	FPS           int    `json:"fps"`
-	CRF           int    `json:"crf"`
-	Preset        string `json:"preset"`
-	BurnSubtitles *bool  `json:"burnSubtitles"`
-	OutputName    string `json:"outputName"`
+	Width            int    `json:"width"`
+	Height           int    `json:"height"`
+	FPS              int    `json:"fps"`
+	CRF              int    `json:"crf"`
+	Preset           string `json:"preset"`
+	BurnSubtitles    *bool  `json:"burnSubtitles"`
+	OutputName       string `json:"outputName"`
+	ExpectedRevision *int   `json:"expectedRevision,omitempty"`
 }
 
 func (o RenderOptions) applied(base RenderSettings) RenderSettings {
@@ -169,13 +170,9 @@ func (m *Manager) renderTimeline(ctx context.Context, t Timeline, opts RenderOpt
 	clips := append([]Clip(nil), videoTrack.Clips...)
 	sort.SliceStable(clips, func(i, j int) bool { return clips[i].Order < clips[j].Order })
 
-	projectDir, err := m.projectDir(t.ProjectID)
+	exportsDir, err := m.exportDir(t.ProjectID, true)
 	if err != nil {
 		return RenderResult{}, err
-	}
-	exportsDir := filepath.Join(projectDir, "exports")
-	if err := os.MkdirAll(exportsDir, 0o755); err != nil {
-		return RenderResult{}, Errf(CodeIO, "创建导出目录失败：%v", err)
 	}
 
 	type inputAsset struct {
@@ -294,9 +291,12 @@ func (m *Manager) renderTimeline(ctx context.Context, t Timeline, opts RenderOpt
 		outputName = "chatcut"
 	}
 	outputName = sanitizeFileStem(outputName)
-	fileName := uniqueOutputFileName(exportsDir, fmt.Sprintf("%s-%s.mp4", outputName, time.Now().Format("20060102-150405")))
+	fileName, err := uniqueOutputFileName(exportsDir, fmt.Sprintf("%s-%s.mp4", outputName, time.Now().Format("20060102-150405")))
+	if err != nil {
+		return RenderResult{}, err
+	}
 	absOut := filepath.Join(exportsDir, fileName)
-	partName := ".part-" + fileName
+	partName := ".part-" + newJobID() + ".mp4"
 	partOut := filepath.Join(exportsDir, partName)
 
 	args := []string{"-hide_banner", "-nostats", "-y"}
@@ -374,6 +374,10 @@ func (m *Manager) renderTimeline(ctx context.Context, t Timeline, opts RenderOpt
 	if info, err := ProbeMedia(ctx, absOut); err == nil && info.DurationMs > 0 {
 		outDuration = info.DurationMs
 	}
+	t.Render = settings
+	if err := m.rememberDelivery(t, "mp4", fileName, outDuration, burn); err != nil {
+		return RenderResult{}, err
+	}
 	m.TouchRendered(t.ProjectID)
 	return RenderResult{
 		ProjectID:       t.ProjectID,
@@ -426,13 +430,15 @@ func mathMin(a, b float64) float64 {
 	return b
 }
 
-func uniqueOutputFileName(dir, name string) string {
+func uniqueOutputFileName(dir, name string) (string, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	candidate := name
 	for i := 2; ; i++ {
-		if _, err := os.Stat(filepath.Join(dir, candidate)); os.IsNotExist(err) {
-			return candidate
+		if _, err := os.Lstat(filepath.Join(dir, candidate)); os.IsNotExist(err) {
+			return candidate, nil
+		} else if err != nil || i > 1000 {
+			return "", Errf(CodeIO, "无法创建新成片，请缩短文件名或检查输出目录。")
 		}
 		candidate = fmt.Sprintf("%s-%d%s", stem, i, ext)
 	}
@@ -453,6 +459,12 @@ func (m *Manager) StartRender(projectID string, opts RenderOptions) (RenderJob, 
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return RenderJob{}, err
+	}
+	if opts.ExpectedRevision != nil && t.Revision != *opts.ExpectedRevision {
+		return RenderJob{}, Errf(CodeInvalid, "时间线已变化，请重新载入后再渲染。")
+	}
+	if len(strings.TrimSpace(opts.OutputName)) > 180 {
+		return RenderJob{}, Errf(CodeInvalid, "成片文件名太长，请缩短后重试。")
 	}
 	if FindFFmpeg() == "" {
 		return RenderJob{}, ffmpegMissingError()
@@ -475,6 +487,14 @@ func (m *Manager) StartRender(projectID string, opts RenderOptions) (RenderJob, 
 		cancel: cancel,
 	}
 	m.mu.Lock()
+	for _, existing := range m.jobs {
+		j := existing.job
+		if j.ProjectID == projectID && (j.Status == "queued" || j.Status == "running" || j.Status == "cancelling") {
+			m.mu.Unlock()
+			cancel()
+			return RenderJob{}, Errf(CodeInvalid, "本项目正在渲染或取消中，请等待结束后重试。")
+		}
+	}
 	m.jobs[jobID] = state
 	m.seq++
 	if len(m.jobs) > 40 {
@@ -486,6 +506,9 @@ func (m *Manager) StartRender(projectID string, opts RenderOptions) (RenderJob, 
 
 	go func() {
 		m.updateJob(jobID, func(j *RenderJob) {
+			if j.Status == "cancelling" {
+				return
+			}
 			j.Status = "running"
 			j.StartedAt = store.NowISO()
 		})

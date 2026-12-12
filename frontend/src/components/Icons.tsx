@@ -1,6 +1,20 @@
 import type { ReactElement } from 'react';
 
 export type IconName =
+  | 'menu'
+  | 'panel-left'
+  | 'calendar'
+  | 'tasks'
+  | 'scissors'
+  | 'conversion'
+  | 'bag'
+  | 'copy'
+  | 'list'
+  | 'arrow-right'
+  | 'chevron-down'
+  | 'library'
+  | 'pulse'
+  | 'profile'
   | 'grid'
   | 'pen'
   | 'users'
@@ -25,9 +39,55 @@ export type IconName =
   | 'share'
   | 'spark'
   | 'star'
+  | 'heart'
   | 'chart';
 
 const PATHS: Record<IconName, ReactElement> = {
+  menu: <path d="M3 6h18M3 12h18M3 18h18" />,
+  'panel-left': (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="M9 4v16" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="16" rx="2" />
+      <path d="M8 3v4m8-4v4M3.5 10h17M8 14h2m4 0h2M8 17h2" />
+    </>
+  ),
+  tasks: <path d="m3.5 6.5 1.8 1.8L9 4.5M12 7h8M3.5 16.5l1.8 1.8L9 14.5M12 17h8" />,
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M8.5 8 20 20M8.5 16 20 4" />
+    </>
+  ),
+  conversion: <path d="M3 4h18l-7 9v5.5l-4 2v-7.5z" />,
+  bag: (
+    <>
+      <path d="M4 8h16l1 12H3L4 8Z" />
+      <path d="M9 11V6a3 3 0 0 1 6 0v5" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8.5" y="8.5" width="12" height="12" rx="2" />
+      <path d="M15.5 5.5v-1a1 1 0 0 0-1-1H5a1.5 1.5 0 0 0-1.5 1.5v9.5a1 1 0 0 0 1 1h1" />
+    </>
+  ),
+  list: <path d="M4 5h.5M4 12h.5M4 19h.5M9 5h11M9 12h11M9 19h11" />,
+  'arrow-right': <path d="M4 12h16m-6-6 6 6-6 6" />,
+  'chevron-down': <path d="m5 9 7 7 7-7" />,
+  library: <path d="M4 4v16M9 4v16M13 5l4-1 4 15-4 1z" />,
+  pulse: <path d="M2 12h5l3-8 4 16 3-8h5" />,
+  profile: (
+    <>
+      <circle cx="12" cy="7.5" r="3.6" />
+      <path d="M4.5 20c0-4 3-6 7.5-6s7.5 2 7.5 6" />
+    </>
+  ),
   grid: (
     <>
       <rect x="3.5" y="3.5" width="7" height="7" rx="1.2" />
@@ -139,6 +199,7 @@ const PATHS: Record<IconName, ReactElement> = {
       <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
     </>
   ),
+  heart: <path d="M12 20s-7-4.5-7-9.5A4 4 0 0 1 12 7a4 4 0 0 1 7 3.5C19 15.5 12 20 12 20z" />,
   spark: (
     <>
       <path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9L12 3.5z" />
@@ -155,7 +216,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }): Re
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -163,4 +224,8 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }): Re
       {PATHS[name]}
     </svg>
   );
+}
+
+export function BrandMark(): ReactElement {
+  return <img className="brand-mark" src="/mediadesk.svg" width="34" height="34" alt="" />;
 }

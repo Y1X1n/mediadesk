@@ -97,10 +97,18 @@ export interface FrameworkDraftDto {
   constraints: string[];
 }
 export interface FrameworkGenerateResultDto {
-  framework: CopyFrameworkDto;
-  project: ProjectDto;
-  versions: Array<{ relPath: string; label: string; charCount: number }>;
-  script: string;
+  previewId: string;
+  projectId: string;
+  frameworkId: string;
+  hadScript: boolean;
+  expiresAt: string;
+  versions: Array<{ label: string; fullText: string; charCount: number }>;
+}
+export interface FrameworkApplyResultDto {
+  saved: true;
+  projectId: string;
+  choice: number;
+  backup: boolean;
 }
 export interface CreatorMatrixRowDto {
   creatorId: string;
@@ -215,6 +223,7 @@ export interface ResearchSearchResultDto {
   attempts: Array<{ backend: string; ok: boolean; count: number; message: string }>;
 }
 export interface FetchedPageDto {
+  previewHash?: string;
   canonicalUrl: string;
   title: string;
   author: string;
@@ -262,6 +271,7 @@ export interface SaveScriptDto {
   projectId: string;
   content: string;
   expectedUpdatedAt?: string | null;
+  expectedContent?: string;
   origin?: ScriptOrigin;
   label?: string;
   forceSnapshot?: boolean;
@@ -360,6 +370,10 @@ export interface ProviderTestResultDto {
 }
 
 export interface EngineInfoDto {
+  workspacePinned?: boolean;
+  workspacePicker?: boolean;
+  nextWorkspaceRoot?: string | null;
+  restartRequired?: boolean;
   version: string;
   workspaceRoot: string;
   dbPath: string;
@@ -376,11 +390,12 @@ export interface UpdateStatusDto {
 }
 
 export interface AppInfoDto {
+  cancelled?: boolean;
   engine: EngineInfoDto;
   encryption: { available: boolean; warning: string | null };
 }
 
-export type ReferenceSourceDto = 'manual' | 'csv' | 'json' | 'deepseek_search' | 'url_fetch';
+export type ReferenceSourceDto = 'manual' | 'csv' | 'json' | 'deepseek_search' | 'url_fetch' | 'research';
 
 export interface DeconstructResultDto {
   hook: string;
@@ -443,6 +458,8 @@ export interface RadarFilterDto {
 }
 
 export interface ImportStatsDto {
+  retryText?: string;
+  duplicates?: Array<{ row: number; message: string }>;
   total: number;
   inserted: number;
   updated: number;
@@ -451,6 +468,7 @@ export interface ImportStatsDto {
 }
 
 export interface AngleDto {
+  revision?: string;
   id: string;
   referenceId: string | null;
   accountId: string | null;
@@ -647,6 +665,7 @@ export interface AnalyticsOverviewDto {
   recentProjects: Array<{ id: string; title: string; stage: string; updatedAt: string }>;
   recentPublishes: Array<{
     id: string;
+    projectId: string;
     title: string;
     platform: string;
     status: string;
@@ -687,6 +706,12 @@ export interface McpInfoDto {
   running: boolean;
   actualPort: number | null;
   tokenConfigured: boolean;
+}
+
+export interface PublishVideoInventoryDto {
+  projectId: string;
+  ready: boolean;
+  videos: Array<{ assetId: string; filename: string; durationMs: number | null }>;
 }
 
 export interface PublishVideoPrepareDto {
@@ -866,7 +891,22 @@ export interface TimelineViewDto {
   outputCues: OutputCueDto[];
 }
 
+export interface TimelineDeliveryDto {
+  id: string;
+  projectId: string;
+  kind: 'mp4' | 'srt';
+  fileName: string;
+  createdAt: string;
+  revision: number;
+  durationMs: number;
+  sizeBytes: number;
+  burned: boolean;
+  current: boolean;
+  available: boolean;
+}
+
 export interface RenderOptionsDto {
+  expectedRevision?: number;
   width?: number;
   height?: number;
   fps?: number;
@@ -955,6 +995,8 @@ export interface WechatDraftResultDto {
 export interface PlatformDto {
   id: string;
   label: string;
+  titleLimit: number;
+  summaryLimit: number;
 }
 
 export interface PlatformAdaptationDto {
@@ -990,6 +1032,7 @@ export interface PublishMetricsDto {
 
 export interface PublishRecordDto {
   id: string;
+  reviewVersion: string;
   projectId: string;
   projectTitle: string;
   platform: string;
@@ -1005,14 +1048,12 @@ export interface PublishRecordDto {
 }
 
 export interface ReviewAnalysisDto {
+  recordId: string;
+  accountId: string;
+  contextVersion: string;
   summary: string;
   insights: string[];
   rules: string[];
-}
-
-export interface ReviewConfirmDto {
-  record: PublishRecordDto;
-  accountUpdated: boolean;
 }
 
 export interface ParsedShareDto {
@@ -1031,6 +1072,11 @@ export interface ShareMetricsDto {
   fans: number | null;
 }
 export interface ResolvedContentItemDto {
+  resolution?: 'unresolved' | 'located' | 'metadata' | 'subtitles';
+  pageStatus?: string;
+  titleSource?: 'douyin_open' | 'douyin_page' | null;
+  titleStatus?: string | null;
+  shareTitle?: string | null;
   platform: string;
   kind: 'item';
   canonicalUrl: string;
@@ -1177,6 +1223,7 @@ export interface HotspotRefreshResultDto {
   failed: Array<{ feedId: string; name: string; error: string }>;
 }
 export interface CreatorDto {
+  hidden?: boolean;
   id: string;
   platform: string;
   uid: string | null;
@@ -1194,6 +1241,8 @@ export interface CreatorDto {
   updatedAt: string;
 }
 export interface CreatorWorkDto {
+  hidden?: boolean;
+  transcript?: string | null;
   id: string;
   creatorId: string;
   platformItemId: string | null;
@@ -1219,7 +1268,7 @@ export interface CreatorOverviewDto {
   hitCount: number;
   hits: Array<{ workId: string; title: string; value: number; ratio: number | null }>;
   commentLikeRatio: number | null;
-  last30Count: number;
+  last30Count: number | null;
   series: Array<{ date: string; value: number | null }>;
 }
 
@@ -1318,6 +1367,25 @@ export interface DeepBreakdownReportDto {
     }>;
   };
 }
+export interface CommentDeskDto {
+  projectState: '' | 'same' | 'changed' | 'check' | 'missing';
+  version: string;
+  sampleCount: number;
+  choices: Array<{ key: string; kind: string; title: string; detail: string }>;
+  discarded: number;
+  invalid: boolean;
+  stale: boolean;
+  candidate: {
+    id: string;
+    title: string;
+    script: string;
+    manual: boolean;
+    keys: string[];
+    projectId?: string;
+  } | null;
+  projects: Array<{ id: string; title: string }>;
+}
+
 export interface CommentAnalysisDto {
   sampleCount: number;
   painPoints: Array<{
@@ -1360,7 +1428,17 @@ export interface TodayOutlierWorkDto {
   outlierScore: number | null;
 }
 
+export type TodayPickKind = 'hotspot' | 'reference' | 'work';
+
+export interface TodayPickLinkDto {
+  referenceId: string;
+  inPool: boolean;
+  imported?: boolean;
+  added?: boolean;
+}
+
 export interface TodayPicksDto {
+  links: Record<string, TodayPickLinkDto>;
   hotspots: NewsItemDto[];
   lowFanRefs: ReferenceDto[];
   outlierWorks: TodayOutlierWorkDto[];
@@ -1389,6 +1467,7 @@ export interface ComplianceHitDto {
   reason: string;
   safeReplacement: string;
   source: 'local' | 'ai';
+  manualOnly?: boolean;
 }
 export interface ViralDimensionDto {
   score: number;
@@ -1410,7 +1489,7 @@ export interface ViralScoreDto {
 export interface CopyStateDto {
   projectId: string;
   step: 'input' | 'rewrite' | 'compliance' | 'score' | 'final';
-  compliance: unknown | null;
+  compliance: { hits: ComplianceHitDto[]; aiUsed: boolean } | null;
   viralScore: ViralScoreDto | null;
 }
 export interface CardSlideDto {
@@ -1576,6 +1655,14 @@ export interface MediadeskApi {
       name: string;
       text: string;
     }): Promise<IpcResult<SnapshotImportResultDto>>;
+    connectWechat(input: {
+      id?: string;
+      handleName: string;
+      accountId?: string | null;
+      appId: string;
+      appSecret: string;
+      replaceConfig: boolean;
+    }): Promise<IpcResult<{ account: ChannelAccountDto; snapshot: ChannelSnapshotDto }>>;
     syncOfficial(
       id: string,
     ): Promise<IpcResult<{ account: ChannelAccountDto; snapshot: ChannelSnapshotDto }>>;
@@ -1632,6 +1719,13 @@ export interface MediadeskApi {
       facts: Record<string, string>;
       accountId?: string | null;
     }): Promise<IpcResult<FrameworkGenerateResultDto>>;
+    apply(input: {
+      projectId: string;
+      frameworkId: string;
+      previewId: string;
+      choice: number;
+      confirmed: true;
+    }): Promise<IpcResult<FrameworkApplyResultDto>>;
   };
   research: {
     config(): Promise<IpcResult<ResearchConfigDto>>;
@@ -1643,17 +1737,19 @@ export interface MediadeskApi {
     }): Promise<IpcResult<ResearchSearchResultDto>>;
     fetch(input: { url: string }): Promise<IpcResult<FetchedPageDto>>;
     saveToReferences(input: {
-      items: Array<{ url: string; title?: string }>;
+      items: Array<{ url: string; title?: string; previewHash?: string }>;
     }): Promise<
       IpcResult<{
-        saved: Array<{ referenceId: string; title: string; url: string; fetchedBy: string }>;
+        saved: Array<{ referenceId: string; title: string; url: string; fetchedBy: string; existing?: boolean }>;
         failed: Array<{ url: string; message: string }>;
       }>
     >;
   };
   benchmark: {
-    matrix(creatorIds: string[]): Promise<IpcResult<ComparisonMatrixDto>>;
+    matrix(input: { creatorIds: string[] }): Promise<IpcResult<ComparisonMatrixDto>>;
+    cancel(input: { requestId: string }): Promise<IpcResult<{ cancelled: boolean }>>;
     compare(input: {
+      requestId?: string;
       creatorIds: string[];
       accountId?: string | null;
     }): Promise<IpcResult<BenchmarkCompareResultDto>>;
@@ -1709,6 +1805,7 @@ export interface MediadeskApi {
     resolve(
       rawInput: string,
       extractTranscript?: boolean,
+      sourceLayer?: 'douyin_public',
     ): Promise<IpcResult<ResolvedContentItemDto>>;
     resolveCreator(rawInput: string): Promise<IpcResult<ResolvedCreatorDto>>;
   };
@@ -1718,7 +1815,9 @@ export interface MediadeskApi {
     sync(column: string, query?: string): Promise<IpcResult<DiscoverSyncResultDto>>;
     setStatus(id: string, status: string): Promise<IpcResult<ReferenceDto>>;
     importResolved(item: ResolvedContentItemDto): Promise<IpcResult<ReferenceDto>>;
-    exportCsv(filter: MaterialFilterDto): Promise<IpcResult<{ csv: string }>>;
+    exportCsv(
+      filter: MaterialFilterDto & { referenceIds?: string[] },
+    ): Promise<IpcResult<{ csv: string; count: number; protected: number }>>;
   };
   news: {
     feeds(): Promise<IpcResult<NewsFeedDto[]>>;
@@ -1751,6 +1850,7 @@ export interface MediadeskApi {
     >;
     addFromUrl(url: string): Promise<IpcResult<{ creator: CreatorDto; syncError: string | null }>>;
     addManual(input: {
+      createOnly?: boolean;
       platform: string;
       name: string;
       uid?: string | null;
@@ -1759,9 +1859,10 @@ export interface MediadeskApi {
     }): Promise<IpcResult<CreatorDto>>;
     delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
     syncWorks(id: string): Promise<IpcResult<{ synced: number; inserted: number }>>;
-    importWorksCsv(
-      id: string,
-    ): Promise<IpcResult<{ rows: number; inserted: number; failed: number } | null>>;
+    setHidden(input: { id: string; workId?: string; hidden: boolean }): Promise<IpcResult<{ hidden: boolean }>>;
+    importWorksCsv(input: { id: string; text: string }): Promise<
+      IpcResult<{ rows: number; inserted: number; skipped: number; failed: number; issues: string[] }>
+    >;
   };
   copy: {
     state(projectId: string): Promise<IpcResult<CopyStateDto>>;
@@ -1777,11 +1878,12 @@ export interface MediadeskApi {
     }): Promise<
       IpcResult<{ content: string; applied: number; backupRelPath: string; saved: boolean }>
     >;
-    score(projectId: string): Promise<IpcResult<ViralScoreDto>>;
+    score(projectId: string, source?: string): Promise<IpcResult<ViralScoreDto>>;
     optimize(
       projectId: string,
-    ): Promise<IpcResult<{ version: ScriptVersionDto; text: string; score: ViralScoreDto }>>;
-    setStep(projectId: string, step: string): Promise<IpcResult<CopyStateDto>>;
+      source?: string,
+    ): Promise<IpcResult<{ version: ScriptVersionDto; text: string; score: ViralScoreDto | null }>>;
+    setStep(projectId: string, step: string, source?: string): Promise<IpcResult<CopyStateDto>>;
   };
   cards: {
     list(projectId?: string): Promise<IpcResult<CardDeckSummaryDto[]>>;
@@ -1824,11 +1926,21 @@ export interface MediadeskApi {
       accountId?: string | null;
     }): Promise<IpcResult<DeepBreakdownReportDto>>;
     exportMarkdown(referenceId: string): Promise<IpcResult<{ markdown: string; title: string }>>;
-    sendToCopy(referenceId: string): Promise<IpcResult<{ projectId: string }>>;
+    sendToCopy(referenceId: string, content?: string): Promise<IpcResult<{ projectId: string }>>;
     analyzeComments(input: {
       referenceId: string;
       text?: string;
-    }): Promise<IpcResult<{ analysis: CommentAnalysisDto; stored: boolean }>>;
+      expectedVersion?: string;
+      replacePreview?: boolean;
+    }): Promise<IpcResult<{ analysis: CommentAnalysisDto; stored: boolean; discarded: number }>>;
+    commentDesk(input: { action: 'read'; referenceId: string } | {
+      action: 'prepare'; referenceId: string; expectedVersion: string;
+      keys: string[]; manual: boolean; replacePreview: boolean;
+    }): Promise<IpcResult<CommentDeskDto>>;
+    commentDesk(input: {
+      action: 'confirm'; referenceId: string; expectedVersion: string;
+      candidateId: string; confirmed: true; title: string; script: string;
+    }): Promise<IpcResult<{ project: ProjectDto; saved: boolean; existing: boolean; recorded?: boolean }>>;
     runBatch(input: { referenceIds: string[] }): Promise<
       IpcResult<{
         results: Array<{ referenceId: string; ok: boolean; error?: string }>;
@@ -1847,11 +1959,17 @@ export interface MediadeskApi {
     list(filter: {
       collectionId?: string;
       analysis?: TopicAnalysisFilterDto;
+      referenceIds?: string[];
       keyword?: string;
       sort?: string;
     }): Promise<IpcResult<TopicItemDto[]>>;
     assign(referenceId: string, collectionId: string): Promise<IpcResult<{ assigned: boolean }>>;
     todayPicks(): Promise<IpcResult<TodayPicksDto>>;
+    useTodayPick(input: {
+      id: string;
+      kind: TodayPickKind;
+      toPool: boolean;
+    }): Promise<IpcResult<TodayPickLinkDto>>;
     remove(referenceId: string, collectionId: string): Promise<IpcResult<{ removed: boolean }>>;
   };
   accounts: {
@@ -1871,8 +1989,13 @@ export interface MediadeskApi {
     read(projectId: string): Promise<IpcResult<ScriptReadDto>>;
     save(input: SaveScriptDto): Promise<IpcResult<SaveScriptResultDto>>;
     versions(projectId: string): Promise<IpcResult<ScriptVersionDto[]>>;
-    readVersion(projectId: string, relPath: string): Promise<IpcResult<{ content: string }>>;
-    applyVersion(projectId: string, relPath: string): Promise<IpcResult<SaveScriptResultDto>>;
+    readVersion(projectId: string, relPath: string): Promise<IpcResult<string | { content: string }>>;
+    applyVersion(
+      projectId: string,
+      relPath: string,
+      source?: string,
+      preview?: { content: string; updatedAt: string | null },
+    ): Promise<IpcResult<SaveScriptResultDto>>;
   };
   materials: {
     importLaowangba(input: {
@@ -1885,8 +2008,8 @@ export interface MediadeskApi {
   radar: {
     list(filter?: RadarFilterDto): Promise<IpcResult<ReferenceDto[]>>;
     get(id: string): Promise<IpcResult<ReferenceDto>>;
-    importCsv(): Promise<IpcResult<ImportStatsDto>>;
-    importJson(): Promise<IpcResult<ImportStatsDto>>;
+    importCsv(text?: string): Promise<IpcResult<ImportStatsDto>>;
+    importJson(text?: string): Promise<IpcResult<ImportStatsDto>>;
     importUrl(url: string): Promise<IpcResult<{ item: ReferenceDto; created: boolean }>>;
     importText(input: {
       title?: string;
@@ -1934,6 +2057,8 @@ export interface MediadeskApi {
     update(
       id: string,
       patch: {
+        expectedRevision?: string;
+        expectedReferenceId?: string;
         statement?: string;
         audience?: string;
         locatorText?: string;
@@ -1941,8 +2066,12 @@ export interface MediadeskApi {
         notes?: string;
       },
     ): Promise<IpcResult<AngleDto>>;
-    delete(id: string): Promise<IpcResult<{ deleted: boolean }>>;
-    createProject(angleId: string, title?: string): Promise<IpcResult<ProjectDto>>;
+    delete(id: string, expected?: { expectedRevision?: string; expectedReferenceId: string }): Promise<IpcResult<{ deleted: boolean }>>;
+    createProject(
+      angleId: string,
+      title?: string,
+      preview?: { expectedRevision?: string; expectedReferenceId: string; opening?: string },
+    ): Promise<IpcResult<ProjectDto & { openingSaved?: boolean }>>;
   };
   media: {
     list(projectId: string): Promise<IpcResult<MediaAssetDto[]>>;
@@ -1996,7 +2125,9 @@ export interface MediadeskApi {
       startOffset: number;
       endOffset: number;
     }): Promise<IpcResult<TimelineViewDto>>;
-    exportSrt(projectId: string): Promise<
+    deliveries(projectId: string): Promise<IpcResult<{ projectId: string; items: TimelineDeliveryDto[] }>>;
+    openDelivery(input: { projectId: string; id: string }): Promise<IpcResult<{ opened: boolean }>>;
+    exportSrt(input: string | { projectId: string; expectedRevision: number }): Promise<
       IpcResult<{ content: string; relPath: string; fileName: string }>
     >;
     presets(): Promise<IpcResult<TimelinePresetsDto>>;
@@ -2027,22 +2158,25 @@ export interface MediadeskApi {
     suggestTitles(projectId: string): Promise<IpcResult<{ titles: string[]; digest: string }>>;
     exportHtml(input: {
       projectId: string;
+      expectedScript?: string;
       themeId: string;
       title?: string;
       digest?: string;
     }): Promise<IpcResult<WechatExportDto>>;
     pushDraft(input: {
       projectId: string;
+      expectedScript?: string;
       themeId: string;
       title?: string;
       digest?: string;
       coverAssetId?: string;
     }): Promise<IpcResult<WechatDraftResultDto>>;
     platforms(): Promise<IpcResult<PlatformDto[]>>;
-    prepareVideo(projectId: string): Promise<IpcResult<PublishVideoPrepareDto | null>>;
+    prepareVideo(projectId: string): Promise<IpcResult<PublishVideoInventoryDto | PublishVideoPrepareDto | null>>;
     exportPlatform(
       projectId: string,
       platform: string,
+      expectedScript?: string,
     ): Promise<IpcResult<PlatformExportResultDto>>;
     exportMaitian(input: {
       projectId: string;
@@ -2056,6 +2190,7 @@ export interface MediadeskApi {
     records(projectId?: string): Promise<IpcResult<PublishRecordDto[]>>;
     createRecord(input: {
       projectId: string;
+      requestId?: string;
       platform: string;
       status?: string;
       publishedUrl?: string | null;
@@ -2066,6 +2201,7 @@ export interface MediadeskApi {
     updateRecord(
       id: string,
       patch: {
+        expectedReviewVersion?: string;
         status?: string;
         publishedUrl?: string | null;
         publishedAt?: string | null;
@@ -2073,8 +2209,17 @@ export interface MediadeskApi {
         reviewNotes?: string;
       },
     ): Promise<IpcResult<PublishRecordDto>>;
-    analyze(recordId: string): Promise<IpcResult<ReviewAnalysisDto>>;
-    confirm(recordId: string, rules: string[]): Promise<IpcResult<ReviewConfirmDto>>;
+    analyze(recordId: string, expectedReviewVersion?: string): Promise<IpcResult<ReviewAnalysisDto>>;
+    appendReviewRules(input: {
+      recordId: string;
+      contextVersion: string;
+      projectId: string;
+      accountId: string;
+      accountName: string;
+      expectedNotes: string;
+      rules: string[];
+      confirmed: true;
+    }): Promise<IpcResult<{ added: number }>>;
   };
   writing: {
     variants(input: {
@@ -2085,9 +2230,10 @@ export interface MediadeskApi {
     onVariantEvent(callback: (event: CreationEventDto) => void): () => void;
     deaiScan(projectId: string, content?: string): Promise<IpcResult<DeaiScanDto>>;
     deaiRewrite(projectId: string, content?: string): Promise<IpcResult<DeaiRewriteResultDto>>;
-    prepDocs(projectId: string): Promise<IpcResult<PrepDocsDto>>;
+    prepDocs(projectId: string, source?: string): Promise<IpcResult<PrepDocsDto>>;
     readPrepDocs(projectId: string): Promise<
       IpcResult<{
+        current?: boolean;
         teleprompter: string;
         shotList: string;
         teleprompterPath: string;

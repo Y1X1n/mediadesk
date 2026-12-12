@@ -16,24 +16,26 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"mediadesk-go/internal/edit"
 	"mediadesk-go/internal/store"
 )
 
 type MediaAsset struct {
-	ID         string         `json:"id"`
-	ProjectID  string         `json:"projectId"`
-	Kind       string         `json:"kind"`
-	Filename   string         `json:"filename"`
-	RelPath    string         `json:"relPath"`
-	DurationMs *int64         `json:"durationMs"`
-	Width      *int64         `json:"width"`
-	Height     *int64         `json:"height"`
-	ASR        []SubtitleCue  `json:"asr"`
-	Meta       map[string]any `json:"meta"`
-	CreatedAt  string         `json:"createdAt"`
+	ID              string        `json:"id"`
+	ProjectID       string        `json:"projectId"`
+	Kind            string        `json:"kind"`
+	Filename        string        `json:"filename"`
+	RelPath         string        `json:"relPath"`
+	DurationMs      *int64        `json:"durationMs"`
+	Width           *int64        `json:"width"`
+	Height          *int64        `json:"height"`
+	ASR             []SubtitleCue `json:"asr"`
+	SubtitleVersion string        `json:"subtitleVersion"`
+	asrSnapshot     sql.NullString
+	Meta            map[string]any `json:"meta"`
+	CreatedAt       string         `json:"createdAt"`
 }
 
 type SubtitleCue struct {
@@ -66,9 +68,8 @@ func scanMediaAsset(row interface{ Scan(dest ...any) error }) (MediaAsset, error
 			a.ASR = holder.Cues
 		}
 	}
-	if a.ASR == nil {
-		a.ASR = nil
-	}
+	a.asrSnapshot = asrRaw
+	a.SubtitleVersion = subtitleVersion(asrRaw)
 	return a, nil
 }
 
@@ -108,12 +109,9 @@ func mediaKindOf(filename string) string {
 }
 
 func detectTools() (ffmpegPath, ffprobePath string) {
-	if p, err := exec.LookPath("ffmpeg"); err == nil {
-		ffmpegPath = p
-	}
-	if p, err := exec.LookPath("ffprobe"); err == nil {
-		ffprobePath = p
-	}
+	// Resolve exactly the same per-process overrides as the editing engine.
+	ffmpegPath, _ = localToolPath(edit.FindFFmpeg())
+	ffprobePath, _ = localToolPath(edit.FindFFprobe())
 	return
 }
 
@@ -141,8 +139,8 @@ func (s *Server) toolsStatus() map[string]any {
 	configuredYtdlp := s.configuredYtdlpPath()
 	ytdlpPath := detectedYtdlp
 	if configuredYtdlp != "" {
-		if _, err := os.Stat(configuredYtdlp); err == nil {
-			ytdlpPath = configuredYtdlp
+		if p, err := localToolPath(configuredYtdlp); err == nil {
+			ytdlpPath = p
 		}
 	}
 	tools := map[string]any{
@@ -237,18 +235,6 @@ func jsonSeconds(v any) float64 {
 	return 0
 }
 
-func uniqueFileName(dir, fileName string) string {
-	candidate := fileName
-	ext := filepath.Ext(fileName)
-	stem := strings.TrimSuffix(fileName, ext)
-	for i := 2; ; i++ {
-		if _, err := os.Stat(filepath.Join(dir, candidate)); os.IsNotExist(err) {
-			return candidate
-		}
-		candidate = fmt.Sprintf("%s (%d)%s", stem, i, ext)
-	}
-}
-
 func (s *Server) handleMediaList(w http.ResponseWriter, args []json.RawMessage) {
 	projectID := strField(argObject(args, 0), "projectId")
 	if projectID == "" {
@@ -322,8 +308,12 @@ func (s *Server) handleMediaImport(w http.ResponseWriter, args []json.RawMessage
 			warnings = append(warnings, fmt.Sprintf("%s：不支持的文件类型，已跳过。", fileName))
 			continue
 		}
+		if !filepath.IsAbs(sourcePath) {
+			warnings = append(warnings, fmt.Sprintf("%s：请使用完整文件路径。", fileName))
+			continue
+		}
 		info, err := os.Stat(sourcePath)
-		if err != nil {
+		if err != nil || !info.Mode().IsRegular() {
 			warnings = append(warnings, fmt.Sprintf("%s：文件不存在或无法读取。", fileName))
 			continue
 		}
@@ -331,12 +321,12 @@ func (s *Server) handleMediaImport(w http.ResponseWriter, args []json.RawMessage
 			warnings = append(warnings, fmt.Sprintf("%s：文件超过 2GB，已跳过。", fileName))
 			continue
 		}
-		targetName := uniqueFileName(mediaDir, fileName)
-		targetPath := filepath.Join(mediaDir, targetName)
-		if err := copyFile(sourcePath, targetPath); err != nil {
+		targetName, err := copyNewMedia(sourcePath, mediaDir, fileName)
+		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s：复制失败（%v）。", fileName, err))
 			continue
 		}
+		targetPath := filepath.Join(mediaDir, targetName)
 		durationMs, width, height, meta := probeMediaFile(targetPath, ffprobePath)
 		probed, _ := meta["probed"].(bool)
 		meta["sourceExt"] = strings.ToLower(strings.TrimPrefix(filepath.Ext(fileName), "."))
@@ -360,24 +350,7 @@ func (s *Server) handleMediaImport(w http.ResponseWriter, args []json.RawMessage
 	writeOK(w, map[string]any{"assets": assets, "warnings": warnings})
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	_, err = io.Copy(out, in)
-	return err
-}
-
 // ---------- subtitles / ASR ----------
-
-var transcribeCancels sync.Map // assetId -> context.CancelFunc
 
 func srtTimestamp(ms int64) string {
 	if ms < 0 {
@@ -398,40 +371,26 @@ func cuesToSRT(cues []SubtitleCue) string {
 	return b.String()
 }
 
-func (s *Server) saveAsrCues(assetID string, cues []SubtitleCue, provider, timingMode string) (MediaAsset, error) {
-	payload, _ := json.Marshal(map[string]any{"cues": cues, "provider": provider, "timingMode": timingMode})
-	if _, err := s.Store.DB.Exec(`UPDATE media_assets SET asr_json = ? WHERE id = ?`, string(payload), assetID); err != nil {
-		return MediaAsset{}, err
-	}
-	return s.getAsset(assetID)
-}
-
 func (s *Server) handleMediaSaveSubtitles(w http.ResponseWriter, args []json.RawMessage) {
-	obj := argObject(args, 0)
-	assetID := strField(obj, "assetId")
-	if assetID == "" {
-		// frontend form: setCover(projectId, assetId)
-		assetID = argString(args, 1)
-		if assetID == "" {
-			assetID = argString(args, 0)
-		}
-	}
-	if assetID == "" {
-		assetID = argString(args, 0)
-	}
-	var cues []SubtitleCue
-	if raw, ok := obj["cues"]; ok {
-		data, _ := json.Marshal(raw)
-		_ = json.Unmarshal(data, &cues)
-	} else if len(args) > 1 {
-		_ = json.Unmarshal(args[1], &cues)
-	}
-	asset, err := s.saveAsrCues(assetID, cues, "manual", "manual")
-	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
+	asset, ok := s.originalAsset(w, args)
+	if !ok {
 		return
 	}
-	writeOK(w, asset)
+	var cues []SubtitleCue
+	var payload []byte
+	if raw, ok := argObject(args, 0)["cues"]; ok {
+		payload, _ = json.Marshal(raw)
+	} else if len(args) > 1 {
+		payload = args[1]
+	}
+	if json.Unmarshal(payload, &cues) != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "字幕格式无效，原稿未改变。")
+		return
+	}
+	result, ok := s.commitSubtitles(w, asset, cues, "manual", "manual")
+	if ok {
+		writeOK(w, result)
+	}
 }
 
 func (s *Server) handleMediaReadSrt(w http.ResponseWriter, args []json.RawMessage) {
@@ -449,27 +408,40 @@ func (s *Server) handleMediaReadSrt(w http.ResponseWriter, args []json.RawMessag
 }
 
 func (s *Server) handleMediaExportSrt(w http.ResponseWriter, args []json.RawMessage) {
-	asset, err := s.getAsset(strField(argObject(args, 0), "assetId"))
-	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+	asset, ok := s.originalAsset(w, args)
+	if !ok {
 		return
 	}
-	absPath, err := s.assetAbsolutePath(asset)
+	if len(asset.ASR) == 0 {
+		s.writeErr(w, "ERR_EMPTY_TRANSCRIPT", "此素材还没有已保存的原始字幕。")
+		return
+	}
+	project, err := s.getProject(asset.ProjectID)
 	if err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
+		s.writeErr(w, "ERR_NOT_FOUND", "找不到当前项目。")
+		return
+	}
+	dir, err := s.projectDir(project.FolderRelPath)
+	if err != nil {
+		s.writeErr(w, "ERR_IO", "无法打开当前项目。")
 		return
 	}
 	stem := strings.TrimSuffix(asset.Filename, filepath.Ext(asset.Filename))
-	srtPath := filepath.Join(filepath.Dir(absPath), stem+".srt")
-	if err := os.WriteFile(srtPath, []byte(cuesToSRT(asset.ASR)), 0o644); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
+	output, err := reserveMediaFile(filepath.Join(dir, "media"), stem+".srt")
+	if err != nil {
+		s.writeErr(w, "ERR_IO", "无法在项目素材目录创建新的 SRT 文件。")
 		return
 	}
-	writeOK(w, map[string]any{
-		"relPath":  "media/" + stem + ".srt",
-		"fileName": stem + ".srt",
-		"content":  cuesToSRT(asset.ASR),
-	})
+	content := cuesToSRT(asset.ASR)
+	_, writeErr := output.WriteString(content)
+	closeErr := output.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(output.Name())
+		s.writeErr(w, "ERR_IO", "原始字幕导出未完成，请检查磁盘空间。")
+		return
+	}
+	name := filepath.Base(output.Name())
+	writeOK(w, map[string]any{"assetId": asset.ID, "projectId": asset.ProjectID, "relPath": "media/" + name, "fileName": name, "content": content})
 }
 
 func (s *Server) handleMediaReadImage(w http.ResponseWriter, args []json.RawMessage) {
@@ -533,17 +505,11 @@ func (s *Server) handleMediaSetCover(w http.ResponseWriter, args []json.RawMessa
 }
 
 func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMessage) {
-	// args: {assetId} or bare assetId string (bridge passes object from preload {assetId})
-	obj := argObject(args, 0)
-	assetID := strField(obj, "assetId")
-	if assetID == "" {
-		assetID = argString(args, 0)
-	}
-	asset, err := s.getAsset(assetID)
-	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "素材不存在。")
+	asset, ok := s.originalAsset(w, args)
+	if !ok {
 		return
 	}
+	assetID := asset.ID
 	absPath, err := s.assetAbsolutePath(asset)
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
@@ -573,9 +539,22 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		}
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	key := transcriptionKey{s, assetID}
+	job := &transcription{requestID: strField(argObject(args, 0), "requestId"), cancel: cancel}
+	if _, running := transcribeCancels.LoadOrStore(key, job); running {
+		s.writeErr(w, "ERR_ASR_BUSY", "此素材正在转写，结束后再试。")
+		return
+	}
+	defer transcribeCancels.CompareAndDelete(key, job)
 	ffmpegPath, _ := detectTools()
 	uploadPath := absPath
-	tmpDir, _ := os.MkdirTemp("", "mediadesk-asr-*")
+	tmpDir, err := os.MkdirTemp("", "mediadesk-asr-*")
+	if err != nil {
+		s.writeErr(w, "ERR_IO", "无法创建转写临时目录。")
+		return
+	}
 	defer os.RemoveAll(tmpDir)
 	if mode == "deepseek" {
 		ext := strings.ToLower(filepath.Ext(absPath))
@@ -586,12 +565,14 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 				return
 			}
 			converted := filepath.Join(tmpDir, "deepseek-input.wav")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			transcribeCancels.Store(assetID, cancel)
-			defer transcribeCancels.Delete(assetID)
-			cmd := exec.CommandContext(ctx, ffmpegPath, "-y", "-i", absPath, "-vn", "-ac", "1", "-ar", "16000", converted)
+			conversion, stopConversion := context.WithTimeout(ctx, 5*time.Minute)
+			defer stopConversion()
+			cmd := exec.CommandContext(conversion, ffmpegPath, "-y", "-i", absPath, "-vn", "-ac", "1", "-ar", "16000", converted)
 			if out, err := cmd.CombinedOutput(); err != nil {
+				if ctx.Err() != nil {
+					s.writeErr(w, "ERR_CANCELLED", "转写已停止，未替换字幕。")
+					return
+				}
 				s.writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("音频转换失败: %s", string(out)))
 				return
 			}
@@ -607,11 +588,6 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		}
 		_ = info
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	transcribeCancels.Store(assetID, cancel)
-	defer transcribeCancels.Delete(assetID)
-
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fileWriter, _ := mw.CreateFormFile("file", filepath.Base(uploadPath))
@@ -625,16 +601,32 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 	_ = mw.WriteField("response_format", "verbose_json")
 	_ = mw.Close()
 	endpoint := strings.TrimRight(baseURL, "/") + "/v1/audio/transcriptions"
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "转写服务地址无效，请核对设置。")
+		return
+	}
 	req.Header.Set("content-type", mw.FormDataContentType())
 	req.Header.Set("authorization", "Bearer "+apiKey)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			s.writeErr(w, "ERR_CANCELLED", "转写已停止，未替换字幕。")
+			return
+		}
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", "语音转写请求失败: "+err.Error())
 		return
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
+	if ctx.Err() != nil {
+		s.writeErr(w, "ERR_CANCELLED", "转写已停止，未替换字幕。")
+		return
+	}
+	if err != nil || len(respBody) > 16<<20 {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", "未能读取完整转写结果，未替换字幕。")
+		return
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		code := "ERR_PROVIDER_REQUEST"
 		if resp.StatusCode == 401 || resp.StatusCode == 403 {
@@ -674,25 +666,23 @@ func (s *Server) handleMediaTranscribe(w http.ResponseWriter, args []json.RawMes
 		cues = []SubtitleCue{{StartMs: 0, EndMs: endMs, Text: strings.TrimSpace(parsed.Text)}}
 		timingMode = "estimated"
 	}
-	updated, err := s.saveAsrCues(assetID, cues, mode, timingMode)
-	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
+	// A stop request and the final commit must be mutually exclusive.
+	job.mu.Lock()
+	if ctx.Err() != nil {
+		job.mu.Unlock()
+		s.writeErr(w, "ERR_CANCELLED", "转写已停止，未替换字幕。")
+		return
+	}
+	job.committing = true
+	job.mu.Unlock()
+	updated, ok := s.commitSubtitles(w, asset, cues, mode, timingMode)
+	if !ok {
 		return
 	}
 	writeOK(w, map[string]any{
 		"asset": updated, "cues": cues,
 		"provider": mode, "timingMode": timingMode,
 	})
-}
-
-func (s *Server) handleMediaAbortTranscribe(w http.ResponseWriter, args []json.RawMessage) {
-	assetID := strField(argObject(args, 0), "assetId")
-	if v, ok := transcribeCancels.Load(assetID); ok {
-		if cancel, ok := v.(context.CancelFunc); ok {
-			cancel()
-		}
-	}
-	writeOK(w, map[string]any{"aborted": true})
 }
 
 func (s *Server) handleMediaOpenPath(w http.ResponseWriter, args []json.RawMessage) {

@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -18,9 +20,15 @@ var copyStepWhitelist = map[string]bool{
 	"input": true, "rewrite": true, "compliance": true, "score": true, "final": true,
 }
 
+var errCopyChanged = errors.New("主稿已在别处更新，请重新读取后再操作。")
+
+func copyDigest(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+
 type copyStateRecord struct {
-	Compliance any `json:"compliance"`
-	ViralScore any `json:"viralScore"`
+	SourceHash string `json:"sourceHash"`
+	Step       string `json:"step"`
+	Compliance any    `json:"compliance"`
+	ViralScore any    `json:"viralScore"`
 }
 
 func (s *Server) copyStateKey(projectID string) string { return "copy.state." + projectID }
@@ -32,6 +40,17 @@ func (s *Server) loadCopyState(projectID string) (projectRow, copyStateRecord, e
 	}
 	var record copyStateRecord
 	_, _ = s.Store.GetSetting(s.copyStateKey(projectID), &record)
+	text, _, err := s.readScriptContent(project.FolderRelPath)
+	if err != nil {
+		return projectRow{}, copyStateRecord{}, err
+	}
+	if hash := copyDigest(text); record.SourceHash != hash {
+		record = copyStateRecord{SourceHash: hash}
+	}
+	// A prior version's final step is not approval of a changed manuscript.
+	if record.Step != project.copyStep {
+		project.copyStep = "input"
+	}
 	return project, record, nil
 }
 
@@ -51,8 +70,20 @@ func (s *Server) copyStateResponse(project projectRow, record copyStateRecord) m
 	}
 }
 
-func (s *Server) saveCopyRecord(projectID string, record copyStateRecord) {
-	_ = s.Store.SetSetting(s.copyStateKey(projectID), record)
+// Merge only the completed field under a short lock. Model calls and prompt
+// construction never hold it; late responses cannot replace newer analysis.
+func (s *Server) updateCopyRecord(projectID, source string, update func(*copyStateRecord)) error {
+	s.scriptMu.Lock()
+	defer s.scriptMu.Unlock()
+	_, rec, err := s.loadCopyState(projectID)
+	if err != nil {
+		return err
+	}
+	if rec.SourceHash != copyDigest(source) {
+		return errCopyChanged
+	}
+	update(&rec)
+	return s.Store.SetSetting(s.copyStateKey(projectID), rec)
 }
 
 func copyProjectIDArg(args []json.RawMessage) string {
@@ -85,9 +116,15 @@ func (s *Server) handleCopySetStep(w http.ResponseWriter, args []json.RawMessage
 	if step == "" {
 		step = strField(argObject(args, 0), "step")
 	}
+	s.scriptMu.Lock()
+	defer s.scriptMu.Unlock()
 	project, record, err := s.loadCopyState(projectID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
+		return
+	}
+	if len(args) > 2 && copyDigest(argString(args, 2)) != record.SourceHash {
+		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
 		return
 	}
 	if !copyStepWhitelist[step] {
@@ -97,6 +134,11 @@ func (s *Server) handleCopySetStep(w http.ResponseWriter, args []json.RawMessage
 	if _, err := s.Store.DB.Exec(
 		`UPDATE projects SET copy_step = ?, updated_at = ? WHERE id = ?`,
 		step, store.NowISO(), projectID); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	record.Step = step
+	if err := s.Store.SetSetting(s.copyStateKey(projectID), record); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -118,19 +160,20 @@ func (s *Server) handleCopyScan(w http.ResponseWriter, args []json.RawMessage) {
 	useAI := obj["useAi"] == true
 	hits := ai.ScanComplianceHits(text)
 	aiUsed := false
-	if useAI && s.AI != nil && len(hits) > 0 {
+	if useAI && s.AI != nil && len(hits) > 0 && len([]rune(text)) <= 6000 {
 		keep, ok := s.filterComplianceHitsAI(text, hits)
 		if ok {
 			hits = keep
 			aiUsed = true
 		}
 	}
-	record, _ := func() (copyStateRecord, struct{}) {
-		_, rec, _ := s.loadCopyState(projectID)
-		return rec, struct{}{}
-	}()
-	record.Compliance = map[string]any{"hits": hits, "aiUsed": aiUsed}
-	s.saveCopyRecord(projectID, record)
+	// Draft scans are useful previews but cannot certify a different disk file.
+	if err := s.updateCopyRecord(projectID, text, func(rec *copyStateRecord) {
+		rec.Compliance = map[string]any{"hits": hits, "aiUsed": aiUsed}
+	}); err != nil && !errors.Is(err, errCopyChanged) {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
 	writeOK(w, map[string]any{"hits": hits, "content": text, "aiUsed": aiUsed})
 }
 
@@ -141,7 +184,9 @@ func (s *Server) filterComplianceHitsAI(text string, hits []ai.ComplianceHit) ([
 		Reason string `json:"reason"`
 	}
 	briefs := []hitBrief{}
+	known := map[string]bool{}
 	for _, h := range hits {
+		known[h.ID] = true
 		briefs = append(briefs, hitBrief{ID: h.ID, Text: h.MatchedText, Reason: h.Reason})
 	}
 	briefsJSON, _ := json.Marshal(briefs)
@@ -152,11 +197,17 @@ func (s *Server) filterComplianceHitsAI(text string, hits []ai.ComplianceHit) ([
 	if err != nil {
 		return hits, false
 	}
+	ids, ok := generated["keepIds"].([]any)
+	if !ok {
+		return hits, false
+	}
 	keepSet := map[string]bool{}
-	for _, raw := range anySlice(generated["keepIds"]) {
-		if id, ok := raw.(string); ok {
-			keepSet[id] = true
+	for _, raw := range ids {
+		id, ok := raw.(string)
+		if !ok || !known[id] {
+			return hits, false
 		}
+		keepSet[id] = true
 	}
 	filtered := []ai.ComplianceHit{}
 	for _, h := range hits {
@@ -170,22 +221,30 @@ func (s *Server) filterComplianceHitsAI(text string, hits []ai.ComplianceHit) ([
 func (s *Server) handleCopyApplyFixes(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := copyProjectIDArg(args)
-	project, err := s.getProject(projectID)
+	_, err := s.getProject(projectID)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
 	content := strField(obj, "content")
 	fixIDSet := map[string]bool{}
-	for _, raw := range anySlice(obj["fixIds"]) {
-		if id, ok := raw.(string); ok {
-			fixIDSet[id] = true
+	ids, ok := obj["fixIds"].([]any)
+	if !ok && obj["fixIds"] != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择有效的修复项。")
+		return
+	}
+	for _, raw := range ids {
+		id, ok := raw.(string)
+		if !ok || id == "" {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择有效的修复项。")
+			return
 		}
+		fixIDSet[id] = true
 	}
 	hits := ai.ScanComplianceHits(content)
 	targets := []ai.ComplianceHit{}
 	for _, h := range hits {
-		if len(fixIDSet) == 0 || fixIDSet[h.ID] {
+		if !h.ManualOnly && (len(fixIDSet) == 0 || fixIDSet[h.ID]) {
 			targets = append(targets, h)
 		}
 	}
@@ -193,8 +252,14 @@ func (s *Server) handleCopyApplyFixes(w http.ResponseWriter, args []json.RawMess
 	// Apply from the end so earlier indices stay valid.
 	for i := len(targets) - 1; i >= 0; i-- {
 		h := targets[i]
-		if h.SafeReplacement == "" {
-			continue
+		// A removed call-to-action can leave doubled punctuation ("，。").
+		// Only touch an adjoining separator, never unrelated manuscript text.
+		if h.SafeReplacement == "" && (h.End == len(runes) || strings.ContainsRune("，,。；;！？?!", runes[h.End])) {
+			if h.Start > 0 && strings.ContainsRune("，,、；;：:", runes[h.Start-1]) {
+				h.Start--
+			} else if h.End < len(runes) && (h.Start == 0 || strings.ContainsRune("。！？?!\n", runes[h.Start-1])) {
+				h.End++
+			}
 		}
 		repl := []rune(h.SafeReplacement)
 		next := make([]rune, 0, len(runes)+len(repl))
@@ -204,19 +269,18 @@ func (s *Server) handleCopyApplyFixes(w http.ResponseWriter, args []json.RawMess
 		runes = next
 	}
 	fixed := string(runes)
-	current, _, _ := s.readScriptContent(project.FolderRelPath)
-	backupRelPath := ""
-	if version, verr := s.writeVersionFile(project.FolderRelPath, "human", "合规修复前备份", current); verr == nil {
-		if rel, ok := version["relPath"].(string); ok {
-			backupRelPath = rel
-		}
+	if len(targets) == 0 || len(targets) < len(fixIDSet) || fixed == content || strings.TrimSpace(fixed) == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "没有可直接应用的修改，或修复后为空，请手动调整文案。")
+		return
 	}
-	if _, err := s.saveScriptInternal(projectID, fixed, "human", "合规修复", true, nil); err != nil {
+	result, err := s.saveScriptInternal(projectID, fixed, "human", "合规修复", true, nil,
+		copyWriteGuard{source: content, backup: true})
+	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
-		"content": fixed, "applied": len(targets), "backupRelPath": backupRelPath,
+		"content": fixed, "applied": len(targets), "saved": true, "backupRelPath": result["backupRelPath"],
 	})
 }
 
@@ -246,16 +310,11 @@ func (s *Server) scoreCopyText(ctx context.Context, text string) (map[string]any
 	total := 0
 	for _, key := range []string{"hookPower", "infoDensity", "emotionArc", "oralFluency", "conversionCta"} {
 		dim := recordOf(dimsRaw[key])
-		score := 0
-		if v, ok := dim["score"].(float64); ok {
-			score = int(v)
+		v, ok := dim["score"].(float64)
+		if !ok || v < 0 || v > 20 || v != float64(int(v)) {
+			return nil, fmt.Errorf("模型未返回完整的五维评分，请重试。")
 		}
-		if score < 0 {
-			score = 0
-		}
-		if score > 20 {
-			score = 20
-		}
+		score := int(v)
 		total += score
 		dims[key] = map[string]any{"score": score, "comment": textOf(dim["comment"])}
 	}
@@ -287,7 +346,11 @@ func (s *Server) handleCopyScore(w http.ResponseWriter, args []json.RawMessage) 
 		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
-	text, _, _ := s.readScriptContent(project.FolderRelPath)
+	text, _, err := s.readScriptContent(project.FolderRelPath)
+	if err != nil || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
+		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
+		return
+	}
 	if strings.TrimSpace(text) == "" {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "当前主稿为空，无法评分。")
 		return
@@ -299,8 +362,10 @@ func (s *Server) handleCopyScore(w http.ResponseWriter, args []json.RawMessage) 
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
 		return
 	}
-	record.ViralScore = score
-	s.saveCopyRecord(projectID, record)
+	if err := s.updateCopyRecord(projectID, text, func(rec *copyStateRecord) { rec.ViralScore = score }); err != nil {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
+	}
 	writeOK(w, score)
 }
 
@@ -314,7 +379,11 @@ func (s *Server) handleCopyOptimize(w http.ResponseWriter, args []json.RawMessag
 		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
-	text, _, _ := s.readScriptContent(project.FolderRelPath)
+	text, _, err := s.readScriptContent(project.FolderRelPath)
+	if err != nil || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
+		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
+		return
+	}
 	if strings.TrimSpace(text) == "" {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "当前主稿为空，无法优化。")
 		return
@@ -345,25 +414,22 @@ func (s *Server) handleCopyOptimize(w http.ResponseWriter, args []json.RawMessag
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", "AI 返回的优化稿为空。")
 		return
 	}
-	result, err := s.saveScriptInternal(projectID, optimized, "ai", "爆款优化", true, nil)
+	// Do not keep the original manuscript's grade if re-scoring fails.
+	var scoreAny any
+	if scored, serr := s.scoreCopyText(ctx, optimized); serr == nil {
+		scoreAny = scored
+	}
+	result, err := s.saveScriptInternal(projectID, optimized, "ai", "爆款优化", true, nil, copyWriteGuard{source: text})
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	versionLabel := "爆款优化"
-	if version, ok := result["version"].(map[string]any); ok {
-		if label, ok := version["label"].(string); ok && label != "" {
-			versionLabel = label
-		}
-	}
-	var scoreAny any = record.ViralScore
-	if scored, serr := s.scoreCopyText(ctx, optimized); serr == nil {
-		scoreAny = scored
-		record.ViralScore = scored
-		s.saveCopyRecord(projectID, record)
+	if err := s.updateCopyRecord(projectID, optimized, func(rec *copyStateRecord) { rec.ViralScore = scoreAny }); err != nil {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
 	}
 	writeOK(w, map[string]any{
 		"text": optimized, "score": scoreAny,
-		"version": map[string]any{"label": versionLabel},
+		"version": result["version"],
 	})
 }

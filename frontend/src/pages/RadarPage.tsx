@@ -1,7 +1,10 @@
+import '../styles/workflows.css';
+import '../styles/radar-journey.css';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AngleDto,
+  ImportStatsDto,
   DeconstructResultDto,
   DeepseekSearchItemDto,
   DeepseekToolsInfoDto,
@@ -12,6 +15,7 @@ import type {
 import { formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
+import { useMaterialFiles } from '../components/MaterialFiles';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
@@ -25,6 +29,7 @@ const SOURCE_LABELS: Record<ReferenceSourceDto, string> = {
   json: 'JSON',
   deepseek_search: '联网搜索',
   url_fetch: '网页抓取',
+  research: '资料搜索',
 };
 
 function metric(value: number | null): string {
@@ -32,6 +37,8 @@ function metric(value: number | null): string {
 }
 
 interface AngleDraft {
+  referenceId: string;
+  revision?: string;
   id: string | null;
   statement: string;
   audience: string;
@@ -40,7 +47,15 @@ interface AngleDraft {
   notes: string;
 }
 
-const EMPTY_ANGLE_DRAFT: AngleDraft = {
+interface ProjectPreview {
+  angle: AngleDto;
+  referenceId: string;
+  title: string;
+  includeOpening: boolean;
+  opening: string;
+}
+
+const EMPTY_ANGLE_DRAFT: Omit<AngleDraft, 'referenceId'> = {
   id: null,
   statement: '',
   audience: '',
@@ -50,9 +65,13 @@ const EMPTY_ANGLE_DRAFT: AngleDraft = {
 };
 
 export function RadarPage(): ReactNode {
-  const { refreshProjects, openStudio, setPage, navigateToBreakdown } = useApp();
+  const { projects, recordProjectMutation, refreshProjects, openStudio, setPage, navigateToBreakdown } = useApp();
   const toast = useToast();
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const currentList = useRef(0);
+  const currentAngle = useRef(0);
+  const [importSummary, setImportSummary] = useState('');
   const [references, setReferences] = useState<ReferenceDto[]>([]);
   const [radarHasMore, setRadarHasMore] = useState(false);
   const [keyword, setKeyword] = useState('');
@@ -89,6 +108,58 @@ export function RadarPage(): ReactNode {
   } | null>(null);
 
   const [sort, setSort] = useState('latest');
+  const [listError, setListError] = useState('');
+  const [angleError, setAngleError] = useState('');
+  const [loadingAngles, setLoadingAngles] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<AngleDto | null>(null);
+  const [preview, setPreview] = useState<ProjectPreview | null>(null);
+  const [pendingStars, setPendingStars] = useState<string[]>([]);
+  const selection = useRef<{ id: string } | null>(null);
+  const filterActive = Boolean(keyword || source !== 'all' || starredOnly || lowFansOnly || sort !== 'latest');
+
+  const loadAngles = useCallback(async (referenceId: string) => {
+    if (selection.current?.id !== referenceId) return;
+    const request = ++currentAngle.current;
+    setLoadingAngles(true);
+    setAngleError('');
+    try {
+      const list = await unwrap(window.mediadesk.angles.list({ referenceId }));
+      if (request === currentAngle.current) setAngles(list.filter((item) => item.referenceId === referenceId));
+    } catch (error) {
+      if (request === currentAngle.current) setAngleError(errorMessage(error));
+    } finally {
+      if (request === currentAngle.current) setLoadingAngles(false);
+    }
+  }, []);
+
+  const selectReference = useCallback((reference: ReferenceDto | null): void => {
+    ++currentAngle.current;
+    selection.current = reference ? { id: reference.id } : null;
+    setSelected(reference);
+    setAngles([]);
+    setAngleError('');
+    setLoadingAngles(false);
+    setPlaybook(null);
+    setViralProduct('');
+    setViralResult(null);
+    setPreview(null);
+    setPendingDelete(null);
+    setAngleDraft(null);
+    if (reference) void loadAngles(reference.id);
+  }, [loadAngles]);
+
+  useEffect(() => () => {
+    selection.current = null;
+    ++currentAngle.current;
+  }, []);
+
+  const clearFilters = () => {
+    setKeyword('');
+    setSource('all');
+    setStarredOnly(false);
+    setLowFansOnly(false);
+    setSort('latest');
+  };
 
   const buildRadarFilter = (): Record<string, unknown> => ({
     ...(keyword.trim().length === 0 ? {} : { keyword: keyword.trim() }),
@@ -99,46 +170,63 @@ export function RadarPage(): ReactNode {
   });
 
   const refreshList = useCallback(async () => {
+    const id = ++currentList.current;
     setLoading(true);
+    setListError('');
     try {
       const list = await unwrap(
         window.mediadesk.radar.list({ ...buildRadarFilter(), limit: PAGE_SIZE, offset: 0 }),
       );
+      if (id !== currentList.current) return;
       setReferences(list);
       setRadarHasMore(list.length >= PAGE_SIZE);
-      setSelected((current) => {
-        if (current === null) {
-          return null;
-        }
-        return list.find((item) => item.id === current.id) ?? current;
-      });
+      const active = selection.current;
+      if (active) {
+        const item = list.find((row) => row.id === active.id);
+        if (item) setSelected(item);
+        else selectReference(null);
+      }
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (id === currentList.current) {
+        if (!selection.current || !document.querySelector('.radar-page dialog[open]')) selectReference(null);
+        setListError(errorMessage(error));
+        setRadarHasMore(false);
+      }
     } finally {
-      setLoading(false);
+      if (id === currentList.current) setLoading(false);
     }
-  }, [keyword, source, starredOnly, lowFansOnly, toast]);
+  }, [keyword, source, starredOnly, lowFansOnly, sort, selectReference]);
+  const currentFilter = useRef({ starredOnly, refreshList });
+  useEffect(() => {
+    currentFilter.current = { starredOnly, refreshList };
+  }, [starredOnly, refreshList]);
 
   const loadMoreRadar = async (): Promise<void> => {
+    const id = ++currentList.current;
     setLoading(true);
     try {
       const next = await unwrap(
         window.mediadesk.radar.list({ ...buildRadarFilter(), limit: PAGE_SIZE, offset: references.length }),
       );
+      if (id !== currentList.current) return;
       setReferences((prev) => appendDedup(prev, next));
       setRadarHasMore(next.length >= PAGE_SIZE);
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (id === currentList.current) toast.notify(errorMessage(error), 'error');
     } finally {
-      setLoading(false);
+      if (id === currentList.current) setLoading(false);
     }
   };
 
   useEffect(() => {
+    setReferences([]);
+    setLoading(true);
+    setListError('');
     const timer = window.setTimeout(() => {
       void refreshList();
     }, 250);
     return () => {
+      ++currentList.current;
       window.clearTimeout(timer);
     };
   }, [refreshList]);
@@ -154,51 +242,30 @@ export function RadarPage(): ReactNode {
     })();
   }, []);
 
-  const loadAngles = useCallback(
-    async (referenceId: string) => {
-      try {
-        const list = await unwrap(window.mediadesk.angles.list({ referenceId }));
-        setAngles(list);
-      } catch (error) {
-        toast.notify(errorMessage(error), 'error');
-      }
-    },
-    [toast],
-  );
-
-  const selectReference = (reference: ReferenceDto): void => {
-    setSelected(reference);
-    setAngles([]);
-    setPlaybook(null);
-    setViralProduct('');
-    void loadAngles(reference.id);
-  };
-
-  const importStats = (
-    stats: { inserted: number; updated: number; skipped: number } | null,
-  ): void => {
-    if (stats === null) {
-      return;
-    }
-    toast.notify(
-      `导入完成：新增 ${stats.inserted}，更新 ${stats.updated}，跳过 ${stats.skipped}。`,
-      'success',
-    );
+  const importStats = (stats: ImportStatsDto | null): void => {
+    if (!stats) return;
+    const errors = stats.failed ?? [];
+    setImportSummary(`新增 ${stats.inserted} 条 · 更新 ${stats.updated} 条 · 失败 ${errors.length} 条`
+      + errors.slice(0, 3).map((item) => ` · 第 ${item.row} 行：${item.message}`).join(''));
     void refreshList();
   };
+
+  const fileImport = useMaterialFiles('radar', busy !== null, refreshList, fileRef);
 
   const deconstruct = async (): Promise<void> => {
     if (selected === null) {
       return;
     }
+    const active = selection.current;
     setBusy('deconstruct');
     try {
       const outcome = await unwrap(window.mediadesk.deconstruct.run(selected.id));
+      if (active !== selection.current || outcome.reference.id !== selected.id) return;
       setSelected(outcome.reference);
-      await refreshList();
+      setReferences((items) => items.map((item) => item.id === selected.id ? outcome.reference : item));
       toast.notify('爆款拆解完成，结果已落库。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (active === selection.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
@@ -208,13 +275,15 @@ export function RadarPage(): ReactNode {
     if (selected === null) {
       return;
     }
+    const active = selection.current;
     setBusy('angles');
     try {
       const list = await unwrap(window.mediadesk.deconstruct.extractAngles(selected.id));
-      setAngles(list);
-      toast.notify(`已提取 ${list.length} 个可复用角度。`, 'success');
+      if (active !== selection.current) return;
+      await loadAngles(selected.id);
+      if (active === selection.current) toast.notify(`已提取 ${list.length} 个可复用角度。`, 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (active === selection.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
@@ -222,12 +291,13 @@ export function RadarPage(): ReactNode {
 
   const runPlaybook = async (): Promise<void> => {
     if (selected === null) return;
+    const active = selection.current;
     setBusy('playbook');
     try {
       const result = await unwrap(window.mediadesk.radar.playbookDiagnose({ referenceId: selected.id }));
-      setPlaybook(result.verdicts);
+      if (active === selection.current) setPlaybook(result.verdicts);
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (active === selection.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
@@ -235,6 +305,7 @@ export function RadarPage(): ReactNode {
 
   const generateViralCopy = async (): Promise<void> => {
     if (selected === null) return;
+    const active = selection.current;
     setBusy('viral');
     try {
       const result = await unwrap(
@@ -244,10 +315,11 @@ export function RadarPage(): ReactNode {
           ...(viralProduct.trim().length === 0 ? {} : { productContext: viralProduct.trim() }),
         }),
       );
-      await refreshProjects();
-      setViralResult(result);
+      if (active === selection.current) setViralResult(result);
+      else toast.notify(`「${selected.title}」的文案已保存在项目中。`, 'success');
+      await refreshProjects().catch(() => toast.notify('文案已保存，项目列表刷新失败。', 'error'));
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (active === selection.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
@@ -255,91 +327,120 @@ export function RadarPage(): ReactNode {
 
   const runDeepBreakdown = async (): Promise<void> => {
     if (selected === null) return;
+    const active = selection.current;
     setBusy('deep');
     try {
       const result = await unwrap(window.mediadesk.breakdown.runBatch({ referenceIds: [selected.id] }));
+      if (active !== selection.current) return;
       const first = result.results[0];
       if (first && first.ok) {
         const updated = await unwrap(window.mediadesk.radar.get(selected.id));
+        if (active !== selection.current || updated.id !== selected.id) return;
         setSelected(updated);
+        setReferences((items) => items.map((item) => item.id === selected.id ? updated : item));
         toast.notify('深度拆解完成，结构已落库。', 'success');
       } else {
         toast.notify(`深度拆解失败：${first?.error ?? '未知错误'}`, 'error');
       }
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (active === selection.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
-  const createProjectFromAngle = async (angle: AngleDto): Promise<void> => {
-    setBusy(`project-${angle.id}`);
+  const actionAngle = pendingDelete ?? preview?.angle ?? angleDraft;
+  const stale = Boolean(actionAngle?.id && !loadingAngles && !angles.some((item) =>
+    item.id === actionAngle.id && item.revision === actionAngle.revision));
+  const actionBlocked = Boolean(busy || loadingAngles || angleError || stale);
+  const changedNotice = stale || angleError ? (
+    <p role="alert" className="radar-context">
+      {angleError ? '暂时无法核对角度。' : '这个角度已被修改或删除。'}请先复制需要保留的文字，取消后查看最新内容。
+    </p>
+  ) : null;
+
+  const createProjectFromAngle = async (): Promise<void> => {
+    if (!preview || actionBlocked || preview.referenceId !== selection.current?.id) return;
+    const { angle, title, referenceId, opening, includeOpening } = preview;
+    if (!title.trim() || (includeOpening && !opening.trim())) return;
+    const active = selection.current;
+    setBusy('project');
     try {
-      const project = await unwrap(window.mediadesk.angles.createProject(angle.id));
-      await refreshProjects();
-      toast.notify(`已基于角度创建项目「${project.title}」。`, 'success');
-      openStudio(project.id);
+      const project = await unwrap(window.mediadesk.angles.createProject(angle.id, title.trim(), {
+        expectedReferenceId: referenceId,
+        expectedRevision: angle.revision,
+        ...(includeOpening ? { opening } : {}),
+      }));
+      // A refresh is not a create receipt. Record the exact ID before refreshing
+      // so a transient list failure cannot lead to a duplicate project.
+      recordProjectMutation(project);
+      if (active === selection.current) {
+        setPreview(null);
+        openStudio(project.id);
+      }
+      if (includeOpening && project.openingSaved !== true) {
+        toast.notify(`项目「${project.title}」已创建，但开头未确认写入。请在创作室核对主稿，不必重新建项。`, 'error');
+      } else {
+        toast.notify(`已创建「${project.title}」${includeOpening ? '，开头已写入主稿。' : '，主稿留空。'}`, 'success');
+      }
+      void refreshProjects().catch(() => toast.notify('项目已创建，列表暂未刷新，无需重复创建。', 'error'));
     } catch (error) {
+      if (active !== selection.current) return;
       toast.notify(errorMessage(error), 'error');
+      void loadAngles(referenceId);
     } finally {
       setBusy(null);
     }
   };
 
   const saveAngle = async (): Promise<void> => {
-    if (angleDraft === null) {
-      return;
-    }
-    if (angleDraft.statement.trim().length === 0) {
-      toast.notify('角度内容不能为空。', 'error');
-      return;
-    }
+    if (!angleDraft || actionBlocked || angleDraft.referenceId !== selection.current?.id) return;
+    const { id, referenceId, revision, ...fields } = angleDraft;
+    if (!fields.statement.trim()) return;
+    const active = selection.current;
     setBusy('save-angle');
     try {
-      if (angleDraft.id === null) {
-        await unwrap(
-          window.mediadesk.angles.create({
-            ...(selected === null ? {} : { referenceId: selected.id }),
-            statement: angleDraft.statement,
-            audience: angleDraft.audience,
-            locatorText: angleDraft.locatorText,
-            limitations: angleDraft.limitations,
-            notes: angleDraft.notes,
-          }),
-        );
-      } else {
-        await unwrap(
-          window.mediadesk.angles.update(angleDraft.id, {
-            statement: angleDraft.statement,
-            audience: angleDraft.audience,
-            locatorText: angleDraft.locatorText,
-            limitations: angleDraft.limitations,
-            notes: angleDraft.notes,
-          }),
-        );
-      }
+      const saved = id === null
+        ? await unwrap(window.mediadesk.angles.create({ referenceId, ...fields }))
+        : await unwrap(window.mediadesk.angles.update(id, {
+          expectedRevision: revision, expectedReferenceId: referenceId, ...fields,
+        }));
+      if (active !== selection.current) return;
+      ++currentAngle.current;
+      setLoadingAngles(false);
+      setAngles((items) => id === null ? [saved, ...items] : items.map((item) => item.id === id ? saved : item));
       setAngleDraft(null);
-      if (selected !== null) {
-        await loadAngles(selected.id);
-      }
       toast.notify('角度已保存。', 'success');
     } catch (error) {
+      if (active !== selection.current) return;
       toast.notify(errorMessage(error), 'error');
+      void loadAngles(referenceId);
     } finally {
       setBusy(null);
     }
   };
 
-  const deleteAngle = async (angle: AngleDto): Promise<void> => {
+  const deleteAngle = async (): Promise<void> => {
+    if (!pendingDelete || actionBlocked || !selected || pendingDelete.referenceId !== selected.id) return;
+    const active = selection.current;
+    setBusy('delete-angle');
     try {
-      await unwrap(window.mediadesk.angles.delete(angle.id));
-      if (selected !== null) {
-        await loadAngles(selected.id);
-      }
-      toast.notify('角度已删除。', 'success');
+      const result = await unwrap(window.mediadesk.angles.delete(pendingDelete.id, {
+        expectedRevision: pendingDelete.revision, expectedReferenceId: selected.id,
+      }));
+      if (active !== selection.current) return;
+      if (!result.deleted) throw new Error('没有删除角度，请重新载入后核对。');
+      ++currentAngle.current;
+      setLoadingAngles(false);
+      setAngles((items) => items.filter((item) => item.id !== pendingDelete.id));
+      setPendingDelete(null);
+      toast.notify('角度已删除，已建项目不受影响。', 'success');
     } catch (error) {
+      if (active !== selection.current) return;
       toast.notify(errorMessage(error), 'error');
+      void loadAngles(selected.id);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -390,9 +491,9 @@ export function RadarPage(): ReactNode {
       const result = await unwrap(window.mediadesk.radar.importUrl(urlInput.trim()));
       setShowUrl(false);
       setUrlInput('');
-      setSelected(result.item);
-      void loadAngles(result.item.id);
-      await refreshList();
+      selectReference(result.item);
+      if (filterActive) clearFilters();
+      else await refreshList();
       toast.notify(result.created ? '网页内容已入库。' : '该网页已存在，已更新内容。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -417,9 +518,9 @@ export function RadarPage(): ReactNode {
       setShowText(false);
       setTextTitle('');
       setTextBody('');
-      setSelected(reference);
-      void loadAngles(reference.id);
-      await refreshList();
+      selectReference(reference);
+      if (filterActive) clearFilters();
+      else await refreshList();
       toast.notify('参考文案已入库。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -429,15 +530,31 @@ export function RadarPage(): ReactNode {
   };
 
   const toggleStar = async (reference: ReferenceDto): Promise<void> => {
+    if (pendingStars.includes(reference.id)) return;
+    setPendingStars((ids) => [...ids, reference.id]);
     try {
       const next = await unwrap(window.mediadesk.radar.toggleStar(reference.id));
-      setReferences((current) => current.map((item) => (item.id === next.id ? next : item)));
-      if (selected?.id === next.id) {
-        setSelected(next);
+      const patch = (row: ReferenceDto) => row.id === next.id ? { ...row, isStarred: next.isStarred } : row;
+      if (currentFilter.current.starredOnly && !next.isStarred) {
+        setReferences((items) => items.filter((item) => item.id !== next.id));
+        if (selection.current?.id === next.id) selectReference(null);
+        toast.notify('已取消收藏。可在全部来源中重新找到它。', 'success');
+      } else {
+        setReferences((items) => items.map(patch));
+        setSelected((item) => item ? patch(item) : null);
       }
+      if (currentFilter.current.refreshList !== refreshList || loading) void currentFilter.current.refreshList();
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
+    } finally {
+      setPendingStars((ids) => ids.filter((id) => id !== reference.id));
     }
+  };
+
+  const closeDetail = () => {
+    const trigger = document.querySelector<HTMLButtonElement>('.radar-page [data-selected="true"] .radar-row-title');
+    selectReference(null);
+    requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
   };
 
   const searchReady = deepseek !== null && deepseek.enabled && deepseek.keyConfigured;
@@ -446,46 +563,20 @@ export function RadarPage(): ReactNode {
     <div
       data-testid="page-radar"
       className="radar-page"
-      style={{ height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}
+      onKeyDown={(event) => {
+        if (selected && event.key === 'Escape' && !event.nativeEvent.isComposing
+            && !event.currentTarget.querySelector('dialog[open]') && !(event.target instanceof HTMLInputElement)) {
+          event.preventDefault();
+          closeDetail();
+        }
+      }}
     >
       <PageHeader
         title="选题与拆解"
         subtitle="参考库、爆款拆解与可复用角度"
         actions={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="radar-import-csv"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    const stats = await unwrap(window.mediadesk.radar.importCsv());
-                    importStats(stats);
-                  } catch (error) {
-                    toast.notify(errorMessage(error), 'error');
-                  }
-                })();
-              }}
-            >
-              导入 CSV
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                void (async () => {
-                  try {
-                    const stats = await unwrap(window.mediadesk.radar.importJson());
-                    importStats(stats);
-                  } catch (error) {
-                    toast.notify(errorMessage(error), 'error');
-                  }
-                })();
-              }}
-            >
-              导入 JSON
-            </Button>
+            {fileImport.controls}
             <Button variant="secondary" size="sm" onClick={() => setShowUrl(true)}>
               <Icon name="share" size={13} />
               抓取网页
@@ -503,11 +594,16 @@ export function RadarPage(): ReactNode {
         }
       />
 
+      {fileImport.notice}
+      {importSummary && <div role="status" className="workflow-note">
+        {importSummary}
+        <Button variant="ghost" size="sm" onClick={() => setImportSummary('')}>收起</Button>
+      </div>}
       <div className="radar-toolbar">
         <input
           className="input"
           style={{ maxWidth: 240 }}
-          value={keyword}
+          type="search" aria-label="搜索标题、作者或正文" value={keyword}
           placeholder="搜索标题、作者或正文"
           onChange={(event) => setKeyword(event.target.value)}
         />
@@ -546,17 +642,20 @@ export function RadarPage(): ReactNode {
         <button
           type="button"
           className={`chip${starredOnly ? ' is-on' : ''}`}
-          onClick={() => setStarredOnly((value) => !value)}
+          aria-pressed={starredOnly} onClick={() => setStarredOnly((value) => !value)}
         >
           收藏
         </button>
         <button
           type="button"
           className={`chip${lowFansOnly ? ' is-on' : ''}`}
-          onClick={() => setLowFansOnly((value) => !value)}
+          aria-pressed={lowFansOnly} onClick={() => setLowFansOnly((value) => !value)}
         >
           低粉高赞
         </button>
+        {filterActive ? (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>清除筛选</Button>
+        ) : null}
         <div className="spacer" />
         <Button
           variant="secondary"
@@ -581,18 +680,21 @@ export function RadarPage(): ReactNode {
       </div>
 
       <div className="page-canvas" style={{ paddingBottom: 20 }}>
-        {loading && references.length === 0 ? (
+        {listError ? (
+          <EmptyState icon="radar" title="参考库载入失败" description={listError}
+            action={<Button variant="secondary" onClick={() => void refreshList()}>重试载入</Button>} />
+        ) : loading && references.length === 0 ? (
           <EmptyState icon="clock" title="正在载入参考库…" />
         ) : references.length === 0 ? (
           <EmptyState
             icon="radar"
-            title="参考库还是空的"
-            description="导入 CSV/JSON、抓取网页或粘贴参考文案均可入库。空指标会显示为「未知」，不会被当成 0。"
-            action={
-              <Button variant="primary" onClick={() => setShowText(true)}>
-                粘贴第一条参考
-              </Button>
-            }
+            title={keyword || source !== 'all' || starredOnly || lowFansOnly ? '没有符合条件的参考' : '参考库还是空的'}
+            description={filterActive ? '试试减少筛选条件，或返回全部参考。' : '粘贴文案或导入素材，选一条参考就可以手动写角度。'}
+            action={filterActive ? (
+              <Button variant="secondary" onClick={clearFilters}>查看全部参考</Button>
+            ) : (
+              <Button variant="primary" onClick={() => setShowText(true)}>粘贴第一条参考</Button>
+            )}
           />
         ) : (
           <div className="radar-list">
@@ -601,6 +703,7 @@ export function RadarPage(): ReactNode {
                 key={reference.id}
                 className={`radar-row${reference.isStarred ? ' is-starred' : ''}`}
                 data-testid={`radar-row-${reference.id}`}
+                data-selected={selected?.id === reference.id}
                 onClick={() => selectReference(reference)}
               >
                 <button
@@ -608,6 +711,9 @@ export function RadarPage(): ReactNode {
                   className="icon-btn"
                   style={{ width: 26, height: 26 }}
                   title={reference.isStarred ? '取消收藏' : '收藏'}
+                  disabled={pendingStars.includes(reference.id)}
+                  aria-pressed={reference.isStarred}
+                  aria-label={`${reference.isStarred ? '取消收藏' : '收藏'}：${reference.title}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     void toggleStar(reference);
@@ -616,9 +722,10 @@ export function RadarPage(): ReactNode {
                   <Icon name="star" size={14} />
                 </button>
                 <div className="radar-row-main">
-                  <div className="radar-row-title">{reference.title}</div>
+                  <button type="button" className="radar-row-title" aria-label={`查看参考：${reference.title}`}
+                    onClick={(event) => { event.stopPropagation(); selectReference(reference); }}>{reference.title}</button>
                   <div className="radar-row-meta">
-                    <span className="badge is-accent">{SOURCE_LABELS[reference.source]}</span>
+                    <span className="badge is-accent">{SOURCE_LABELS[reference.source] ?? reference.source}</span>
                     {reference.author.length > 0 ? <span>{reference.author}</span> : null}
                     <span>播放 {metric(reference.views)}</span>
                     <span>点赞 {metric(reference.likes)}</span>
@@ -652,13 +759,18 @@ export function RadarPage(): ReactNode {
       </div>
 
       {selected === null ? null : (
-        <div className="radar-drawer" data-testid="radar-drawer">
+        <div key={selected.id} className="radar-drawer" data-testid="radar-drawer" role="region" aria-label="参考详情">
           <div className="radar-drawer-head">
-            <div className="radar-drawer-title">{selected.title}</div>
+            <div className="radar-drawer-title" title={selected.title}>{selected.title}</div>
+            <Button variant="ghost" size="sm" disabled={pendingStars.includes(selected.id)}
+              aria-pressed={selected.isStarred} onClick={() => void toggleStar(selected)}>
+              <Icon name="star" size={13} />{selected.isStarred ? '取消收藏' : '收藏'}
+            </Button>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => setSelected(null)}
+              autoFocus
+              onClick={closeDetail}
               aria-label="关闭详情"
             >
               <Icon name="x" />
@@ -666,11 +778,84 @@ export function RadarPage(): ReactNode {
           </div>
           <div className="radar-drawer-body">
             <div className="radar-detail-meta">
-              <span className="badge is-accent">{SOURCE_LABELS[selected.source]}</span>
+              <span className="badge is-accent">{SOURCE_LABELS[selected.source] ?? selected.source}</span>
               <span>播放 {metric(selected.views)}</span>
               <span>点赞 {metric(selected.likes)}</span>
               <span>粉丝 {metric(selected.fans)}</span>
             </div>
+
+            <details className="radar-original">
+              <summary>参考正文 · {Array.from(selected.contentText).length} 字</summary>
+              <div className="radar-content">{selected.contentText || '（没有正文）'}</div>
+            </details>
+            <section className="radar-section" aria-label="可复用角度">
+              <div className="radar-section-head">
+                <span className="card-title">可复用角度{!angleError && !loadingAngles ? ` · ${angles.length}` : ''}</span>
+                <span className="row">
+                  <Button variant="ghost" size="sm" data-testid="radar-extract-angles"
+                    disabled={busy !== null || loadingAngles} onClick={() => void extractAngles()}>
+                    {busy === 'angles' ? '提取中…' : 'AI 提取角度'}
+                  </Button>
+                  <Button variant="secondary" size="sm"
+                    disabled={busy !== null || loadingAngles || Boolean(angleError)}
+                    onClick={() => setAngleDraft({ ...EMPTY_ANGLE_DRAFT, referenceId: selected.id })}>
+                    手动添加
+                  </Button>
+                </span>
+              </div>
+              {loadingAngles ? (
+                <div className="text-xs muted" role="status">正在载入角度…</div>
+              ) : angleError ? (
+                <div className="radar-angle-error" role="alert">角度载入失败：{angleError}
+                  <Button variant="secondary" size="sm" onClick={() => void loadAngles(selected.id)}>重新载入角度</Button>
+                </div>
+              ) : angles.length === 0 ? (
+                <div className="text-xs muted">手动记下一个想法，确认后就能带到创作室。手动添加不调用模型。</div>
+              ) : (
+                <div className="angle-list">
+                  {angles.map((angle) => {
+                    const linked = projects.filter((item) => item.sourceAngleId === angle.id);
+                    return (
+                      <article key={angle.id} className="angle-card">
+                        <div className="angle-statement">{angle.statement}</div>
+                        {angle.audience && <div className="text-xs muted">受众：{angle.audience}</div>}
+                        {angle.locatorText && <div className="text-xs muted">定位：{angle.locatorText}</div>}
+                        {angle.limitations && <div className="text-xs muted">边界：{angle.limitations}</div>}
+                        {angle.notes && <details className="radar-notes text-xs muted">
+                          <summary>个人备注</summary>{angle.notes}
+                        </details>}
+                        {linked.map((item) => (
+                          <button key={item.id} type="button" className="radar-existing-project"
+                            title={item.title} onClick={() => openStudio(item.id)}>
+                            打开已建项目：{item.title}
+                          </button>
+                        ))}
+                        <div className="row">
+                          <Button variant={linked.length ? 'secondary' : 'primary'} size="sm"
+                            disabled={busy !== null}
+                            onClick={() => setPreview({
+                              angle, referenceId: selected.id, title: angle.statement,
+                              includeOpening: true, opening: angle.statement,
+                            })}>
+                            {linked.length ? '另建一个项目' : '基于此角度建项目'}
+                          </Button>
+                          <Button variant="ghost" size="sm" disabled={busy !== null}
+                            onClick={() => setAngleDraft({
+                              id: angle.id, referenceId: selected.id, revision: angle.revision,
+                              statement: angle.statement, audience: angle.audience,
+                              locatorText: angle.locatorText, limitations: angle.limitations, notes: angle.notes,
+                            })}>
+                            编辑
+                          </Button>
+                          <Button variant="ghost" size="sm" disabled={busy !== null}
+                            onClick={() => setPendingDelete(angle)}>删除</Button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
 
             <div className="radar-section">
               <div className="radar-section-head">
@@ -679,7 +864,7 @@ export function RadarPage(): ReactNode {
                   variant="secondary"
                   size="sm"
                   data-testid="radar-deconstruct"
-                  disabled={busy === 'deconstruct'}
+                  disabled={busy !== null}
                   onClick={() => void deconstruct()}
                 >
                   {busy === 'deconstruct'
@@ -712,7 +897,7 @@ export function RadarPage(): ReactNode {
                     variant="secondary"
                     size="sm"
                     data-testid="radar-deep-breakdown"
-                    disabled={busy === 'deep'}
+                    disabled={busy !== null}
                     onClick={() => void runDeepBreakdown()}
                   >
                     {busy === 'deep' ? '拆解中…' : selected.deepBreakdown ? '重新深度拆解' : '一键深度拆解'}
@@ -748,7 +933,7 @@ export function RadarPage(): ReactNode {
                   variant="secondary"
                   size="sm"
                   data-testid="radar-playbook"
-                  disabled={busy === 'playbook'}
+                  disabled={busy !== null}
                   onClick={() => void runPlaybook()}
                 >
                   {busy === 'playbook' ? '诊断中…' : '运行规则诊断'}
@@ -809,7 +994,7 @@ export function RadarPage(): ReactNode {
                   style={{ flex: 1, minWidth: 180 }}
                   data-testid="radar-viral-product"
                   placeholder="你的产品/门店（如：xx 手机维修店）；无拆解时必填，走通用公式"
-                  value={viralProduct}
+                  aria-label="产品或服务" value={viralProduct}
                   onChange={(event) => setViralProduct(event.target.value)}
                 />
               </div>
@@ -819,7 +1004,7 @@ export function RadarPage(): ReactNode {
                   size="sm"
                   data-testid="radar-generate-viral"
                   disabled={
-                    busy === 'viral' ||
+                    busy !== null ||
                     (selected.deconstruct === null &&
                       selected.deepBreakdown === null &&
                       viralProduct.trim().length === 0)
@@ -834,82 +1019,6 @@ export function RadarPage(): ReactNode {
               </div>
             </div>
 
-            <div className="radar-section">
-              <div className="radar-section-head">
-                <span className="card-title">可复用角度</span>
-                <span className="row">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    data-testid="radar-extract-angles"
-                    disabled={busy === 'angles'}
-                    onClick={() => void extractAngles()}
-                  >
-                    {busy === 'angles' ? '提取中…' : 'AI 提取角度'}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setAngleDraft({ ...EMPTY_ANGLE_DRAFT })}
-                  >
-                    手动添加
-                  </Button>
-                </span>
-              </div>
-              {angles.length === 0 ? (
-                <div className="text-xs muted">还没有角度。AI 提取后可一键基于角度新建项目。</div>
-              ) : (
-                <div className="angle-list">
-                  {angles.map((angle) => (
-                    <div key={angle.id} className="angle-card">
-                      <div className="angle-statement">{angle.statement}</div>
-                      {angle.audience.length > 0 ? (
-                        <div className="text-xs muted">适用：{angle.audience}</div>
-                      ) : null}
-                      {angle.notes.length > 0 ? (
-                        <div className="text-xs muted">备注：{angle.notes}</div>
-                      ) : null}
-                      <div className="row">
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={busy === `project-${angle.id}`}
-                          onClick={() => void createProjectFromAngle(angle)}
-                        >
-                          基于此角度建项目
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            setAngleDraft({
-                              id: angle.id,
-                              statement: angle.statement,
-                              audience: angle.audience,
-                              locatorText: angle.locatorText,
-                              limitations: angle.limitations,
-                              notes: angle.notes,
-                            })
-                          }
-                        >
-                          编辑
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => void deleteAngle(angle)}>
-                          删除
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="radar-section">
-              <div className="card-title">参考正文</div>
-              <div className="radar-content">
-                {selected.contentText.length === 0 ? '（没有正文）' : selected.contentText}
-              </div>
-            </div>
           </div>
         </div>
       )}
@@ -933,7 +1042,7 @@ export function RadarPage(): ReactNode {
             <label className="field-label">网页地址</label>
             <input
               className="input"
-              value={urlInput}
+              aria-label="参考网页地址" value={urlInput}
               placeholder="https://..."
               onChange={(event) => setUrlInput(event.target.value)}
             />
@@ -967,7 +1076,7 @@ export function RadarPage(): ReactNode {
             <label className="field-label">标题（可选）</label>
             <input
               className="input"
-              value={textTitle}
+              aria-label="参考标题" value={textTitle}
               onChange={(event) => setTextTitle(event.target.value)}
             />
           </div>
@@ -976,7 +1085,7 @@ export function RadarPage(): ReactNode {
             <textarea
               className="textarea"
               rows={10}
-              value={textBody}
+              aria-label="参考正文" value={textBody}
               placeholder="粘贴口播文案或文章正文…"
               onChange={(event) => setTextBody(event.target.value)}
             />
@@ -993,7 +1102,7 @@ export function RadarPage(): ReactNode {
               <Button variant="ghost" onClick={() => setShowSearch(false)}>
                 关闭
               </Button>
-              <Button variant="primary" onClick={() => void importPicked()}>
+              <Button variant="primary" disabled={searching || !searchPicked.length} onClick={() => void importPicked()}>
                 导入所选（{searchPicked.length}）
               </Button>
             </>
@@ -1002,11 +1111,11 @@ export function RadarPage(): ReactNode {
           <div className="row">
             <input
               className="input"
-              value={searchQuery}
+              aria-label="联网搜索关键词" value={searchQuery}
               placeholder="如：餐饮门店 冬季引流 短视频"
               onChange={(event) => setSearchQuery(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat && !searching) {
                   event.preventDefault();
                   void runSearch();
                 }
@@ -1092,31 +1201,85 @@ export function RadarPage(): ReactNode {
         </Modal>
       ) : null}
 
+      {preview && selected && (
+        <Modal title="基于角度创建项目" testId="angle-preview"
+          onClose={() => { if (!busy) setPreview(null); }}
+          footer={<>
+            <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setPreview(null)}>取消</Button>
+            <Button variant="primary" data-testid="angle-confirm-create"
+              disabled={actionBlocked || !preview.title.trim() || (preview.includeOpening && !preview.opening.trim())}
+              onClick={() => void createProjectFromAngle()}>
+              {busy === 'project' ? '正在创建…' : '创建并进入创作室'}
+            </Button>
+          </>}>
+          {changedNotice}
+          <div className="radar-context">
+            <div className="text-xs muted">来源 · {selected.title}</div>
+            <div className="text-sm">项目目标：{preview.angle.statement}</div>
+          </div>
+          <label className="field">
+            <span className="field-label">项目名称</span>
+            <input className="input" value={preview.title} disabled={Boolean(busy)}
+              onChange={(event) => setPreview({ ...preview, title: event.target.value })} />
+          </label>
+          <label className="radar-check">
+            <input type="checkbox" checked={preview.includeOpening} disabled={Boolean(busy)}
+              onChange={(event) => setPreview({ ...preview, includeOpening: event.target.checked })} />
+            用角度主张作为主稿开头
+          </label>
+          {preview.includeOpening ? (
+            <label className="field">
+              <span className="field-label">主稿开头（可编辑）</span>
+              <textarea className="textarea" rows={4} value={preview.opening} disabled={Boolean(busy)}
+                onChange={(event) => setPreview({ ...preview, opening: event.target.value })} />
+            </label>
+          ) : <div className="text-sm">主稿留空，角度主张仅作为项目目标。</div>}
+          <p className="text-xs muted">仅创建本地项目，不调用模型。不会复制参考原文、个人备注或其他角度字段。</p>
+        </Modal>
+      )}
+
+      {pendingDelete && (
+        <Modal title="删除这个角度？" testId="angle-delete"
+          onClose={() => { if (!busy) setPendingDelete(null); }}
+          footer={<>
+            <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setPendingDelete(null)}>取消</Button>
+            <Button variant="danger" disabled={actionBlocked} onClick={() => void deleteAngle()}>
+              {busy === 'delete-angle' ? '删除中…' : '确认删除角度'}
+            </Button>
+          </>}>
+          {changedNotice}
+          <div className="radar-context">{pendingDelete.statement}</div>
+          <p className="text-sm">同时删除此角度的个人备注，无法撤销。参考原文和已建项目都会保留。</p>
+        </Modal>
+      )}
+
       {angleDraft === null ? null : (
         <Modal
           title={angleDraft.id === null ? '手动添加角度' : '编辑角度'}
-          onClose={() => setAngleDraft(null)}
+          onClose={() => { if (!busy) setAngleDraft(null); }}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setAngleDraft(null)}>
+              <Button variant="ghost" disabled={Boolean(busy)} onClick={() => setAngleDraft(null)}>
                 取消
               </Button>
               <Button
                 variant="primary"
-                disabled={busy === 'save-angle'}
+                disabled={actionBlocked || !angleDraft.statement.trim()}
                 onClick={() => void saveAngle()}
               >
-                保存角度
+                {busy === 'save-angle' ? '正在保存…' : '保存角度'}
               </Button>
             </>
           }
         >
+          {changedNotice}
+          <div className="radar-context text-xs muted">来源 · {selected?.title}。个人备注不会带入项目。</div>
           <div className="field">
             <label className="field-label">表达角度 / 切入点</label>
             <textarea
               className="textarea"
               rows={3}
-              value={angleDraft.statement}
+              aria-label="角度主张" disabled={Boolean(busy)} value={angleDraft.statement}
               onChange={(event) => setAngleDraft({ ...angleDraft, statement: event.target.value })}
             />
           </div>
@@ -1125,7 +1288,7 @@ export function RadarPage(): ReactNode {
               <label className="field-label">适用受众</label>
               <input
                 className="input"
-                value={angleDraft.audience}
+                aria-label="目标受众" disabled={Boolean(busy)} value={angleDraft.audience}
                 onChange={(event) => setAngleDraft({ ...angleDraft, audience: event.target.value })}
               />
             </div>
@@ -1133,7 +1296,7 @@ export function RadarPage(): ReactNode {
               <label className="field-label">来源定位</label>
               <input
                 className="input"
-                value={angleDraft.locatorText}
+                aria-label="原文定位" disabled={Boolean(busy)} value={angleDraft.locatorText}
                 placeholder="原句或时间码"
                 onChange={(event) =>
                   setAngleDraft({ ...angleDraft, locatorText: event.target.value })
@@ -1142,11 +1305,11 @@ export function RadarPage(): ReactNode {
             </div>
           </div>
           <div className="field">
-            <label className="field-label">局限与备注</label>
+            <label className="field-label">适用边界</label>
             <textarea
               className="textarea"
               rows={3}
-              value={angleDraft.limitations}
+              aria-label="适用边界" disabled={Boolean(busy)} value={angleDraft.limitations}
               onChange={(event) =>
                 setAngleDraft({ ...angleDraft, limitations: event.target.value })
               }
@@ -1156,7 +1319,7 @@ export function RadarPage(): ReactNode {
             <label className="field-label">个人备注</label>
             <input
               className="input"
-              value={angleDraft.notes}
+              aria-label="备注" disabled={Boolean(busy)} value={angleDraft.notes}
               onChange={(event) => setAngleDraft({ ...angleDraft, notes: event.target.value })}
             />
           </div>

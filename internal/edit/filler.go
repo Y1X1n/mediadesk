@@ -246,6 +246,7 @@ func CleanCues(cues []Cue, words []string, paddingMs int64) ([]Cue, []Removal, i
 			out = append(out, cue)
 			continue
 		}
+		before := cue
 		if cue.Original == "" {
 			cue.Original = cue.Text
 		}
@@ -258,6 +259,9 @@ func CleanCues(cues []Cue, words []string, paddingMs int64) ([]Cue, []Removal, i
 		}
 		pieces, removed := splitCueBySpans(cue, spans, paddingMs, ReasonFiller)
 		fillerCount += len(spans)
+		if len(pieces) == 0 && len(removed) > 0 {
+			removed[0].WholeFillerCue = &before
+		}
 		removals = append(removals, removed...)
 		if len(pieces) == 0 {
 			continue

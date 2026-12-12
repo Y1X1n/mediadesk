@@ -3,20 +3,26 @@ import type { ReactNode } from 'react';
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
-  kicker?: string;
   actions?: ReactNode;
+  count?: number;
+  kicker?: string;
 }
 
-export function PageHeader({ title, subtitle, actions }: PageHeaderProps): ReactNode {
+export function PageHeader({ title, subtitle, actions, count }: PageHeaderProps): ReactNode {
   return (
     <header className="md-page-head">
-      <div className="md-page-head-left">
-        <div className="md-page-titles">
+      <div className="md-page-titles">
+        <div className="md-headline">
           <h1 className="md-title">{title}</h1>
-          {subtitle === undefined ? null : <div className="md-subtitle">{subtitle}</div>}
+          {count !== undefined && (
+            <span className="md-result-count tabular-nums" aria-live="polite">
+              {count} 套
+            </span>
+          )}
         </div>
+        {subtitle !== undefined && <p className="md-subtitle">{subtitle}</p>}
       </div>
-      {actions === undefined ? null : <div className="md-page-actions">{actions}</div>}
+      {actions !== undefined && <div className="md-page-actions">{actions}</div>}
     </header>
   );
 }

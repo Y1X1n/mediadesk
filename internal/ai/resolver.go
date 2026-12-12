@@ -42,6 +42,9 @@ var shortLinkHosts = map[string]bool{
 
 // ParseShare extracts the first URL from raw share text.
 func ParseShare(raw string) map[string]any {
+	if IsDouyinShare(raw) {
+		return parseDouyinShare(raw)
+	}
 	match := shareURLRe.FindString(raw)
 	platform := "web"
 	var parsedURL *url.URL
@@ -339,11 +342,13 @@ func extractItemID(rawURL, platform string) *string {
 	return &s
 }
 
-// ResolveShare resolves a share link to a structured item. With a configured
-// provider it uses the provider endpoint; otherwise it falls back to Open
-// Graph metadata of the page itself.
+// ResolveShare handles Douyin before reading settings or tokens. Other
+// platforms retain their configured provider and Open Graph fallback.
 func (s *Service) ResolveShare(ctx context.Context, rawInput string, extractTranscript bool) (map[string]any, error) {
 	parsed := ParseShare(rawInput)
+	if parsed["platform"] == "douyin" {
+		return resolveDouyin(ctx, parsed, extractTranscript, douyinTransport())
+	}
 	rawURL, _ := parsed["url"].(string)
 	if rawURL == "" {
 		return nil, fmt.Errorf("未在输入中找到链接")
@@ -450,6 +455,9 @@ func strPtrOrNil(s string) any {
 
 func (s *Service) ResolveCreator(ctx context.Context, rawInput string) (map[string]any, error) {
 	parsed := ParseShare(rawInput)
+	if parsed["platform"] == "douyin" {
+		return nil, fmt.Errorf("抖音仅直连解析公开作品链接，博主主页请手动建档。")
+	}
 	rawURL, _ := parsed["url"].(string)
 	if rawURL == "" {
 		return nil, fmt.Errorf("未在输入中找到链接")

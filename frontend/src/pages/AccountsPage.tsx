@@ -1,5 +1,6 @@
+import '../styles/workflows.css';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import type { AccountDto, AccountMode, ChannelAccountDto } from '../shared/types';
 import { CHANNEL_PLATFORM_LABELS, MODE_LABELS, formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
@@ -8,7 +9,7 @@ import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
-import { errorMessage, unwrap } from '../lib/api';
+import { ApiError, errorMessage, unwrap } from '../lib/api';
 
 interface AccountForm {
   name: string;
@@ -36,7 +37,7 @@ const MODES: readonly AccountMode[] = ['store_ip', 'creator', 'matrix', 'general
 
 function splitLines(text: string): string[] {
   return text
-    .split(/[\n,，]+/)
+    .split(/\r?\n/)
     .map((item) => item.trim())
     .filter((item) => item.length > 0);
 }
@@ -54,51 +55,173 @@ function formFromAccount(account: AccountDto): AccountForm {
   };
 }
 
+// Keep drafts only for this mounted workspace. A write may resolve while the
+// user is on another page; the receipt must still belong to that exact editor.
+interface EditorState {
+  filter: string;
+  selected: AccountDto | null;
+  form: AccountForm;
+  createId: string | null;
+  busy: 'save' | 'delete' | 'refresh' | null;
+  receipt: { saved: AccountDto } | { deletedId: string } | null;
+  error: string;
+  conflict: boolean;
+}
+
+function createEditor(workspace: string, filter: string) {
+  let state: EditorState = {
+    filter, selected: null, form: BLANK_FORM, createId: null,
+    busy: null, receipt: null, error: '', conflict: false,
+  };
+  const listeners = new Set<() => void>();
+  return {
+    workspace,
+    get: () => state,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    update: (change: Partial<EditorState>) => {
+      state = { ...state, ...change };
+      listeners.forEach((notify) => notify());
+    },
+  };
+}
+
+const editors = new WeakMap<() => Promise<void>, ReturnType<typeof createEditor>>();
+
+function edit(account: AccountDto | null) {
+  return {
+    selected: account,
+    form: account ? formFromAccount(account) : BLANK_FORM,
+    createId: account ? null : crypto.randomUUID(),
+    error: '', conflict: false,
+  };
+}
+
 export function AccountsPage(): ReactNode {
-  const { accounts, refreshAccounts, refreshProjects, setPage } = useApp();
+  const {
+    accounts: listedAccounts, projects, projectLoadError, refreshAccounts, refreshProjects,
+    activeAccountId, setActiveAccountId, setPage, info,
+  } = useApp();
   const toast = useToast();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [form, setForm] = useState<AccountForm>(BLANK_FORM);
-  const [saving, setSaving] = useState(false);
+  const workspace = info?.engine.workspaceRoot ?? '';
+  let current = editors.get(refreshAccounts);
+  if (!current || current.workspace !== workspace) {
+    current = createEditor(workspace, activeAccountId);
+    editors.set(refreshAccounts, current);
+  }
+  const editor = current;
+  const state = useSyncExternalStore(editor.subscribe, editor.get);
+  const { selected, form, busy, receipt, error, conflict } = state;
+  const accounts = receipt && 'deletedId' in receipt
+    ? listedAccounts.filter((a) => a.id !== receipt.deletedId)
+    : receipt && 'saved' in receipt
+      ? [...listedAccounts.filter((a) => a.id !== receipt.saved.id), receipt.saved]
+      : listedAccounts;
   const [deleteTarget, setDeleteTarget] = useState<AccountDto | null>(null);
-  const [channels, setChannels] = useState<ChannelAccountDto[]>([]);
+  const [channels, setChannels] = useState<ChannelAccountDto[] | null>(null);
+  const [channelError, setChannelError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const selectedId = selected?.id ?? null;
+  const saving = busy !== null;
+  const dirty = JSON.stringify(form) !== JSON.stringify(selected ? formFromAccount(selected) : BLANK_FORM);
+  const setForm = (next: AccountForm): void => {
+    editor.update({ form: next, createId: selected ? null : state.createId ?? crypto.randomUUID(), error: '' });
+  };
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setChannels(await unwrap(window.mediadesk.analytics.listChannels()));
-      } catch {
-        setChannels([]);
-      }
-    })();
-  }, [selectedId, accounts]);
+    let current = true;
+    setChannels(null);
+    setChannelError(false);
+    void unwrap(window.mediadesk.analytics.listChannels()).then(
+      (list) => { if (current) setChannels(list); },
+      () => { if (current) setChannelError(true); },
+    );
+    return () => { current = false; };
+  }, [listedAccounts, revision]);
 
   useEffect(() => {
-    if (selectedId === null && accounts.length > 0) {
-      const first = accounts[0];
-      if (first !== undefined) {
-        setSelectedId(first.id);
-        setForm(formFromAccount(first));
+    if (!dirty && !saving) return;
+    const warn = (event: BeforeUnloadEvent): void => { event.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, saving]);
+
+  const mayLeave = (): boolean => !editor.get().busy && (!dirty || window.confirm('还有未保存的人设修改。要放弃这些修改吗？'));
+  useLayoutEffect(() => {
+    const target = accounts.find((a) => a.id === activeAccountId);
+    if (activeAccountId !== state.filter) {
+      if (saving || receipt || (target && target.id !== selectedId && !mayLeave())) {
+        setActiveAccountId(state.filter);
+        return;
       }
+      editor.update({
+        filter: activeAccountId,
+        ...(target && target.id !== selectedId ? edit(target) : {}),
+      });
+      return;
     }
-  }, [accounts, selectedId]);
+    if (saving || receipt || dirty) return;
+    if (!selected && !state.createId) {
+      const first = target ?? accounts[0];
+      if (first) editor.update(edit(first));
+    } else if (selected) {
+      const latest = accounts.find((a) => a.id === selected.id);
+      if (latest && latest.updatedAt > selected.updatedAt) editor.update(edit(latest));
+    }
+  }, [activeAccountId, state, accounts, dirty, setActiveAccountId, editor]);
 
   const selectAccount = (account: AccountDto): void => {
-    setSelectedId(account.id);
-    setForm(formFromAccount(account));
+    if (account.id === selectedId || receipt || !mayLeave()) return;
+    const filter = activeAccountId === 'all' ? 'all' : account.id;
+    editor.update({ ...edit(account), filter });
+    setActiveAccountId(filter);
   };
 
   const startNew = (): void => {
-    setSelectedId(null);
-    setForm(BLANK_FORM);
+    if (receipt || !mayLeave()) return;
+    editor.update({ ...edit(null), filter: 'all' });
+    setActiveAccountId('all');
+    document.getElementById('account-name')?.focus();
+  };
+
+  const refreshList = async (): Promise<void> => {
+    editor.update({ busy: 'refresh', error: '' });
+    try {
+      await refreshAccounts();
+      editor.update({ receipt: null });
+    } catch (reason) {
+      editor.update({ error: errorMessage(reason) });
+    } finally {
+      editor.update({ busy: null });
+    }
+  };
+
+  const reloadConflict = async (): Promise<void> => {
+    if (saving || !window.confirm('放弃当前编辑内容，重新读取已保存的账号资料？')) return;
+    editor.update({ busy: 'refresh' });
+    try {
+      const fresh = await unwrap(window.mediadesk.accounts.list());
+      await refreshAccounts();
+      const changed = fresh.find((a) => a.id === (selectedId ?? state.createId));
+      editor.update(edit(changed ?? null));
+    } catch (reason) {
+      editor.update({ error: errorMessage(reason) });
+    } finally {
+      editor.update({ busy: null });
+    }
   };
 
   const save = async (): Promise<void> => {
-    if (form.name.trim().length === 0) {
-      toast.notify('请填写账号名称。', 'error');
+    if (editor.get().busy || receipt) return;
+    if (!form.name.trim()) {
+      editor.update({ error: '请填写账号名称。' });
+      document.getElementById('account-name')?.focus();
       return;
     }
-    setSaving(true);
+    const requestId = state.createId ?? crypto.randomUUID();
+    editor.update({ busy: 'save', error: '', conflict: false, ...(!selected ? { createId: requestId } : {}) });
     const payload = {
       name: form.name.trim(),
       mode: form.mode,
@@ -108,46 +231,44 @@ export function AccountsPage(): ReactNode {
       catchphrases: splitLines(form.catchphrasesText),
       tabooWords: splitLines(form.tabooWordsText),
       learnedNotes: form.learnedNotes,
+      ...(selected ? { expectedUpdatedAt: selected.updatedAt } : { clientRequestId: requestId }),
     };
     try {
-      const account =
-        selectedId === null
-          ? await unwrap(window.mediadesk.accounts.create(payload))
-          : await unwrap(window.mediadesk.accounts.update(selectedId, payload));
-      await refreshAccounts();
-      await refreshProjects();
-      setSelectedId(account.id);
-      setForm(formFromAccount(account));
-      toast.notify(
-        selectedId === null ? `已创建账号「${account.name}」。` : '账号已保存。',
-        'success',
-      );
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const confirmDelete = async (): Promise<void> => {
-    if (deleteTarget === null) {
+      const account = selected
+        ? await unwrap(window.mediadesk.accounts.update(selected.id, payload))
+        : await unwrap(window.mediadesk.accounts.create(payload));
+      editor.update({ ...edit(account), receipt: { saved: account } });
+      toast.notify(selected ? '账号已保存。' : `已创建账号「${account.name}」。`, 'success');
+    } catch (reason) {
+      editor.update({
+        busy: null, error: errorMessage(reason),
+        conflict: reason instanceof ApiError && ['ERR_CONFLICT', 'ERR_NOT_FOUND'].includes(reason.code),
+      });
       return;
     }
+    await refreshList();
+  };
+
+  const linkedChannels = (channels ?? []).filter((channel) => channel.accountId === selectedId);
+  const linkedProjects = projects.filter((project) => project.accountId === selectedId);
+  const linked = linkedProjects.length > 0 || linkedChannels.length > 0;
+  const linksUnknown = channels === null || projectLoadError !== null;
+  const confirmDelete = async (): Promise<void> => {
+    if (editor.get().busy || !deleteTarget || linksUnknown || linked || receipt || deleteTarget.id !== selectedId) return;
+    editor.update({ busy: 'delete', error: '' });
     try {
       await unwrap(window.mediadesk.accounts.delete(deleteTarget.id));
       setDeleteTarget(null);
-      setSelectedId(null);
-      setForm(BLANK_FORM);
-      await refreshAccounts();
-      await refreshProjects();
+      const next = accounts.find((account) => account.id !== deleteTarget.id);
+      editor.update({ ...edit(next ?? null), filter: 'all', receipt: { deletedId: deleteTarget.id } });
+      setActiveAccountId('all');
       toast.notify('账号已删除。', 'success');
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+    } catch (reason) {
+      editor.update({ busy: null, error: errorMessage(reason) });
+      return;
     }
+    await refreshList();
   };
-
-  const selected = accounts.find((account) => account.id === selectedId) ?? null;
-  const linkedChannels = channels.filter((channel) => channel.accountId === selectedId);
 
   return (
     <div
@@ -158,7 +279,7 @@ export function AccountsPage(): ReactNode {
         title="账号与人设"
         subtitle="账号人设是可选增强项，不填也不影响写稿"
         actions={
-          <Button variant="primary" size="sm" data-testid="new-account" onClick={startNew}>
+          <Button variant="primary" size="sm" data-testid="new-account" disabled={saving || !!receipt} onClick={startNew}>
             <Icon name="plus" size={13} />
             新建账号
           </Button>
@@ -173,7 +294,7 @@ export function AccountsPage(): ReactNode {
             <div className="empty-state" style={{ padding: '32px 16px' }}>
               <div className="empty-state-title">还没有账号</div>
               <div className="empty-state-desc">
-                新建账号后，人设与语料会自动同步到 accounts/&lt;slug&gt;/profile.md。
+                填写账号名称即可保存，其他人设资料可稍后补充。
               </div>
             </div>
           ) : (
@@ -182,6 +303,8 @@ export function AccountsPage(): ReactNode {
                 key={account.id}
                 type="button"
                 className={`account-item${account.id === selectedId ? ' is-active' : ''}`}
+                aria-pressed={account.id === selectedId}
+                disabled={saving || !!receipt}
                 data-testid={`account-item-${account.id}`}
                 onClick={() => {
                   selectAccount(account);
@@ -197,7 +320,16 @@ export function AccountsPage(): ReactNode {
         </div>
 
         <div className="account-editor">
-          <div className="account-editor-form">
+          {receipt && !saving ? (
+            <div className="workflow-note is-warning" role="alert" data-testid="account-refresh-failed"
+              style={{ position: 'sticky', top: 0, zIndex: 2, flexWrap: 'wrap' }}>
+              {'saved' in receipt ? '账号已保存' : '账号已删除'}，但列表刷新失败。{error}
+              <Button variant="secondary" size="sm" data-testid="account-retry-list" onClick={() => void refreshList()}>
+                重试刷新
+              </Button>
+            </div>
+          ) : null}
+          <div className="account-editor-form" inert={saving || !!receipt} aria-busy={saving}>
             <div className="row-between">
               <div>
                 <div className="page-title" style={{ fontSize: 16 }}>
@@ -205,8 +337,8 @@ export function AccountsPage(): ReactNode {
                 </div>
                 <div className="text-xs muted" style={{ marginTop: 3 }}>
                   {selected === null
-                    ? '保存后自动创建账号目录与 profile.md'
-                    : `标识：${selected.slug} · 保存后同步 accounts/${selected.slug}/profile.md`}
+                    ? '请填写账号名称，其他信息均可选'
+                    : `账号标识：${selected.slug} · ${projectLoadError ? '项目待读取' : linkedProjects.length + ' 个项目'} · ${channels ? linkedChannels.length + ' 个渠道' : '渠道待读取'}`}
                 </div>
               </div>
               {selected === null ? null : (
@@ -214,6 +346,7 @@ export function AccountsPage(): ReactNode {
                   variant="danger"
                   size="sm"
                   onClick={() => {
+                    editor.update({ error: '' });
                     setDeleteTarget(selected);
                   }}
                 >
@@ -358,15 +491,24 @@ export function AccountsPage(): ReactNode {
               />
             </div>
 
-            <div className="row">
+            <div className="row account-form-actions">
+              {error && !deleteTarget && !receipt ? (
+                <div role="alert" data-testid="account-save-error" style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>
+                  {error}
+                  {conflict && <Button variant="secondary" size="sm" onClick={() => void reloadConflict()}>重新读取</Button>}
+                </div>
+              ) : null}
               <Button
                 variant="primary"
                 data-testid="save-account"
-                disabled={saving}
+                disabled={saving || !!receipt || (!!selected && !dirty)}
                 onClick={() => void save()}
               >
-                {saving ? '保存中…' : '保存账号'}
+                {busy === 'save' ? '保存中…' : '保存账号'}
               </Button>
+              <span className="text-xs muted" role="status">
+                {busy === 'save' ? '正在保存' : busy === 'delete' ? '正在删除' : dirty ? '修改尚未保存' : selectedId ? '已保存' : '新建中'}
+              </span>
               {selectedId === null ? null : (
                 <Button variant="ghost" onClick={startNew}>
                   新建另一个账号
@@ -383,12 +525,22 @@ export function AccountsPage(): ReactNode {
                   variant="secondary"
                   size="sm"
                   data-testid="account-bind-channel"
-                  onClick={() => setPage('selfmedia')}
+                  disabled={saving || !!receipt}
+                  onClick={() => {
+                    if (!mayLeave()) return;
+                    if (dirty) editor.update(edit(selected));
+                    setPage('selfmedia');
+                  }}
                 >
                   去绑定渠道
                 </Button>
               </div>
-              {linkedChannels.length === 0 ? (
+              {channelError ? (
+                <div className="workflow-note is-warning" role="alert">
+                  暂时无法读取渠道，未确认关联状态。
+                  <Button variant="secondary" size="sm" onClick={() => setRevision((v) => v + 1)}>重试读取渠道</Button>
+                </div>
+              ) : channels === null ? <div role="status">正在读取渠道…</div> : linkedChannels.length === 0 ? (
                 <div className="text-xs muted">
                   还没有关联渠道。到「账号数据」或首页 7 渠道矩阵连接平台账号后，会自动出现在这里。
                 </div>
@@ -402,13 +554,11 @@ export function AccountsPage(): ReactNode {
                           {channel.handleName}
                         </span>
                         <span className="activity-meta">
-                          {channel.authMode === 'oauth'
-                            ? 'OAuth 已授权'
-                            : channel.authMode === 'official_api'
-                              ? '官方已连接'
-                              : channel.authMode === 'public_profile'
-                                ? '主页已同步'
-                                : '已绑定'}{' '}
+                          {channel.platform === 'wechat' && channel.authMode !== 'official_api'
+                            ? '本机档案 · 未连接'
+                            : channel.lastSyncedAt
+                              ? '有同步记录 · 当前未验证'
+                              : '本机档案 · 未验证'}{' '}
                           · 粉丝 {channel.followers?.toLocaleString('zh-CN') ?? '—'}
                         </span>
                       </span>
@@ -425,21 +575,35 @@ export function AccountsPage(): ReactNode {
         <Modal
           title="删除账号"
           onClose={() => {
-            setDeleteTarget(null);
+            if (!saving) setDeleteTarget(null);
           }}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setDeleteTarget(null)}>
+              <Button variant="ghost" disabled={saving} onClick={() => setDeleteTarget(null)}>
                 取消
               </Button>
-              <Button variant="danger" onClick={() => void confirmDelete()}>
-                确认删除
+              <Button variant="danger" disabled={saving || linked || linksUnknown} onClick={() => void confirmDelete()}>
+                {busy === 'delete' ? '删除中…' : '确认删除'}
               </Button>
             </>
           }
         >
-          <div className="text-sm">
-            将删除账号「{deleteTarget.name}」及其 profile.md 与私有语料目录。关联项目不会被删除。
+          <div className="text-sm" data-testid="account-delete-summary">
+            {linked ? (
+              <>「{deleteTarget.name}」仍关联 {linkedProjects.length} 个项目、{linkedChannels.length} 个渠道。
+                {linkedProjects.length > 0 && <>包括「{linkedProjects[0]?.title}」。</>}
+                请先核对并解除关联，当前不会删除。</>
+            ) : linksUnknown ? (
+              <>尚未确认「{deleteTarget.name}」的关联资料，暂不能删除。
+                <Button variant="secondary" size="sm" disabled={saving} onClick={() => {
+                  setRevision((v) => v + 1);
+                  void refreshProjects().catch((reason) => toast.notify(errorMessage(reason), 'error'));
+                }}>重新检查</Button>
+              </>
+            ) : (
+              <>将删除账号「{deleteTarget.name}」的人设资料。{dirty ? '未保存的修改也会丢失。' : ''}此操作无法撤销。</>
+            )}
+            {error && <div role="alert">{error}</div>}
           </div>
         </Modal>
       )}

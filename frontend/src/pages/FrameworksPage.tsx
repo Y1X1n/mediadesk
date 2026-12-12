@@ -1,12 +1,15 @@
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import type {
   CopyFrameworkDto,
   FrameworkDraftDto,
   FrameworkSlotDto,
   RequiredFactDto,
 } from '../shared/types';
-import { useApp } from '../state/AppContext';
+import { Icon } from '../components/Icons';
+import { FrameworkJourney } from '../components/FrameworkJourney';
+import { FrameworkCover } from '../components/FrameworkCover';
+import { ScriptRhythm, ROLE_LABELS } from '../components/ScriptRhythm';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -25,21 +28,40 @@ const CATEGORY_LABELS: Record<string, string> = {
   long_article: '公众号深度长文',
 };
 const CATEGORIES = Object.keys(CATEGORY_LABELS);
-const ROLE_LABELS: Record<string, string> = {
-  hook: '钩子', pain: '痛点', proof: '证据', method: '方法', turn: '转折', cta: '行动收口',
-};
 const PLATFORMS = ['douyin', 'xiaohongshu', 'bilibili', 'channels', 'wechat', 'youtube', 'x'];
 const PLATFORM_LABELS: Record<string, string> = {
-  douyin: '抖音', xiaohongshu: '小红书', bilibili: 'B站', channels: '视频号',
-  wechat: '公众号', youtube: 'YouTube', x: 'X',
+  douyin: '抖音',
+  xiaohongshu: '小红书',
+  bilibili: 'B站',
+  channels: '视频号',
+  wechat: '公众号',
+  youtube: 'YouTube',
+  x: 'X',
 };
 
 function emptySlot(stepNo: number): FrameworkSlotDto {
-  return { stepNo, name: '', pct: 20, roleTag: 'method', formula: '', writingTips: '', exampleSnippet: '' };
+  return {
+    stepNo,
+    name: '',
+    pct: stepNo === 1 ? 30 : stepNo === 2 ? 40 : stepNo === 3 ? 30 : 10,
+    roleTag: 'method',
+    formula: '',
+    writingTips: '',
+    exampleSnippet: '',
+  };
 }
 
 export function FrameworksPage(): ReactNode {
-  const { projects, refreshProjects } = useApp();
+  const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CopyFrameworkDto | null>(null);
+  const [activeEdit, setActiveEdit] = useState(false);
+  const [editFailure, setEditFailure] = useState('');
+  const [origin, setOrigin] = useState<'all' | 'mine' | 'builtin'>('all');
+  const submitting = useRef(false);
+  const [view, setView] = useState<'grid' | 'list'>('grid');
+  const search = useRef<HTMLInputElement>(null);
+  const listSeq = useRef(0);
   const toast = useToast();
   const [frameworks, setFrameworks] = useState<CopyFrameworkDto[]>([]);
   const [category, setCategory] = useState('all');
@@ -50,12 +72,12 @@ export function FrameworksPage(): ReactNode {
   const [createOpen, setCreateOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [generateTarget, setGenerateTarget] = useState<CopyFrameworkDto | null>(null);
-  const [generateProjectId, setGenerateProjectId] = useState('');
-  const [generateFacts, setGenerateFacts] = useState<Record<string, string>>({});
-  const [generateResult, setGenerateResult] = useState<string>('');
 
   const [draft, setDraft] = useState<FrameworkDraftDto>({
-    name: '', category: 'case_demo', summary: '', platformFit: ['douyin'],
+    name: '',
+    category: 'case_demo',
+    summary: '',
+    platformFit: ['douyin'],
     targetDurationSec: 60,
     slots: [emptySlot(1), emptySlot(2), emptySlot(3)],
     requiredFacts: [
@@ -67,6 +89,9 @@ export function FrameworksPage(): ReactNode {
   const [constraintsText, setConstraintsText] = useState('');
 
   const load = useCallback(async () => {
+    const seq = ++listSeq.current;
+    setLoading(true);
+    setFailure(null);
     try {
       const list = await unwrap(
         window.mediadesk.frameworks.list({
@@ -75,25 +100,49 @@ export function FrameworksPage(): ReactNode {
           ...(keyword.trim() ? { keyword: keyword.trim() } : {}),
         }),
       );
-      setFrameworks(list);
+      if (seq === listSeq.current)
+        setFrameworks(
+          (list ?? []).filter(
+            (f) => origin === 'all' || (origin === 'builtin' ? f.isBuiltin : !f.isBuiltin),
+          ),
+        );
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (seq === listSeq.current) setFailure(errorMessage(error));
+    } finally {
+      if (seq === listSeq.current) setLoading(false);
     }
-  }, [category, platform, keyword, toast]);
-
+  }, [category, platform, keyword, origin]);
+  const currentLoad = useRef(load);
+  currentLoad.current = load;
+  const filtered =
+    origin !== 'all' || category !== 'all' || platform !== 'all' || keyword.trim().length > 0;
+  const resetFilters = (): void => {
+    setOrigin('all');
+    setCategory('all');
+    setPlatform('all');
+    setKeyword('');
+    search.current?.focus();
+  };
   useEffect(() => {
     void load();
+    return () => {
+      listSeq.current++;
+    };
   }, [load]);
 
   const duplicate = async (framework: CopyFrameworkDto): Promise<void> => {
+    if (submitting.current || busy) return;
+    submitting.current = true;
     setBusy(`dup-${framework.id}`);
     try {
-      await unwrap(window.mediadesk.frameworks.duplicate(framework.id));
-      await load();
-      toast.notify('已复制为新框架，可在副本上修改。', 'success');
+      const copy = await unwrap(window.mediadesk.frameworks.duplicate(framework.id));
+      openEdit(copy);
+      await currentLoad.current();
+      toast.notify('已复制并打开副本。编辑不会影响原框架。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
+      submitting.current = false;
       setBusy(null);
     }
   };
@@ -102,7 +151,8 @@ export function FrameworksPage(): ReactNode {
     setBusy(`del-${framework.id}`);
     try {
       await unwrap(window.mediadesk.frameworks.delete(framework.id));
-      await load();
+      await currentLoad.current();
+      setDeleting(null);
       toast.notify('框架已删除。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
@@ -111,49 +161,16 @@ export function FrameworksPage(): ReactNode {
     }
   };
 
-  const openGenerate = (framework: CopyFrameworkDto): void => {
-    setGenerateTarget(framework);
-    setGenerateProjectId(projects[0]?.id ?? '');
-    const facts: Record<string, string> = {};
-    for (const fact of framework.requiredFacts) facts[fact.key] = '';
-    setGenerateFacts(facts);
-    setGenerateResult('');
-  };
-
-  const runGenerate = async (): Promise<void> => {
-    if (!generateTarget) return;
-    if (!generateProjectId) {
-      toast.notify('请选择目标项目（先在项目工作台新建项目）。', 'error');
-      return;
-    }
-    setBusy('generate');
-    try {
-      const result = await unwrap(
-        window.mediadesk.frameworks.generate({
-          projectId: generateProjectId,
-          frameworkId: generateTarget.id,
-          facts: generateFacts,
-        }),
-      );
-      await refreshProjects();
-      await load();
-      setGenerateResult(
-        `已生成 3 版并保存到项目「${result.project.title}」：${result.versions
-          .map((v) => `${v.label}（${v.charCount} 字）`)
-          .join('、')}。全文主稿已设为第 1 版，可到创作室继续修改。`,
-      );
-      toast.notify('框架脚本已生成。', 'success');
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
+  const openGenerate = (f: CopyFrameworkDto): void => setGenerateTarget(f);
   const openCreate = (): void => {
+    setEditFailure('');
+    setActiveEdit(false);
     setEditingId(null);
     setDraft({
-      name: '', category: 'case_demo', summary: '', platformFit: ['douyin'],
+      name: '',
+      category: 'case_demo',
+      summary: '',
+      platformFit: ['douyin'],
       targetDurationSec: 60,
       slots: [emptySlot(1), emptySlot(2), emptySlot(3)],
       requiredFacts: [
@@ -167,10 +184,15 @@ export function FrameworksPage(): ReactNode {
   };
 
   const openEdit = (framework: CopyFrameworkDto): void => {
+    setEditFailure('');
+    setActiveEdit(false);
     setEditingId(framework.id);
     setDraft({
-      name: framework.name, category: framework.category, summary: framework.summary,
-      platformFit: [...framework.platformFit], targetDurationSec: framework.targetDurationSec,
+      name: framework.name,
+      category: framework.category,
+      summary: framework.summary,
+      platformFit: [...framework.platformFit],
+      targetDurationSec: framework.targetDurationSec,
       slots: framework.slots.map((slot) => ({ ...slot })),
       requiredFacts: framework.requiredFacts.map((fact) => ({ ...fact })),
       constraints: [...framework.constraints],
@@ -191,12 +213,28 @@ export function FrameworksPage(): ReactNode {
   };
 
   const saveFramework = async (): Promise<void> => {
+    if (draftProblem) {
+      toast.notify(draftProblem, 'error');
+      return;
+    }
+    if (submitting.current || busy) return;
+    submitting.current = true;
+    setEditFailure('');
     setBusy('create');
     try {
       const input: FrameworkDraftDto = {
         ...draft,
+        requiredFacts: draft.requiredFacts.map((f) => ({
+          ...f,
+          key: f.key.trim(),
+          label: f.label.trim(),
+          placeholder: f.placeholder.trim(),
+        })),
         slots: draft.slots.map((slot, index) => ({ ...slot, stepNo: index + 1 })),
-        constraints: constraintsText.split('\n').map((s) => s.trim()).filter(Boolean),
+        constraints: constraintsText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
       if (editingId !== null) {
         await unwrap(window.mediadesk.frameworks.update(editingId, input));
@@ -207,14 +245,30 @@ export function FrameworksPage(): ReactNode {
       }
       setCreateOpen(false);
       setEditingId(null);
-      await load();
+      setActiveEdit(false);
+      setCategory('all');
+      setPlatform('all');
+      setOrigin('mine');
+      setKeyword(draft.name.trim());
+      if (
+        keyword.trim() === draft.name.trim() &&
+        origin === 'mine' &&
+        category === 'all' &&
+        platform === 'all'
+      )
+        await currentLoad.current();
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      setEditFailure(errorMessage(error));
     } finally {
+      submitting.current = false;
       setBusy(null);
     }
   };
 
+  const closeEditor = () => {
+    if (!submitting.current && (!activeEdit || window.confirm('放弃未保存的框架修改？')))
+      setCreateOpen(false);
+  };
   const slotSum = draft.slots.reduce((sum, slot) => sum + (Number(slot.pct) || 0), 0);
   const updateSlot = (index: number, patch: Partial<FrameworkSlotDto>): void => {
     setDraft((prev) => ({
@@ -225,118 +279,348 @@ export function FrameworksPage(): ReactNode {
   const updateFact = (index: number, patch: Partial<RequiredFactDto>): void => {
     setDraft((prev) => ({
       ...prev,
-      requiredFacts: prev.requiredFacts.map((fact, i) => (i === index ? { ...fact, ...patch } : fact)),
+      requiredFacts: prev.requiredFacts.map((fact, i) =>
+        i === index ? { ...fact, ...patch } : fact,
+      ),
     }));
   };
 
+  const draftProblem = (() => {
+    if (Array.from(draft.name.trim()).length < 2) return '框架名称至少需要两个字。';
+    if (!draft.summary.trim()) return '请补充简介，方便以后搜索。';
+    if (!draft.platformFit.length) return '请至少勾选一个适配平台。';
+    if (!Number.isInteger(draft.targetDurationSec) || draft.targetDurationSec <= 0)
+      return '目标时长请填写正整数。';
+    if (slotSum !== 100) return '当前占比合计 ' + slotSum + '%，请调整至 100%。';
+    for (const [index, slot] of draft.slots.entries()) {
+      const step = '第 ' + (index + 1) + ' 段';
+      if (!slot.name.trim()) return step + '缺少名称。';
+      if (!Number.isInteger(slot.pct) || slot.pct < 5 || slot.pct > 60)
+        return step + '的占比须为 5–60 的整数。';
+      if (Array.from(slot.formula.trim()).length < 4) return step + '的公式至少需要 4 个字。';
+    }
+    const keys = new Set<string>();
+    for (const [index, fact] of draft.requiredFacts.entries()) {
+      if (!fact.key.trim() || !fact.label.trim() || !fact.placeholder.trim())
+        return '请补全第 ' + (index + 1) + ' 项事实的键、标签和占位提示。';
+      if (['__proto__', 'constructor', 'prototype'].includes(fact.key.trim()))
+        return '请使用其他事实字段键。';
+      if (keys.has(fact.key.trim())) return '事实字段的键不可重复。';
+      keys.add(fact.key.trim());
+    }
+    return '';
+  })();
   return (
-    <div data-testid="page-frameworks" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div data-testid="page-frameworks" className="framework-page">
       <PageHeader
         title="文案框架库"
-        subtitle="编导框架 = 槽位占比 + 公式 + 必填真实事实；生成时只用你提供的事实填空"
+        count={frameworks.length}
+        subtitle="选择叙事结构，填写事实。先比稿，再决定是否写入项目。"
         actions={
-          <Button variant="primary" size="sm" data-testid="framework-create-open" onClick={openCreate}>
-            新建框架
-          </Button>
+          <>
+            <div className="search-field">
+              <Icon name="search" size={17} />
+              <input
+                className="input"
+                type="search"
+                ref={search}
+                aria-label="搜索框架名称或用途"
+                placeholder="搜索框架名称或用途"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+              />
+            </div>
+            <select
+              className="select framework-platform"
+              aria-label="筛选平台"
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+            >
+              <option value="all">全部平台</option>
+              {PLATFORMS.map((item) => (
+                <option key={item} value={item}>
+                  {PLATFORM_LABELS[item] ?? item}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="框架来源"
+              className="select framework-platform"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value as typeof origin)}
+            >
+              <option value="all">全部来源</option>
+              <option value="mine">我的框架</option>
+              <option value="builtin">内置框架</option>
+            </select>
+            <Button variant="primary" data-testid="framework-create-open" onClick={openCreate}>
+              <Icon name="plus" size={17} /> 新建框架
+            </Button>
+          </>
         }
       />
-      <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
-        <div className="discover-tabs">
-          <button type="button" className={`chip${category === 'all' ? ' is-on' : ''}`} onClick={() => setCategory('all')}>
-            全部
-          </button>
-          {CATEGORIES.map((entry) => (
-            <button
-              key={entry}
-              type="button"
-              className={`chip${category === entry ? ' is-on' : ''}`}
-              onClick={() => setCategory(entry)}
-            >
-              {CATEGORY_LABELS[entry]}
-            </button>
-          ))}
-        </div>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <input
-            className="input"
-            placeholder="搜索框架名称 / 简介…"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-          />
-          <select className="select" value={platform} onChange={(e) => setPlatform(e.target.value)}>
-            <option value="all">全部平台</option>
-            {PLATFORMS.map((p) => (
-              <option key={p} value={p}>{PLATFORM_LABELS[p]}</option>
+      <div className="page-canvas framework-canvas">
+        <div className="framework-toolbar">
+          <select
+            className="select framework-category-select"
+            aria-label="框架分类"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as typeof category)}
+          >
+            <option value="all">全部分类</option>
+            {CATEGORIES.map((item) => (
+              <option key={item} value={item}>
+                {CATEGORY_LABELS[item]}
+              </option>
             ))}
           </select>
-          <span className="text-xs muted">共 {frameworks.length} 个框架（内置 {frameworks.filter((f) => f.isBuiltin).length} 个）</span>
+          <div className="framework-categories" role="group" aria-label="框架分类">
+            {(['all', ...CATEGORIES] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={category === item}
+                onClick={() => setCategory(item)}
+              >
+                {item === 'all' ? '全部' : CATEGORY_LABELS[item]}
+              </button>
+            ))}
+          </div>
+          <div className="view-toggle" role="group" aria-label="浏览方式">
+            {(['grid', 'list'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={view === mode ? 'is-active' : ''}
+                aria-label={mode === 'grid' ? '卡片视图' : '列表视图'}
+                title={mode === 'grid' ? '卡片视图' : '列表视图'}
+                aria-pressed={view === mode}
+                onClick={() => setView(mode)}
+              >
+                <Icon name={mode} size={16} />
+              </button>
+            ))}
+          </div>
         </div>
-        {frameworks.length === 0 ? (
-          <EmptyState icon="pen" title="暂无框架" description="内置 8 个编导框架首次打开自动播种；也可新建自己的框架。" />
+        {filtered && (
+          <div className="framework-feedback">
+            <span className="muted text-sm" role="status">
+              {loading ? '正在筛选…' : '匹配 ' + frameworks.length + ' 套框架'}
+            </span>
+            {frameworks.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={resetFilters}>
+                清空筛选
+              </Button>
+            )}
+          </div>
+        )}
+        {failure !== null ? (
+          <EmptyState
+            icon="alert"
+            title="暂时无法读取框架库"
+            description={failure}
+            action={<Button onClick={() => void load()}>重新加载</Button>}
+          />
+        ) : loading ? (
+          <div className="framework-grid" role="status" aria-label="正在读取框架库">
+            {[1, 2, 3].map((index) => (
+              <div key={index} className="framework-loading" />
+            ))}
+          </div>
+        ) : frameworks.length === 0 ? (
+          <EmptyState
+            icon="search"
+            title={filtered ? '没有匹配的框架' : '还没有框架'}
+            description={
+              filtered
+                ? '试试其他关键词，或清空分类和平台筛选。'
+                : '新建框架，也可以从视频拆解报告中保存一套结构。'
+            }
+            action={
+              filtered ? (
+                <Button onClick={resetFilters}>清空筛选</Button>
+              ) : (
+                <Button onClick={openCreate}>新建框架</Button>
+              )
+            }
+          />
         ) : (
-          <div className="channel-grid">
+          <div
+            className={'framework-grid' + (view === 'list' ? ' is-list' : '')}
+            data-testid="framework-grid"
+          >
             {frameworks.map((framework) => (
-              <div key={framework.id} className="channel-card">
-                <div className="channel-head">
-                  <span className="platform-name">{CATEGORY_LABELS[framework.category] ?? framework.category}</span>
-                  <span className="badge is-accent">{framework.isBuiltin ? '内置' : '自建'}</span>
+              <article
+                key={framework.id}
+                className="framework-card"
+                data-testid={`framework-${framework.id}`}
+                aria-label={framework.name}
+              >
+                <header className="framework-cover" data-category={framework.category}>
+                  <FrameworkCover category={framework.category} />
+                  <div className="framework-cover-text">
+                    <span className="framework-origin">
+                      {framework.isBuiltin ? '内置' : framework.sourceRefId ? '拆解沉淀' : '自建'}
+                    </span>
+                    <strong>{CATEGORY_LABELS[framework.category]}</strong>
+                  </div>
+                </header>
+                <div className="framework-card-body">
+                  <h2 className="framework-card-title">
+                    <button
+                      type="button"
+                      className="framework-title-link"
+                      onClick={() => !busy && void openDetail(framework)}
+                    >
+                      {framework.name}
+                    </button>
+                  </h2>
+                  <p className="framework-card-summary">{framework.summary}</p>
+                  <div className="framework-card-meta">
+                    <span>
+                      <Icon name="clock" size={14} />
+                      {framework.targetDurationSec} 秒
+                    </span>
+                    <span>
+                      {framework.platformFit.map((p) => PLATFORM_LABELS[p] ?? p).join(' · ')}
+                    </span>
+                    <span>使用 {framework.usageCount} 次</span>
+                  </div>
+                  <ScriptRhythm slots={framework.slots} />
                 </div>
-                <div className="channel-name">{framework.name}</div>
-                <p className="text-sm">{framework.summary}</p>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  {framework.platformFit.map((p) => (
-                    <span key={p} className="chip">{PLATFORM_LABELS[p] ?? p}</span>
-                  ))}
-                  <span className="text-xs muted">目标 {framework.targetDurationSec} 秒 · 用过 {framework.usageCount} 次</span>
-                </div>
-                <div className="text-xs muted">
-                  {framework.slots.map((slot) => `${slot.name} ${slot.pct}%`).join(' → ')}
-                </div>
-                <div className="channel-actions">
-                  <Button variant="ghost" size="sm" disabled={busy === `view-${framework.id}`} onClick={() => void openDetail(framework)}>查看结构</Button>
-                  {!framework.isBuiltin ? (
-                    <Button variant="ghost" size="sm" onClick={() => openEdit(framework)}>编辑</Button>
-                  ) : null}
-                  <Button variant="ghost" size="sm" disabled={busy === `dup-${framework.id}`} onClick={() => void duplicate(framework)}>
-                    复制副本
+                <footer className="framework-card-actions">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="查看结构"
+                    aria-label={'查看结构：' + framework.name}
+                    aria-disabled={busy !== null}
+                    onClick={() => !busy && void openDetail(framework)}
+                  >
+                    <Icon name="file" size={17} />
+                  </button>
+                  {!framework.isBuiltin && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      title="编辑"
+                      aria-label={'编辑：' + framework.name}
+                      onClick={() => openEdit(framework)}
+                    >
+                      <Icon name="pen" size={17} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title="复制并编辑副本"
+                    aria-label={'复制：' + framework.name}
+                    disabled={busy !== null}
+                    onClick={() => void duplicate(framework)}
+                  >
+                    <Icon name="copy" size={17} />
+                  </button>
+                  {!framework.isBuiltin && (
+                    <button
+                      type="button"
+                      className="icon-btn is-danger"
+                      title="删除"
+                      aria-label={'删除：' + framework.name}
+                      disabled={busy === `del-${framework.id}`}
+                      onClick={() => setDeleting(framework)}
+                    >
+                      <Icon name="trash" size={17} />
+                    </button>
+                  )}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-testid={`framework-use-${framework.id}`}
+                    disabled={busy !== null}
+                    onClick={() => openGenerate(framework)}
+                  >
+                    用此框架生成 <Icon name="arrow-right" size={15} />
                   </Button>
-                  <Button variant="primary" size="sm" onClick={() => openGenerate(framework)}>用此框架生成</Button>
-                  {!framework.isBuiltin ? (
-                    <Button variant="ghost" size="sm" disabled={busy === `del-${framework.id}`} onClick={() => void remove(framework)}>
-                      删除
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
+                </footer>
+              </article>
             ))}
           </div>
         )}
       </div>
+      {deleting !== null && (
+        <Modal
+          title="删除框架？"
+          onClose={() => !busy && setDeleting(null)}
+          footer={
+            <>
+              <Button onClick={() => setDeleting(null)}>取消</Button>
+              <Button
+                variant="danger"
+                disabled={busy !== null}
+                onClick={async () => {
+                  await remove(deleting);
+                }}
+              >
+                确认删除
+              </Button>
+            </>
+          }
+        >
+          <p>将删除「{deleting.name}」。此操作无法撤销。</p>
+        </Modal>
+      )}
 
       {detail ? (
-        <Modal title={`框架结构 · ${detail.name}`} onClose={() => setDetail(null)}>
+        <Modal
+          title={`框架结构 · ${detail.name}`}
+          onClose={() => setDetail(null)}
+          footer={
+            <Button
+              variant="primary"
+              onClick={() => {
+                setDetail(null);
+                openGenerate(detail);
+              }}
+            >
+              用此框架生成
+            </Button>
+          }
+        >
           <p className="text-sm">{detail.summary}</p>
-          <table>
-            <thead>
-              <tr><th>#</th><th>槽位</th><th>占比</th><th>角色</th><th>公式</th></tr>
-            </thead>
-            <tbody>
-              {detail.slots.map((slot) => (
-                <tr key={slot.stepNo}>
-                  <td>{slot.stepNo}</td>
-                  <td>{slot.name}</td>
-                  <td>{slot.pct}%</td>
-                  <td>{ROLE_LABELS[slot.roleTag] ?? slot.roleTag}</td>
-                  <td>{slot.formula}</td>
+          <div className="framework-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>槽位</th>
+                  <th>占比</th>
+                  <th>角色</th>
+                  <th>公式</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {detail.slots.map((slot) => (
+                  <tr key={slot.stepNo}>
+                    <td>{slot.stepNo}</td>
+                    <td>{slot.name}</td>
+                    <td>{slot.pct}%</td>
+                    <td>{ROLE_LABELS[slot.roleTag] ?? slot.roleTag}</td>
+                    <td>
+                      {slot.formula}
+                      {slot.writingTips && <p className="muted">{slot.writingTips}</p>}
+                      {slot.exampleSnippet && <p>示例：{slot.exampleSnippet}</p>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <h3>必填真实事实</h3>
           <ul>
             {detail.requiredFacts.map((fact) => (
               <li key={fact.key} className="text-sm">
-                {fact.label}（{fact.key}）{fact.required ? ' · 必填' : ' · 可选'} — {fact.placeholder}
+                {fact.label}（{fact.key}）{fact.required ? ' · 必填' : ' · 可选'} —{' '}
+                {fact.placeholder}
               </li>
             ))}
           </ul>
@@ -345,205 +629,366 @@ export function FrameworksPage(): ReactNode {
               <h3>硬约束</h3>
               <ul>
                 {detail.constraints.map((c) => (
-                  <li key={c} className="text-sm">{c}</li>
+                  <li key={c} className="text-sm">
+                    {c}
+                  </li>
                 ))}
               </ul>
             </>
           ) : null}
           <p className="text-xs muted">
-            适配平台：{detail.platformFit.map((p) => PLATFORM_LABELS[p] ?? p).join('、')} · 目标时长 {detail.targetDurationSec} 秒
-            {detail.sourceRefId ? ' · 由拆解报告沉淀' : ''}
+            适配平台：{detail.platformFit.map((p) => PLATFORM_LABELS[p] ?? p).join('、')} · 目标时长{' '}
+            {detail.targetDurationSec} 秒{detail.sourceRefId ? ' · 由拆解报告沉淀' : ''}
           </p>
         </Modal>
       ) : null}
 
-      {generateTarget ? (
-        <Modal
-          title={`用框架生成 · ${generateTarget.name}`}
+      {generateTarget && (
+        <FrameworkJourney
+          framework={generateTarget}
           onClose={() => setGenerateTarget(null)}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setGenerateTarget(null)}>关闭</Button>
-              <Button variant="primary" disabled={busy === 'generate'} onClick={() => void runGenerate()}>
-                {busy === 'generate' ? '生成中（调模型）…' : '生成 3 版脚本'}
-              </Button>
-            </>
-          }
-        >
-          <div className="field">
-            <label className="field-label">目标项目</label>
-            <select className="select" value={generateProjectId} onChange={(e) => setGenerateProjectId(e.target.value)}>
-              <option value="">请选择项目</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>{project.title}</option>
-              ))}
-            </select>
-          </div>
-          <p className="text-sm muted">生成规则：只能用下面你填写的真实事实填框架，绝不编造数字与案例；3 版同框架不同切入角。</p>
-          {generateTarget.requiredFacts.map((fact) => (
-            <div className="field" key={fact.key}>
-              <label className="field-label">
-                {fact.label}（{fact.key}）{fact.required ? ' · 必填' : ' · 可选'}
-              </label>
-              <input
-                className="input"
-                placeholder={fact.placeholder}
-                value={generateFacts[fact.key] ?? ''}
-                onChange={(e) => setGenerateFacts((prev) => ({ ...prev, [fact.key]: e.target.value }))}
-              />
-            </div>
-          ))}
-          {generateResult ? <p role="status">{generateResult}</p> : null}
-        </Modal>
-      ) : null}
-
+          onApplied={() => currentLoad.current()}
+        />
+      )}
       {createOpen ? (
         <Modal
-          title={editingId !== null ? "编辑文案框架" : "新建文案框架"}
-          onClose={() => setCreateOpen(false)}
+          title={editingId !== null ? '编辑文案框架' : '新建文案框架'}
+          testId="framework-editor"
+          onClose={closeEditor}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setCreateOpen(false)}>取消</Button>
-              <Button variant="primary" disabled={busy === 'create'} onClick={() => void saveFramework()}>
+              <div style={{ marginRight: 'auto' }} className="text-xs" role="status">
+                {draftProblem || '结构与事实字段已就绪'}
+              </div>
+              <Button variant="ghost" disabled={busy === 'create'} onClick={closeEditor}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                disabled={busy === 'create' || Boolean(draftProblem)}
+                onClick={() => void saveFramework()}
+              >
                 {busy === 'create' ? '保存中…' : editingId !== null ? '保存修改' : '保存框架'}
               </Button>
             </>
           }
         >
-          <div className="form-grid">
-            <div className="field">
-              <label className="field-label">框架名称</label>
-              <input className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            </div>
-            <div className="field">
-              <label className="field-label">分类</label>
-              <select className="select" value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="field">
-            <label className="field-label">简介</label>
-            <input className="input" value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} />
-          </div>
-          <div className="form-grid">
-            <div className="field">
-              <label className="field-label">目标时长（秒）</label>
-              <input
-                className="input" type="number" min={5}
-                value={draft.targetDurationSec}
-                onChange={(e) => setDraft({ ...draft, targetDurationSec: Number(e.target.value) })}
-              />
-            </div>
-            <div className="field">
-              <label className="field-label">适配平台</label>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                {PLATFORMS.map((p) => (
-                  <label key={p} className="text-sm">
-                    <input
-                      type="checkbox"
-                      checked={draft.platformFit.includes(p)}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          platformFit: e.target.checked
-                            ? [...prev.platformFit, p]
-                            : prev.platformFit.filter((x) => x !== p),
-                        }))
-                      }
-                    />{' '}
-                    {PLATFORM_LABELS[p]}
-                  </label>
-                ))}
-              </div>
-            </div>
-          </div>
-          <h3>槽位（占比合计须为 100，当前 {slotSum}）</h3>
-          {draft.slots.map((slot, index) => (
-            <div key={index} className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          {editFailure && (
+            <p role="alert" className="fw-failure">
+              {editFailure} 输入内容仍在，请检查后重试。
+            </p>
+          )}
+          <fieldset
+            className="fw-edit-fields"
+            disabled={busy === 'create'}
+            onChange={() => setActiveEdit(true)}
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('button')) setActiveEdit(true);
+            }}
+          >
+            <div className="form-grid">
               <div className="field">
-                <label className="field-label">名称</label>
-                <input className="input" value={slot.name} onChange={(e) => updateSlot(index, { name: e.target.value })} />
+                <label className="field-label" htmlFor="fw-1">
+                  框架名称
+                </label>
+                <input
+                  id="fw-1"
+                  className="input"
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                />
               </div>
               <div className="field">
-                <label className="field-label">占比 %</label>
-                <input className="input" type="number" min={5} max={60} value={slot.pct} onChange={(e) => updateSlot(index, { pct: Number(e.target.value) })} />
-              </div>
-              <div className="field">
-                <label className="field-label">角色</label>
-                <select className="select" value={slot.roleTag} onChange={(e) => updateSlot(index, { roleTag: e.target.value })}>
-                  {Object.keys(ROLE_LABELS).map((role) => (
-                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                <label className="field-label" htmlFor="fw-2">
+                  分类
+                </label>
+                <select
+                  id="fw-2"
+                  className="select"
+                  value={draft.category}
+                  onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {CATEGORY_LABELS[c]}
+                    </option>
                   ))}
                 </select>
               </div>
-              <div className="field">
-                <label className="field-label">公式（用 {'{事实}'} 占位）</label>
-                <input className="input" value={slot.formula} onChange={(e) => updateSlot(index, { formula: e.target.value })} />
-              </div>
-              <Button
-                variant="ghost" size="sm"
-                disabled={draft.slots.length <= 3}
-                onClick={() => setDraft((prev) => ({ ...prev, slots: prev.slots.filter((_, i) => i !== index) }))}
-              >
-                删除槽位
-              </Button>
             </div>
-          ))}
-          <Button
-            variant="secondary" size="sm"
-            disabled={draft.slots.length >= 7}
-            onClick={() => setDraft((prev) => ({ ...prev, slots: [...prev.slots, emptySlot(prev.slots.length + 1)] }))}
-          >
-            + 加槽位
-          </Button>
-          <h3>必填真实事实（至少 2 项）</h3>
-          {draft.requiredFacts.map((fact, index) => (
-            <div key={index} className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
-              <div className="field">
-                <label className="field-label">键</label>
-                <input className="input" value={fact.key} onChange={(e) => updateFact(index, { key: e.target.value })} />
-              </div>
-              <div className="field">
-                <label className="field-label">标签</label>
-                <input className="input" value={fact.label} onChange={(e) => updateFact(index, { label: e.target.value })} />
-              </div>
-              <div className="field">
-                <label className="field-label">占位提示</label>
-                <input className="input" value={fact.placeholder} onChange={(e) => updateFact(index, { placeholder: e.target.value })} />
-              </div>
-              <label className="text-sm">
-                <input type="checkbox" checked={fact.required} onChange={(e) => updateFact(index, { required: e.target.checked })} /> 必填
+            <div className="field">
+              <label className="field-label" htmlFor="fw-3">
+                简介
               </label>
+              <input
+                id="fw-3"
+                className="input"
+                value={draft.summary}
+                onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
+              />
+            </div>
+            <div className="form-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="fw-4">
+                  目标时长（秒）
+                </label>
+                <input
+                  id="fw-4"
+                  className="input"
+                  type="number"
+                  min={1}
+                  value={draft.targetDurationSec}
+                  onChange={(e) =>
+                    setDraft({ ...draft, targetDurationSec: Number(e.target.value) })
+                  }
+                />
+              </div>
+              <div className="field">
+                <div className="field-label">适配平台</div>
+                <div className="row" style={{ flexWrap: 'wrap' }}>
+                  {PLATFORMS.map((p) => (
+                    <label key={p} className="text-sm">
+                      <input
+                        type="checkbox"
+                        checked={draft.platformFit.includes(p)}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            platformFit: e.target.checked
+                              ? [...prev.platformFit, p]
+                              : prev.platformFit.filter((x) => x !== p),
+                          }))
+                        }
+                      />{' '}
+                      {PLATFORM_LABELS[p]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="fw-distribute">
+              <h3>分段占比 {slotSum}% / 100%</h3>
               <Button
-                variant="ghost" size="sm"
-                disabled={draft.requiredFacts.length <= 2}
-                onClick={() => setDraft((prev) => ({ ...prev, requiredFacts: prev.requiredFacts.filter((_, i) => i !== index) }))}
+                size="sm"
+                onClick={() => {
+                  setActiveEdit(true);
+                  setDraft((prev) => ({
+                    ...prev,
+                    slots: prev.slots.map((slot, i) => ({
+                      ...slot,
+                      pct:
+                        Math.floor(100 / prev.slots.length) + (i < 100 % prev.slots.length ? 1 : 0),
+                    })),
+                  }));
+                }}
               >
-                删除
+                均分占比
               </Button>
             </div>
-          ))}
-          <Button
-            variant="secondary" size="sm"
-            onClick={() =>
-              setDraft((prev) => ({
-                ...prev,
-                requiredFacts: [
-                  ...prev.requiredFacts,
-                  { key: `fact_${prev.requiredFacts.length + 1}`, label: '', placeholder: '', required: false },
-                ],
-              }))
-            }
-          >
-            + 加事实项
-          </Button>
-          <div className="field" style={{ marginTop: 12 }}>
-            <label className="field-label">硬约束（每行一条）</label>
-            <textarea className="input" rows={3} value={constraintsText} onChange={(e) => setConstraintsText(e.target.value)} />
-          </div>
+            {draft.slots.map((slot, index) => (
+              <div key={index} className="framework-editor-slot">
+                <div className="form-grid">
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-5-' + index}>
+                      名称
+                    </label>
+                    <input
+                      id={'fw-5-' + index}
+                      className="input"
+                      value={slot.name}
+                      onChange={(e) => updateSlot(index, { name: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-6-' + index}>
+                      占比 %
+                    </label>
+                    <input
+                      id={'fw-6-' + index}
+                      className="input"
+                      type="number"
+                      min={5}
+                      max={60}
+                      value={slot.pct}
+                      onChange={(e) => updateSlot(index, { pct: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-7-' + index}>
+                      角色
+                    </label>
+                    <select
+                      id={'fw-7-' + index}
+                      className="select"
+                      value={slot.roleTag}
+                      onChange={(e) => updateSlot(index, { roleTag: e.target.value })}
+                    >
+                      {Object.keys(ROLE_LABELS).map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-8-' + index}>
+                      公式（用 {'{事实}'} 占位）
+                    </label>
+                    <input
+                      id={'fw-8-' + index}
+                      className="input"
+                      value={slot.formula}
+                      onChange={(e) => updateSlot(index, { formula: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-9-' + index}>
+                      写作要点
+                    </label>
+                    <input
+                      id={'fw-9-' + index}
+                      className="input"
+                      value={slot.writingTips}
+                      onChange={(e) => updateSlot(index, { writingTips: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-10-' + index}>
+                      简短示例
+                    </label>
+                    <input
+                      id={'fw-10-' + index}
+                      className="input"
+                      value={slot.exampleSnippet}
+                      onChange={(e) => updateSlot(index, { exampleSnippet: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={draft.slots.length <= 3}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      slots: prev.slots.filter((_, i) => i !== index),
+                    }))
+                  }
+                >
+                  删除槽位
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={draft.slots.length >= 7}
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  slots: [...prev.slots, emptySlot(prev.slots.length + 1)],
+                }))
+              }
+            >
+              + 加槽位
+            </Button>
+            <h3>事实字段（至少 2 项，按需设为必填）</h3>
+            {draft.requiredFacts.map((fact, index) => (
+              <div key={index} className="framework-editor-slot">
+                <div className="form-grid">
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-11-' + index}>
+                      键
+                    </label>
+                    <input
+                      id={'fw-11-' + index}
+                      className="input"
+                      value={fact.key}
+                      onChange={(e) => updateFact(index, { key: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-12-' + index}>
+                      标签
+                    </label>
+                    <input
+                      id={'fw-12-' + index}
+                      className="input"
+                      value={fact.label}
+                      onChange={(e) => updateFact(index, { label: e.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor={'fw-13-' + index}>
+                      占位提示
+                    </label>
+                    <input
+                      id={'fw-13-' + index}
+                      className="input"
+                      value={fact.placeholder}
+                      onChange={(e) => updateFact(index, { placeholder: e.target.value })}
+                    />
+                  </div>
+                  <label className="text-sm">
+                    <input
+                      type="checkbox"
+                      checked={fact.required}
+                      onChange={(e) => updateFact(index, { required: e.target.checked })}
+                    />{' '}
+                    必填
+                  </label>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={draft.requiredFacts.length <= 2}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      requiredFacts: prev.requiredFacts.filter((_, i) => i !== index),
+                    }))
+                  }
+                >
+                  删除
+                </Button>
+              </div>
+            ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  requiredFacts: [
+                    ...prev.requiredFacts,
+                    {
+                      key: Array.from(
+                        { length: prev.requiredFacts.length + 1 },
+                        (_, i) => 'fact_' + (i + 1),
+                      ).find((k) => !prev.requiredFacts.some((f) => f.key === k))!,
+                      label: '',
+                      placeholder: '',
+                      required: false,
+                    },
+                  ],
+                }))
+              }
+            >
+              + 加事实项
+            </Button>
+            <div className="field" style={{ marginTop: 12 }}>
+              <label className="field-label" htmlFor="fw-14">
+                硬约束（每行一条）
+              </label>
+              <textarea
+                id="fw-14"
+                className="input"
+                rows={3}
+                value={constraintsText}
+                onChange={(e) => setConstraintsText(e.target.value)}
+              />
+            </div>
+          </fieldset>
         </Modal>
       ) : null}
     </div>

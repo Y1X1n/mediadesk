@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,33 +43,45 @@ func (s *Server) handleCreatorsAddFromUrl(w http.ResponseWriter, args []json.Raw
 	now := store.NowISO()
 	var existingID string
 	if uidPtr != nil {
-		_ = s.Store.DB.QueryRow(
+		err = s.Store.DB.QueryRow(
 			`SELECT id FROM tracked_creators WHERE platform = ? AND uid = ?`, platform, *uidPtr).Scan(&existingID)
+		if err != nil && err != sql.ErrNoRows {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
 	}
 	if existingID == "" {
 		var profileStr string
 		if v, ok := resolved["canonicalUrl"].(string); ok {
 			profileStr = v
 		}
-		_ = s.Store.DB.QueryRow(
+		err = s.Store.DB.QueryRow(
 			`SELECT id FROM tracked_creators WHERE platform = ? AND profile_url = ?`, platform, profileStr).Scan(&existingID)
+		if err != nil && err != sql.ErrNoRows {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
 	}
 	avatar := optAnyString(resolved["avatarUrl"])
 	bio, _ := resolved["bio"].(string)
 	if existingID != "" {
-		_, _ = s.Store.DB.Exec(
-			`UPDATE tracked_creators SET name = ?, profile_url = ?, avatar_url = ?, bio = ?,
+		_, err = s.Store.DB.Exec(
+			`UPDATE tracked_creators SET name = ?, uid=COALESCE(uid,?), profile_url = COALESCE(?,profile_url), avatar_url = COALESCE(?,avatar_url), bio = COALESCE(NULLIF(?,''),bio),
 			 followers = COALESCE(?, followers), total_likes = COALESCE(?, total_likes),
-			 total_works = COALESCE(?, total_works), last_synced_at = ?, updated_at = ? WHERE id = ?`,
-			name, resolved["canonicalUrl"], avatar, bio,
-			metrics["followers"], metrics["totalLikes"], metrics["totalWorks"], now, now, existingID)
+			 total_works = COALESCE(?, total_works), updated_at = ? WHERE id = ?`,
+			name, uidPtr, resolved["canonicalUrl"], avatar, bio,
+			metrics["followers"], metrics["totalLikes"], metrics["totalWorks"], now, existingID)
+		if err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
 	} else {
 		existingID = newUUID()
 		if _, err := s.Store.DB.Exec(
 			`INSERT INTO tracked_creators (id, platform, uid, name, profile_url, avatar_url, ip_location, bio, tags_json, followers, total_likes, total_works, deep_report_json, last_synced_at, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?, ?, NULL, ?, ?, ?)`,
+			 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, '[]', ?, ?, ?, NULL, NULL, ?, ?)`,
 			existingID, platform, uidPtr, name, resolved["canonicalUrl"], avatar, bio,
-			metrics["followers"], metrics["totalLikes"], metrics["totalWorks"], now, now, now); err != nil {
+			metrics["followers"], metrics["totalLikes"], metrics["totalWorks"], now, now); err != nil {
 			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
@@ -80,19 +93,19 @@ func (s *Server) handleCreatorsAddFromUrl(w http.ResponseWriter, args []json.Raw
 	}
 	// Best-effort works collection via page-API/CDP collectors (upstream
 	// addFromUrl semantics): failure is reported as syncError, never fatal.
-	var syncError any
+	var syncError any = "当前未启用作品采集，可通过 CSV 导入。"
 	if s.Collector != nil {
 		collectSupported := platform == "bilibili" || platform == "douyin" || platform == "xiaohongshu" || platform == "youtube"
 		if collectSupported {
+			syncError = nil
 			collectCtx, collectCancel := context.WithTimeout(context.Background(), 240*time.Second)
 			if _, _, _, cerr := s.Collector.CollectBenchmarkCreator(collectCtx, existingID); cerr != nil {
 				var gateErr *collectors.HumanGateError
 				if errors.As(cerr, &gateErr) {
-					s.writeErr(w, "ERR_NEEDS_HUMAN_ACTION", gateErr.Reason+"。请在专用 Chrome 窗口完成登录或验证后重试。")
-					collectCancel()
-					return
+					syncError = gateErr.Reason + "。请在专用 Chrome 窗口完成登录或验证后重试。"
+				} else {
+					syncError = fmt.Sprintf("采集失败：%s；可在博主详情点同步作品或用 CSV 导入。", cerr.Error())
 				}
-				syncError = fmt.Sprintf("已添加博主，但作品采集失败：%s；可在博主详情点同步作品或用 CSV 导入。", cerr.Error())
 			}
 			collectCancel()
 			if refreshed, rerr := s.getCreator(existingID); rerr == nil {
@@ -166,19 +179,29 @@ func (s *Server) handleCreatorsSyncWorks(w http.ResponseWriter, args []json.RawM
 func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey string) (inserted, updated int, err error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	getJSON := func(url string) ([]byte, error) {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, fmt.Errorf("YouTube 请求地址无效")
+		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("YouTube 连接失败，请检查网络后重试")
 		}
 		defer resp.Body.Close()
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+		if err != nil {
+			return nil, fmt.Errorf("YouTube 返回数据不完整")
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return nil, fmt.Errorf("YouTube 接口请求失败：HTTP %d", resp.StatusCode)
 		}
 		return data, nil
 	}
-	channelURL := "https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&mine=false&id=" +
+	return s.syncYouTubeFrom(creator, apiKey, getJSON)
+}
+
+func (s *Server) syncYouTubeFrom(creator Creator, apiKey string, getJSON func(string) ([]byte, error)) (inserted, updated int, err error) {
+	channelURL := "https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet,contentDetails&id=" +
 		url.QueryEscape(*creator.UID) + "&key=" + url.QueryEscape(apiKey)
 	channelData, err := getJSON(channelURL)
 	if err != nil {
@@ -215,10 +238,9 @@ func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey s
 		}
 		return &n
 	}
-	_, _ = s.Store.DB.Exec(
-		`UPDATE tracked_creators SET followers = ?, total_works = ?, last_synced_at = ?, updated_at = ? WHERE id = ?`,
-		parseNum(stats.SubscriberCount), parseNum(stats.VideoCount), now, now, creator.ID)
-
+	if uploadsID == "" {
+		return 0, 0, fmt.Errorf("未读到 YouTube 上传列表，无法同步作品")
+	}
 	videoIDs := []string{}
 	pageToken := ""
 	for page := 0; page < 20 && uploadsID != ""; page++ {
@@ -235,16 +257,18 @@ func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey s
 			NextPageToken string `json:"nextPageToken"`
 			Items         []struct {
 				Snippet struct {
-					ResourceID string `json:"resourceId"`
+					ResourceID struct {
+						VideoID string `json:"videoId"`
+					} `json:"resourceId"`
 				} `json:"snippet"`
 			} `json:"items"`
 		}
-		if json.Unmarshal(data, &plParsed) != nil {
-			break
+		if json.Unmarshal(data, &plParsed) != nil || plParsed.Items == nil {
+			return inserted, updated, fmt.Errorf("无法读取 YouTube 作品列表")
 		}
 		for _, item := range plParsed.Items {
-			if item.Snippet.ResourceID != "" {
-				videoIDs = append(videoIDs, item.Snippet.ResourceID)
+			if item.Snippet.ResourceID.VideoID != "" {
+				videoIDs = append(videoIDs, item.Snippet.ResourceID.VideoID)
 			}
 		}
 		pageToken = plParsed.NextPageToken
@@ -263,7 +287,7 @@ func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey s
 			url.QueryEscape(strings.Join(batch, ",")) + "&key=" + url.QueryEscape(apiKey)
 		data, err := getJSON(vURL)
 		if err != nil {
-			continue
+			return inserted, updated, err
 		}
 		var vParsed struct {
 			Items []struct {
@@ -280,22 +304,27 @@ func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey s
 				Statistics map[string]string `json:"statistics"`
 			} `json:"items"`
 		}
-		if json.Unmarshal(data, &vParsed) != nil {
-			continue
+		if json.Unmarshal(data, &vParsed) != nil || vParsed.Items == nil {
+			return inserted, updated, fmt.Errorf("无法读取 YouTube 作品详情")
 		}
 		for _, item := range vParsed.Items {
 			videoURL := "https://www.youtube.com/watch?v=" + item.ID
 			var existingID string
 			err := s.Store.DB.QueryRow(
-				`SELECT id FROM creator_works WHERE creator_id = ? AND platform_item_id = ?`,
-				creator.ID, item.ID).Scan(&existingID)
+				`SELECT id FROM creator_works WHERE creator_id=? AND (platform_item_id=? OR (platform_item_id IS NULL AND url=?)) ORDER BY platform_item_id IS NULL LIMIT 1`,
+				creator.ID, item.ID, videoURL).Scan(&existingID)
+			if err != nil && err != sql.ErrNoRows {
+				return inserted, updated, err
+			}
 			if err == nil && existingID != "" {
-				_, _ = s.Store.DB.Exec(
-					`UPDATE creator_works SET title = ?, url = ?, published_at = ?, views = ?, likes = ?, comments = ?, shares = ?, updated_at = ? WHERE creator_id = ? AND platform_item_id = ?`,
-					item.Snippet.Title, videoURL, item.Snippet.PublishedAt,
+				_, err = s.Store.DB.Exec(
+					`UPDATE creator_works SET platform_item_id=?,title=?,url=?,published_at=?,views=COALESCE(?,views),likes=COALESCE(?,likes),comments=COALESCE(?,comments),updated_at=? WHERE creator_id=? AND id=?`,
+					item.ID, item.Snippet.Title, videoURL, item.Snippet.PublishedAt,
 					parseNum(item.Statistics["viewCount"]), parseNum(item.Statistics["likeCount"]),
-					parseNum(item.Statistics["commentCount"]), parseNum(item.Statistics["favoriteCount"]),
-					now, creator.ID, item.ID)
+					parseNum(item.Statistics["commentCount"]), now, creator.ID, existingID)
+				if err != nil {
+					return inserted, updated, err
+				}
 				updated++
 				continue
 			}
@@ -304,10 +333,12 @@ func (s *Server) syncYouTubeWorks(ctx context.Context, creator Creator, apiKey s
 				 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?, NULL, NULL, ?, ?)`,
 				newUUID(), creator.ID, item.ID, item.Snippet.Title, videoURL, item.Snippet.Thumbnails.Default.URL,
 				item.Snippet.PublishedAt, parseNum(item.Statistics["viewCount"]), parseNum(item.Statistics["likeCount"]),
-				parseNum(item.Statistics["favoriteCount"]), parseNum(item.Statistics["commentCount"]), now, now); err == nil {
-				inserted++
+				nil, parseNum(item.Statistics["commentCount"]), now, now); err != nil {
+				return inserted, updated, err
 			}
+			inserted++
 		}
 	}
-	return inserted, updated, nil
+	_, err = s.Store.DB.Exec(`UPDATE tracked_creators SET followers=COALESCE(?,followers),total_works=COALESCE(?,total_works),last_synced_at=?,updated_at=? WHERE id=?`, parseNum(stats.SubscriberCount), parseNum(stats.VideoCount), now, now, creator.ID)
+	return inserted, updated, err
 }

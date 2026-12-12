@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"mediadesk-go/internal/store"
 )
 
 // ---------- publish AI ----------
@@ -32,11 +30,23 @@ func (s *Server) handlePublishAnalyze(w http.ResponseWriter, args []json.RawMess
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	result, err := s.AI.AnalyzePublishReview(ctx, firstArgString(args, argObject(args, 0), "recordId"))
+	id := firstArgString(args, argObject(args, 0), "recordId")
+	before, err := s.reviewScope(s.Store.DB, id)
+	if err != nil || (len(args) > 1 && argString(args, 1) != before.record.ReviewVersion) {
+		s.writeErr(w, "ERR_CONFLICT", "发布记录已变化，请刷新后再复盘。")
+		return
+	}
+	result, err := s.AI.AnalyzePublishReview(ctx, id)
 	if err != nil {
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
+	after, err := s.reviewScope(s.Store.DB, id)
+	if err != nil || before.version != after.version {
+		s.writeErr(w, "ERR_CONFLICT", "复盘期间记录、稿件或账号发生变化，请刷新后重试。")
+		return
+	}
+	result["recordId"], result["accountId"], result["contextVersion"] = id, before.owner, before.version
 	writeOK(w, result)
 }
 
@@ -61,6 +71,9 @@ func (s *Server) handleCardsGenerate(w http.ResponseWriter, args []json.RawMessa
 		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
+	if !s.checkCardRevision(w, obj, deck) {
+		return
+	}
 	if len([]rune(strings.TrimSpace(sourceText))) < 20 {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "源稿太短，无法拆卡。")
 		return
@@ -72,16 +85,7 @@ func (s *Server) handleCardsGenerate(w http.ResponseWriter, args []json.RawMessa
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
-	now := store.NowISO()
-	if _, err := s.Store.DB.Exec(
-		`UPDATE card_decks SET cards_json = ?, updated_at = ? WHERE id = ?`,
-		cardsJSON(slides), now, deckID); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	updated, _ := s.getDeck(deckID)
-	_ = deck
-	writeOK(w, updated)
+	s.writeCardVersion(w, deck, deck.Title, deck.ThemeID, deck.PublishStatus, cardsJSON(slides))
 }
 
 func (s *Server) handleMediaSuggestCoverPrompt(w http.ResponseWriter, args []json.RawMessage) {

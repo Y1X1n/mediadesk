@@ -5,6 +5,11 @@ import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles/tokens.css';
 import './styles/app.css';
+import './styles/shell.css';
+import './styles/overview.css';
+import './styles/frameworks.css';
+import './styles/writer.css';
+import './styles/studio.css';
 
 const container = document.getElementById('root');
 if (container === null) {

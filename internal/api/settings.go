@@ -21,25 +21,18 @@ import (
 // ---------- settings ----------
 
 func (s *Server) handleSettingsInfo(w http.ResponseWriter) {
-	writeOK(w, map[string]any{
-		"engine": map[string]any{
-			"version":       s.Version,
-			"workspaceRoot": s.Store.WorkspaceRoot,
-			"dbPath":        s.Store.DBPath,
-			"schemaVersion": s.Store.SchemaVersion,
-			"sqlite":        true,
-		},
-		"encryption": map[string]any{
-			"available": true,
-			"warning":   "API Key 保存在本机 secrets.json（权限 0600），请勿分享该文件。",
-		},
-	})
+	writeOK(w, s.localInfo())
 }
 
 func (s *Server) modelsConfig() map[string]any {
 	var cfg map[string]any
 	if ok, _ := s.Store.GetSetting("models.default", &cfg); !ok || cfg == nil {
 		cfg = map[string]any{"chat": nil, "utility": nil, "image": nil}
+	}
+	for _, field := range []string{"chat", "utility", "image"} {
+		if _, present := cfg[field]; !present {
+			cfg[field] = nil
+		}
 	}
 	return cfg
 }
@@ -115,7 +108,28 @@ func (s *Server) catalog() map[string]any {
 func (s *Server) handleCatalog(w http.ResponseWriter) { writeOK(w, s.catalog()) }
 
 func (s *Server) handleSaveDefaults(w http.ResponseWriter, args []json.RawMessage) {
-	cfg := argObject(args, 0)
+	cfg := s.modelsConfig()
+	input := argObject(args, 0)
+	found := false
+	for _, field := range []string{"chat", "utility", "image"} {
+		value, present := input[field]
+		if !present {
+			continue
+		}
+		found = true
+		if value != nil {
+			m, ok := value.(map[string]any)
+			if !ok || strings.TrimSpace(strField(m, "provider")) == "" || strings.TrimSpace(strField(m, "id")) == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择有效的模型或清除该项。")
+				return
+			}
+		}
+		cfg[field] = value
+	}
+	if !found {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未提供模型设置，原配置已保留。")
+		return
+	}
 	if err := s.Store.SetSetting("models.default", cfg); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -305,7 +319,7 @@ func (s *Server) handleDiscoverModels(w http.ResponseWriter, args []json.RawMess
 
 func (s *Server) handleUsageLedger(w http.ResponseWriter, args []json.RawMessage) {
 	if s.AI == nil {
-		writeOK(w, map[string]any{"rows": []any{}, "totalRequests": 0, "totalInputTokens": 0, "totalOutputTokens": 0, "days": 30})
+		s.writeErr(w, "ERR_UNAVAILABLE", "模型用量暂不可读取。")
 		return
 	}
 	days := 30
@@ -317,7 +331,11 @@ func (s *Server) handleUsageLedger(w http.ResponseWriter, args []json.RawMessage
 			days = int(v)
 		}
 	}
-	rows := s.AI.UsageLedger(days)
+	rows, err := s.AI.LoadUsageLedger(days)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", "无法读取模型用量，请检查本地索引后重试。")
+		return
+	}
 	var totalReq, totalIn, totalOut int64
 	for _, r := range rows {
 		totalReq += r.Requests
@@ -358,8 +376,11 @@ func (s *Server) handleSaveKey(w http.ResponseWriter, args []json.RawMessage) {
 
 func (s *Server) handleSaveYoutubeKey(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
-	key := strField(obj, "key")
-	if strings.TrimSpace(key) == "" {
+	key := strings.TrimSpace(strField(obj, "key"))
+	if key == "" {
+		key = strings.TrimSpace(argString(args, 0))
+	}
+	if key == "" {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "缺少 key")
 		return
 	}
@@ -484,13 +505,16 @@ func (s *Server) handleSaveResolver(w http.ResponseWriter, args []json.RawMessag
 		"itemEndpointUrl":    strField(obj, "itemEndpointUrl"),
 		"creatorEndpointUrl": strField(obj, "creatorEndpointUrl"),
 	}
+	for name, value := range cfg {
+		cfg[name] = strings.TrimSpace(value.(string))
+	}
+	if reason := checkResolver(cfg); reason != "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", reason)
+		return
+	}
 	if err := s.Store.SetSetting("resolver.config", cfg); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
-	}
-	wrapped := map[string]any{}
-	for k, v := range cfg {
-		wrapped[k] = v
 	}
 	writeOK(w, s.resolverInfo())
 }

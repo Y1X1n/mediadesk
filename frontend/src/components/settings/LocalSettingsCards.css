@@ -1,0 +1,35 @@
+.local-settings .card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.local-settings :is(.row, .settings-row, .provider-key-row, .card-header) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.local-settings .settings-row > div,
+.local-settings .provider-key-row > .input {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.local-settings .row .input {
+  flex: 1 1 202px;
+  width: 0;
+  min-width: 0;
+}
+.local-settings .settings-row-desc,
+.local-settings .field-hint,
+.local-settings .workflow-note {
+  overflow-wrap: anywhere;
+}
+.local-settings .form-grid .field {
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .local-settings .settings-row {
+    align-items: stretch;
+  }
+  .local-settings .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

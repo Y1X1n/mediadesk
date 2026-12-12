@@ -30,6 +30,7 @@ export function TrendChart({ points, height = 170, showAxis = true }: TrendChart
     );
   }
 
+  const validPoints = points.filter((p) => p.value !== null && Number.isFinite(p.value));
   const max = Math.max(...values);
   const min = Math.min(...values);
   const span = max - min || 1;
@@ -61,7 +62,7 @@ export function TrendChart({ points, height = 170, showAxis = true }: TrendChart
       viewBox={`0 0 ${WIDTH} ${height}`}
       preserveAspectRatio="none"
       role="img"
-      aria-label="趋势图"
+      aria-label={`趋势图：${validPoints[0]?.date} 为 ${values[0]}，${validPoints.at(-1)?.date} 为 ${values.at(-1)}，最低 ${min}，最高 ${max}`}
     >
       {[0, 0.5, 1].map((ratio) => (
         <line
@@ -79,7 +80,7 @@ export function TrendChart({ points, height = 170, showAxis = true }: TrendChart
           key={segmentIndex}
           points={segment.map((point) => `${point.x},${point.y}`).join(' ')}
           fill="none"
-          stroke="#ea580c"
+          stroke="var(--md-spark)"
           strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
@@ -94,9 +95,13 @@ export function TrendChart({ points, height = 170, showAxis = true }: TrendChart
             cy={y(point.value)}
             r="2.6"
             fill="#fff"
-            stroke="#ea580c"
+            stroke="var(--md-spark)"
             strokeWidth="1.6"
-          />
+          >
+            <title>
+              {point.date}：{point.value}
+            </title>
+          </circle>
         ),
       )}
       {showAxis
@@ -109,7 +114,7 @@ export function TrendChart({ points, height = 170, showAxis = true }: TrendChart
                 y={height - 6}
                 textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'}
                 fontSize="10"
-                fill="#64748b"
+                fill="var(--md-muted)"
               >
                 {point.date.slice(5)}
               </text>
