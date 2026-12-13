@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"mediadesk-go/internal/store"
 )
@@ -278,10 +280,23 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
-func (s *Service) GeneratePrepDocs(ctx context.Context, projectID string) (map[string]any, error) {
+// Only the final filesystem check and commit share the editor's write lock.
+type PrepGuard struct {
+	Source     *string
+	CommitLock sync.Locker
+}
+
+func prepDigest(script, prompt, shots string) string {
+	return fmt.Sprintf("%x:%x:%x", sha256.Sum256([]byte(script)), sha256.Sum256([]byte(prompt)), sha256.Sum256([]byte(shots)))
+}
+
+func (s *Service) GeneratePrepDocs(ctx context.Context, projectID string, guard ...PrepGuard) (map[string]any, error) {
 	project, script, err := s.readScriptInfo(projectID)
 	if err != nil {
 		return nil, err
+	}
+	if len(guard) > 0 && guard[0].Source != nil && *guard[0].Source != script {
+		return nil, fmt.Errorf("主稿已更新，请重新读取后再生成")
 	}
 	if strings.TrimSpace(script) == "" {
 		return nil, fmt.Errorf("当前主稿为空，无法生成提词稿与拍摄清单")
@@ -301,10 +316,21 @@ func (s *Service) GeneratePrepDocs(ctx context.Context, projectID string) (map[s
 	if err != nil {
 		return nil, err
 	}
+	if len(guard) > 0 && guard[0].CommitLock != nil {
+		guard[0].CommitLock.Lock()
+		defer guard[0].CommitLock.Unlock()
+	}
+	current, _, err := s.readScript(projectID)
+	if err != nil || current != script {
+		return nil, fmt.Errorf("主稿已更新，本次结果未写入，请重新读取后再生成")
+	}
 	if err := os.WriteFile(filepath.Join(dir, "teleprompter.md"), []byte(teleprompter+"\n"), 0o644); err != nil {
 		return nil, err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "shot_list.md"), []byte(shotList+"\n"), 0o644); err != nil {
+		return nil, err
+	}
+	if err := s.Store.SetSetting("copy.prep."+projectID, prepDigest(script, teleprompter+"\n", shotList+"\n")); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -335,8 +361,15 @@ func (s *Service) ReadPrepDocs(projectID string) (map[string]any, error) {
 		}
 		return string(data)
 	}
+	// Legacy documents remain available to Studio. The copy workflow only
+	// presents them as current if both generated files and the source match.
+	prompt, shots := readOrEmpty("teleprompter.md"), readOrEmpty("shot_list.md")
+	script, _, readErr := s.readScript(projectID)
+	var digest string
+	_, _ = s.Store.GetSetting("copy.prep."+projectID, &digest)
 	return map[string]any{
-		"teleprompter": readOrEmpty("teleprompter.md"), "shotList": readOrEmpty("shot_list.md"),
+		"current":      readErr == nil && digest == prepDigest(script, prompt, shots),
+		"teleprompter": prompt, "shotList": shots,
 		"teleprompterPath": "teleprompter.md", "shotListPath": "shot_list.md",
 	}, nil
 }

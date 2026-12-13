@@ -214,19 +214,79 @@ func (s *Server) handleProjectUpdateStage(w http.ResponseWriter, args []json.Raw
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知项目阶段："+stage)
 		return
 	}
-	p, err := s.getProject(id)
+	// The store has a single DB connection. Keep the read and update on the
+	// same transaction so concurrent moves cannot reorder the metadata writes.
+	tx, err := s.Store.DB.Begin()
 	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
-		return
-	}
-	now := store.NowISO()
-	if _, err := s.Store.DB.Exec(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ?`, stage, now, id); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	p.Stage = stage
-	p.UpdatedAt = now
-	_ = s.writeProjectMeta(p)
+	defer tx.Rollback()
+	p, err := s.scanProjectRow(tx.QueryRow(`SELECT `+projectColumns+` FROM projects WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
+		return
+	}
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	dir, err := s.projectDir(p.FolderRelPath)
+	if err != nil || strings.TrimSpace(p.FolderRelPath) == "" {
+		s.writeErr(w, "ERR_IO", "项目目录无效，未更改阶段。")
+		return
+	}
+	path := filepath.Join(dir, "project.json")
+	before, readErr := os.ReadFile(path)
+	if readErr != nil && !os.IsNotExist(readErr) {
+		s.writeErr(w, "ERR_IO", "无法读取 project.json，未更改阶段。请检查项目目录权限。")
+		return
+	}
+	p.Stage, p.UpdatedAt = stage, store.NowISO()
+	if _, err = tx.Exec(`UPDATE projects SET stage = ?, updated_at = ? WHERE id = ?`, stage, p.UpdatedAt, id); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if os.IsNotExist(readErr) {
+		// Older workspaces can lack a sidecar. Recreate it from the existing row.
+		err = s.writeProjectMeta(p)
+	} else {
+		// A stage move must not replace legacy or extension metadata. Keep the
+		// original bytes untouched on invalid JSON, mismatched IDs or write errors.
+		var meta map[string]json.RawMessage
+		var existingID string
+		if json.Unmarshal(before, &meta) != nil || meta == nil ||
+			(meta["id"] != nil && (json.Unmarshal(meta["id"], &existingID) != nil || existingID != id)) {
+			s.writeErr(w, "ERR_IO", "project.json 已损坏或与项目不符，未更改阶段。请核对项目文件。")
+			return
+		}
+		meta["stage"], _ = json.Marshal(stage)
+		meta["updatedAt"], _ = json.Marshal(p.UpdatedAt)
+		var data []byte
+		if data, err = json.MarshalIndent(meta, "", "  "); err == nil {
+			err = atomicWriteFileBytes(path, append(data, '\n'))
+		}
+	}
+	if err != nil {
+		s.writeErr(w, "ERR_IO", "阶段未保存，原阶段已保留。请检查项目目录权限或文件占用后重试。")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		// Filesystem renames and SQLite commits do not share a transaction.
+		// Restore the previous file if the DB could not commit the move.
+		var restoreErr error
+		if readErr == nil {
+			restoreErr = atomicWriteFileBytes(path, before)
+		} else {
+			restoreErr = os.Remove(path)
+		}
+		if restoreErr != nil {
+			s.writeErr(w, "ERR_DB", "阶段写入失败且项目文件未能恢复，请核对项目目录后再操作。")
+		} else {
+			s.writeErr(w, "ERR_DB", "阶段未保存，原阶段已保留。请稍后重试。")
+		}
+		return
+	}
 	writeOK(w, s.withCharCount(p))
 }
 
@@ -346,11 +406,12 @@ func (s *Server) writeVersionFile(folderRel, origin, label, content string) (map
 	}, nil
 }
 
-func (s *Server) insertVersionRow(projectID string, version map[string]any) {
-	_, _ = s.Store.DB.Exec(
+func (s *Server) insertVersionRow(projectID string, version map[string]any) error {
+	_, err := s.Store.DB.Exec(
 		`INSERT INTO script_versions (id, project_id, origin, label, rel_path, char_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		newUUID(), projectID, version["origin"], version["label"], version["relPath"],
 		version["charCount"], version["createdAt"])
+	return err
 }
 
 func (s *Server) lastVersionAgeMs(folderRel string) int64 {
@@ -374,7 +435,18 @@ func (s *Server) lastVersionAgeMs(folderRel string) int64 {
 	return time.Since(latest).Milliseconds()
 }
 
-func (s *Server) saveScriptInternal(projectID, content, origin, label string, forceSnapshot bool, expectedUpdatedAt *string) (map[string]any, error) {
+// A copy action may have spent minutes waiting for a model. Compare exact
+// content, not the timestamp tolerance used for ordinary editor saves.
+type copyWriteGuard struct {
+	source      string
+	backup      bool
+	strictTime  bool
+	restorePath string
+}
+
+func (s *Server) saveScriptInternal(projectID, content, origin, label string, forceSnapshot bool, expectedUpdatedAt *string, guard ...copyWriteGuard) (map[string]any, error) {
+	s.scriptMu.Lock()
+	defer s.scriptMu.Unlock()
 	p, err := s.getProject(projectID)
 	if err != nil {
 		return nil, fmt.Errorf("项目不存在")
@@ -385,6 +457,9 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 	}
 	scriptPath := filepath.Join(dir, "script.md")
 	currentUpdated := fileUpdatedISO(scriptPath)
+	if len(guard) > 0 && guard[0].strictTime && strPtrValue(currentUpdated) != strPtrValue(expectedUpdatedAt) {
+		return nil, errCopyChanged
+	}
 	if expectedUpdatedAt != nil && *expectedUpdatedAt != "" && currentUpdated != nil {
 		expectedTime, err1 := time.Parse(time.RFC3339Nano, *expectedUpdatedAt)
 		actualTime, err2 := time.Parse(time.RFC3339Nano, *currentUpdated)
@@ -414,7 +489,45 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 			label = "AI 生成"
 		}
 	}
-	previous, _, _ := s.readScriptContent(p.FolderRelPath)
+	previous, _, readErr := s.readScriptContent(p.FolderRelPath)
+	var backup map[string]any
+	if len(guard) > 0 {
+		if readErr != nil {
+			return nil, readErr
+		}
+		if previous != guard[0].source {
+			return nil, errCopyChanged
+		}
+		// History restore binds the exact preview and the exact main script
+		// under the same short lock. A failed backup must stop the restore.
+		if guard[0].restorePath != "" {
+			target, err := os.ReadFile(guard[0].restorePath)
+			if err != nil || string(target) != content {
+				return nil, fmt.Errorf("历史版本已更改或不可读，请关闭并重新预览")
+			}
+		}
+		if guard[0].backup || (guard[0].restorePath != "" && previous != content) {
+			backupLabel := "合规修复前备份"
+			if guard[0].restorePath != "" {
+				backupLabel = "恢复历史前备份"
+			}
+			backup, err = s.writeVersionFile(p.FolderRelPath, "human", backupLabel, previous)
+			if err != nil {
+				return nil, err
+			}
+			path, err := s.versionFilePath(p.FolderRelPath, backup["relPath"].(string))
+			if err != nil {
+				return nil, err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != previous {
+				return nil, fmt.Errorf("无法验证备份，主稿未修改")
+			}
+			if err := s.insertVersionRow(projectID, backup); err != nil {
+				return nil, fmt.Errorf("无法登记历史备份，主稿未修改：%w", err)
+			}
+		}
+	}
 	changed := previous != content
 	var version map[string]any
 	if changed || forceSnapshot {
@@ -447,6 +560,9 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 		"saved":     true,
 		"updatedAt": updatedAt,
 		"charCount": jsCharCount(content),
+	}
+	if backup != nil {
+		result["backupRelPath"] = backup["relPath"]
 	}
 	if version != nil {
 		result["version"] = version
@@ -495,8 +611,16 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, args []json.RawMessage)
 	if v, ok := req["expectedUpdatedAt"].(string); ok && v != "" {
 		expected = &v
 	}
+	var guard []copyWriteGuard
+	if source, ok := req["expectedContent"].(string); ok {
+		guard = append(guard, copyWriteGuard{source: source, strictTime: true})
+	}
 	result, err := s.saveScriptInternal(id, strField(req, "content"), strField(req, "origin"),
-		strField(req, "label"), req["forceSnapshot"] == true, expected)
+		strField(req, "label"), req["forceSnapshot"] == true, expected, guard...)
+	if err == errCopyChanged {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
+	}
 	if err != nil {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
@@ -584,7 +708,32 @@ func (s *Server) handleScriptApplyVersion(w http.ResponseWriter, args []json.Raw
 		return
 	}
 	_, currentUpdated, _ := s.readScriptContent(p.FolderRelPath)
-	result, err := s.saveScriptInternal(id, string(data), "human", "应用历史版本", true, currentUpdated)
+	var guard []copyWriteGuard
+	if len(args) > 2 {
+		guard = append(guard, copyWriteGuard{source: argString(args, 2)})
+	}
+	if len(args) > 3 {
+		// New Studio callers supply the inspected version alongside the
+		// source timestamp. Legacy callers keep their positional contract.
+		preview := argObject(args, 3)
+		target, valid := preview["content"].(string)
+		stamp, supplied := preview["updatedAt"]
+		if !valid || !supplied || string(data) != target {
+			s.writeErr(w, "ERR_CONFLICT", "历史版本已更改，请关闭并重新预览。")
+			return
+		}
+		if stamp != strPtrValue(currentUpdated) {
+			s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
+			return
+		}
+		guard[0].restorePath = path
+		guard[0].strictTime = true
+	}
+	result, err := s.saveScriptInternal(id, string(data), "human", "应用历史版本", true, currentUpdated, guard...)
+	if err == errCopyChanged {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
+	}
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return

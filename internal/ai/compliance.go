@@ -102,6 +102,7 @@ type ComplianceHit struct {
 	Reason          string `json:"reason"`
 	SafeReplacement string `json:"safeReplacement"`
 	Source          string `json:"source"`
+	ManualOnly      bool   `json:"manualOnly,omitempty"`
 }
 
 type rawComplianceHit struct {
@@ -187,7 +188,7 @@ func ScanComplianceHits(text string) []ComplianceHit {
 		hits = append(hits, ComplianceHit{
 			ID: fmt.Sprintf("c%d", len(hits)), Start: h.start, End: h.end,
 			MatchedText: h.text, Category: h.category, Severity: h.severity,
-			Reason: reason, SafeReplacement: h.replacement, Source: "local",
+			Reason: reason, SafeReplacement: h.replacement, Source: "local", ManualOnly: h.isRegex,
 		})
 	}
 	return hits

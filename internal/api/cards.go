@@ -1,13 +1,11 @@
 package api
 
 import (
-	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"mediadesk-go/internal/store"
@@ -26,6 +24,8 @@ type CardSlide struct {
 }
 
 type CardDeck struct {
+	Revision      string `json:"revision"`
+	rawSlides     string
 	ID            string      `json:"id"`
 	ProjectID     *string     `json:"projectId"`
 	AccountID     *string     `json:"accountId"`
@@ -88,6 +88,13 @@ func scanDeck(row interface{ Scan(dest ...any) error }) (CardDeck, error) {
 	d.AccountID = scanNullableString(accountID)
 	d.ExportDirRel = scanNullableString(exportDir)
 	d.Slides = parseSlides(slidesRaw)
+	d.rawSlides = slidesRaw
+	// Content, not the last PNG path or a millisecond clock, identifies what was edited.
+	body, _ := json.Marshal([]string{d.ID, d.Title, d.ThemeID, d.PublishStatus, slidesRaw})
+	d.Revision = fmt.Sprintf("%x", sha256.Sum256(body))
+	for i := range d.Slides {
+		d.Slides[i].Index = i + 1
+	}
 	return d, nil
 }
 
@@ -206,12 +213,46 @@ func (s *Server) handleCardsCreate(w http.ResponseWriter, args []json.RawMessage
 	writeOK(w, deck)
 }
 
+const cardVersionMatch = `id = ? AND title = ? AND theme_id = ? AND publish_status = ? AND cards_json = ?`
+
+func (s *Server) cardConflict(w http.ResponseWriter) {
+	s.writeErr(w, "ERR_CONFLICT", "这组贴图在另一处有更新。当前编辑已保留，请另存副本或重新读取。")
+}
+
+func (s *Server) checkCardRevision(w http.ResponseWriter, obj map[string]any, d CardDeck) bool {
+	if rev, present := obj["expectedRevision"]; present && rev != d.Revision {
+		s.cardConflict(w)
+		return false
+	}
+	return true
+}
+
+// Check and return the written row atomically; a delayed generation must not
+// replace a newer manual edit, even if both updates happened in the same ms.
+func (s *Server) writeCardVersion(w http.ResponseWriter, d CardDeck, title, theme, status, slides string) {
+	next, err := scanDeck(s.Store.DB.QueryRow(
+		`UPDATE card_decks SET title=?,theme_id=?,publish_status=?,cards_json=?,updated_at=? WHERE `+cardVersionMatch+` RETURNING `+deckColumns,
+		title, theme, status, slides, store.NowISO(), d.ID, d.Title, d.ThemeID, d.PublishStatus, d.rawSlides))
+	if err == sql.ErrNoRows {
+		s.cardConflict(w)
+		return
+	}
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, next)
+}
+
 func (s *Server) handleCardsUpdate(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
 	current, err := s.getDeck(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		return
+	}
+	if !s.checkCardRevision(w, obj, current) {
 		return
 	}
 	title := current.Title
@@ -230,15 +271,7 @@ func (s *Server) handleCardsUpdate(w http.ResponseWriter, args []json.RawMessage
 	if decoded := decodeSlides(obj); decoded != nil {
 		slides = decoded
 	}
-	now := store.NowISO()
-	if _, err := s.Store.DB.Exec(
-		`UPDATE card_decks SET title = ?, theme_id = ?, cards_json = ?, publish_status = ?, updated_at = ? WHERE id = ?`,
-		title, themeID, cardsJSON(slides), status, now, id); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	deck, _ := s.getDeck(id)
-	writeOK(w, deck)
+	s.writeCardVersion(w, current, title, themeID, status, cardsJSON(slides))
 }
 
 func (s *Server) handleCardsDelete(w http.ResponseWriter, args []json.RawMessage) {
@@ -246,8 +279,21 @@ func (s *Server) handleCardsDelete(w http.ResponseWriter, args []json.RawMessage
 	if id == "" {
 		id = argString(args, 0)
 	}
-	if _, err := s.Store.DB.Exec(`DELETE FROM card_decks WHERE id = ?`, id); err != nil {
+	d, err := s.getDeck(id)
+	if err != nil {
+		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		return
+	}
+	if !s.checkCardRevision(w, argObject(args, 0), d) {
+		return
+	}
+	res, err := s.Store.DB.Exec(`DELETE FROM card_decks WHERE `+cardVersionMatch, d.ID, d.Title, d.ThemeID, d.PublishStatus, d.rawSlides)
+	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		s.cardConflict(w)
 		return
 	}
 	writeOK(w, map[string]any{"deleted": true})
@@ -256,7 +302,10 @@ func (s *Server) handleCardsDelete(w http.ResponseWriter, args []json.RawMessage
 const cardCSS = `*{box-sizing:border-box;}
 html,body{margin:0;padding:0;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
 .card{width:540px;height:720px;padding:40px 36px 32px;display:flex;flex-direction:column;overflow:hidden;position:relative;}
-.kicker{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 11px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:0.04em;align-self:flex-start;margin-bottom:18px;}
+.card>*{flex-shrink:0;min-width:0;max-width:100%;overflow-wrap:anywhere;}
+.card p,.card h1,.card h2,.bullet-text,.card .foot span {white-space:pre-wrap;}
+.head-row .page,.foot span:last-child{flex:none;}
+.kicker{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:0 11px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:0.04em;align-self:flex-start;margin-bottom:18px;}
 .head-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;}
 .page{font-family:'Cascadia Mono',Consolas,monospace;font-size:11px;letter-spacing:0.04em;}
 .rule{height:2px;width:46px;margin:16px 0 0;}
@@ -293,16 +342,13 @@ func renderSlideCard(slide CardSlide, theme cardTheme, total int) string {
 	if slide.ImageDataURL != nil && *slide.ImageDataURL != "" {
 		b.WriteString(fmt.Sprintf(`<div style="margin-top:14px;flex:0 0 auto;"><img src="%s" alt="" style="width:100%%;height:210px;object-fit:cover;border-radius:12px;display:block;" /></div>`, escapeHTMLText(*slide.ImageDataURL)))
 	}
-	if !isCover && len(slide.Bullets) > 0 {
+	if len(slide.Bullets) > 0 {
 		b.WriteString(`<div style="margin-top:18px;">`)
 		bg := "#FFFFFF"
 		if theme.IsDark {
 			bg = "rgba(248,250,252,0.06)"
 		}
 		for i, bullet := range slide.Bullets {
-			if i >= 5 {
-				break
-			}
 			b.WriteString(fmt.Sprintf(`<div class="bullet" style="background:%s;border:1px solid %s;"><span class="bullet-num" style="color:%s;">%02d</span><span class="bullet-text" style="color:%s;">%s</span></div>`,
 				bg, theme.Border, theme.Accent, i+1, theme.Ink, escapeHTMLText(bullet)))
 		}
@@ -321,7 +367,7 @@ func renderSlideCard(slide CardSlide, theme cardTheme, total int) string {
 }
 
 func renderSlideDocument(slide CardSlide, theme cardTheme, total int) string {
-	return fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><style>*{box-sizing:border-box;}html,body{margin:0;padding:0;background:%s;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}%s</style></head><body>%s</body></html>`,
+	return fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:" /><style>*{box-sizing:border-box;}html,body{margin:0;padding:0;background:%s;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}%s</style></head><body>%s</body></html>`,
 		theme.BG, cardCSS, renderSlideCard(slide, theme, total))
 }
 
@@ -335,12 +381,17 @@ func (s *Server) handleCardsPreview(w http.ResponseWriter, args []json.RawMessag
 		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
 		return
 	}
-	theme := cardThemeByID(deck.ThemeID)
+	// Drafts use the same renderer as PNGs without persisting or changing a deck.
+	obj := argObject(args, 0)
+	if slides := decodeSlides(obj); slides != nil {
+		deck.Slides = slides
+	}
+	theme := cardThemeByID(strFieldDef(obj, "themeId", deck.ThemeID))
 	var cardsHTML strings.Builder
 	for _, slide := range deck.Slides {
 		cardsHTML.WriteString(renderSlideCard(slide, theme, len(deck.Slides)))
 	}
-	html := fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><style>*{box-sizing:border-box;}html,body{margin:0;padding:0;background:%s;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}%s</style></head><body>%s</body></html>`,
+	html := fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:" /><style>*{box-sizing:border-box;}html,body{margin:0;padding:0;background:%s;font-family:'PingFang SC','Microsoft YaHei','Segoe UI',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}%s</style></head><body>%s</body></html>`,
 		theme.BG, cardCSS, cardsHTML.String())
 	writeOK(w, map[string]any{"html": html})
 }
@@ -353,6 +404,9 @@ func (s *Server) handleCardsExportMarkdown(w http.ResponseWriter, args []json.Ra
 	deck, err := s.getDeck(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
+		return
+	}
+	if !s.checkCardRevision(w, argObject(args, 0), deck) {
 		return
 	}
 	theme := cardThemeByID(deck.ThemeID)
@@ -376,62 +430,4 @@ func (s *Server) handleCardsExportMarkdown(w http.ResponseWriter, args []json.Ra
 		}
 	}
 	writeOK(w, map[string]any{"markdown": strings.Join(lines, "\n")})
-}
-
-func (s *Server) handleCardsExportPng(w http.ResponseWriter, args []json.RawMessage) {
-	if s.Collector == nil {
-		s.writeErr(w, "ERR_UNSUPPORTED", "卡片导出服务未初始化。")
-		return
-	}
-	id := strField(argObject(args, 0), "id")
-	if id == "" {
-		id = argString(args, 0)
-	}
-	deck, err := s.getDeck(id)
-	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "贴图作品不存在。")
-		return
-	}
-	if len(deck.Slides) == 0 {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "贴图作品没有卡片，无法导出。")
-		return
-	}
-	theme := cardThemeByID(deck.ThemeID)
-	folderName := fmt.Sprintf("%s_%s", timestampName(), sanitizeSegment(deck.Title, "cards"))
-	relDir := "cards/" + folderName
-	absDir := filepath.Join(s.Store.WorkspaceRoot, filepath.FromSlash(relDir))
-	if err := os.MkdirAll(absDir, 0o755); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
-	files := []string{}
-	pngBytes := []int{}
-	widths := []int{}
-	heights := []int{}
-	ctx := context.Background()
-	for _, slide := range deck.Slides {
-		html := renderSlideDocument(slide, theme, len(deck.Slides))
-		png, err := s.Collector.ScreenshotHTMLScaled(ctx, html, 540, 720, 2)
-		if err != nil {
-			s.writeErr(w, "ERR_IO", fmt.Sprintf("卡片截图失败: %v", err))
-			return
-		}
-		name := fmt.Sprintf("slide-%02d.png", slide.Index)
-		if err := os.WriteFile(filepath.Join(absDir, name), png, 0o644); err != nil {
-			s.writeErr(w, "ERR_IO", err.Error())
-			return
-		}
-		files = append(files, name)
-		for _, b := range png {
-			pngBytes = append(pngBytes, int(b))
-		}
-		widths = append(widths, 1080)
-		heights = append(heights, 1440)
-	}
-	now := store.NowISO()
-	_, _ = s.Store.DB.Exec(`UPDATE card_decks SET export_dir_rel_path = ?, updated_at = ? WHERE id = ?`, relDir, now, id)
-	writeOK(w, map[string]any{
-		"dirRelPath": relDir, "absoluteDir": absDir, "files": files,
-		"pngBytes": pngBytes, "widths": widths, "heights": heights,
-	})
 }

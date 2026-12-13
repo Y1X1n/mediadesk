@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"mediadesk-go/internal/store"
 )
@@ -183,7 +184,12 @@ func validateFrameworkDraft(f CopyFramework) error {
 	if len(f.RequiredFacts) < 2 {
 		return fmt.Errorf("必填真实事实至少 2 项")
 	}
+	keys := map[string]bool{}
 	for _, fact := range f.RequiredFacts {
+		if keys[strings.TrimSpace(fact.Key)] {
+			return fmt.Errorf("真实事实的键不可重复")
+		}
+		keys[strings.TrimSpace(fact.Key)] = true
 		if strings.TrimSpace(fact.Key) == "" || strings.TrimSpace(fact.Label) == "" || strings.TrimSpace(fact.Placeholder) == "" {
 			return fmt.Errorf("真实事实的键/标签/占位提示均必填")
 		}
@@ -423,6 +429,10 @@ func (s *Server) handleFrameworkUpdate(w http.ResponseWriter, args []json.RawMes
 		s.writeErr(w, "ERR_NOT_FOUND", "文案框架不存在。")
 		return
 	}
+	if current.IsBuiltin {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请先复制内置框架，再编辑副本。")
+		return
+	}
 	next := current
 	merged := map[string]any{
 		"name": next.Name, "category": next.Category, "summary": next.Summary,
@@ -452,7 +462,11 @@ func (s *Server) handleFrameworkUpdate(w http.ResponseWriter, args []json.RawMes
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	updated, _ := s.getFramework(id)
+	updated, readErr := s.getFramework(id)
+	if readErr != nil {
+		s.writeErr(w, "ERR_DB", "保存后无法重新读取框架，请刷新确认。")
+		return
+	}
 	writeOK(w, updated)
 }
 
@@ -730,15 +744,28 @@ func (s *Server) handleFrameworkGenerate(w http.ResponseWriter, args []json.RawM
 		s.writeErr(w, "ERR_UNSUPPORTED", "AI 服务未初始化。")
 		return
 	}
+	if !s.startFrameworkRun(projectID) {
+		s.writeErr(w, "ERR_CONFLICT", "该项目正在生成中，请勿重复提交。")
+		return
+	}
+	defer s.endFrameworkRun(projectID)
+	original, stamp, err := s.readScriptContent(projectRow.FolderRelPath)
+	if err != nil {
+		s.writeErr(w, "ERR_IO", err.Error())
+		return
+	}
 	var account *Account
 	accountID := strField(obj, "accountId")
 	if accountID == "" && projectRow.AccountID != nil {
 		accountID = *projectRow.AccountID
 	}
 	if accountID != "" {
-		if acc, err := s.getAccount(accountID); err == nil {
-			account = &acc
+		acc, err := s.getAccount(accountID)
+		if err != nil {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "所选人设不存在，请重新选择。")
+			return
 		}
+		account = &acc
 	}
 	generated, _, err := s.AI.CompleteJSON(context.Background(), "chat",
 		buildFrameworkSystemPrompt(framework, account),
@@ -752,10 +779,7 @@ func (s *Server) handleFrameworkGenerate(w http.ResponseWriter, args []json.RawM
 		s.writeErr(w, "ERR_IO", fmt.Sprintf("框架生成失败：期望 3 版脚本，模型返回 %d 版。", len(versionRaws)))
 		return
 	}
-	type genVersion struct {
-		label, fullText string
-	}
-	versions := []genVersion{}
+	versions := []frameworkCandidate{}
 	for i, raw := range versionRaws {
 		item, _ := raw.(map[string]any)
 		label := textOf(item["label"])
@@ -767,45 +791,12 @@ func (s *Server) handleFrameworkGenerate(w http.ResponseWriter, args []json.RawM
 			s.writeErr(w, "ERR_IO", fmt.Sprintf("框架生成失败：第 %d 版全文过短。", i+1))
 			return
 		}
-		versions = append(versions, genVersion{label: label, fullText: fullText})
+		versions = append(versions, frameworkCandidate{Label: truncateRunes(label, 60), FullText: fullText, CharCount: jsCharCount(fullText)})
 	}
-	savedVersions := []map[string]any{}
-	for i, ver := range versions {
-		result, err := s.saveScriptInternal(projectID, ver.fullText, "ai",
-			fmt.Sprintf("框架版%d·%s", i+1, ver.label), true, nil)
-		if err != nil {
-			s.writeErr(w, "ERR_IO", err.Error())
-			return
-		}
-		entry := map[string]any{"label": ver.label, "charCount": jsCharCount(ver.fullText), "relPath": ""}
-		if v, ok := result["version"].(map[string]any); ok {
-			if rp, ok := v["relPath"].(string); ok {
-				entry["relPath"] = rp
-			}
-			if lb, ok := v["label"].(string); ok {
-				entry["label"] = lb
-			}
-		}
-		savedVersions = append(savedVersions, entry)
-	}
-	// 主稿回到第 1 版（不新增版本行）
-	_, _ = s.saveScriptInternal(projectID, versions[0].fullText, "human", "框架主稿", false, nil)
-	factsJSON, _ := json.Marshal(facts)
-	if _, err := s.Store.DB.Exec(
-		`UPDATE projects SET framework_id = ?, fact_inputs_json = ?, updated_at = ? WHERE id = ?`,
-		framework.ID, string(factsJSON), store.NowISO(), projectID); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
+	preview := &frameworkPreview{ID: newUUID(), ProjectID: projectID, FrameworkID: frameworkID, Versions: versions, HadScript: original != "", base: original, stamp: stamp, project: projectRow.Project, framework: framework, facts: facts, account: account, Expires: time.Now().Add(30 * time.Minute)}
+	if err := s.stageFrameworkPreview(preview); err != nil {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
 		return
 	}
-	_, _ = s.Store.DB.Exec(
-		`UPDATE copy_frameworks SET usage_count = usage_count + 1, updated_at = ? WHERE id = ?`,
-		store.NowISO(), framework.ID)
-	updatedFramework, _ := s.getFramework(framework.ID)
-	updatedProject, _ := s.getProject(projectID)
-	writeOK(w, map[string]any{
-		"framework": updatedFramework,
-		"project":   updatedProject.Project,
-		"versions":  savedVersions,
-		"script":    versions[0].fullText,
-	})
+	writeOK(w, preview)
 }

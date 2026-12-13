@@ -1,11 +1,13 @@
+import '../styles/workflows.css';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   MediaAssetDto,
   PlatformDto,
   PlatformExportResultDto,
   PublishRecordDto,
   PublishVideoPrepareDto,
+  PublishVideoInventoryDto,
   ReviewAnalysisDto,
   WechatExportDto,
   WechatInfoDto,
@@ -54,6 +56,22 @@ function toNumberOrUndefined(value: string): number | undefined {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined;
 }
 
+function publicationTime(input?: string | null): string {
+  const original = input ? new Date(input) : new Date();
+  if (!Number.isFinite(original.getTime())) return '';
+  return new Date(original.getTime() - original.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function validPostLink(value: string): boolean {
+  if (!value.trim()) return true;
+  try {
+    const url = new URL(value.trim());
+    return ['https:', 'http:'].includes(url.protocol) && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
+
 function metricsToForm(record: PublishRecordDto): MetricsForm {
   return {
     views: record.metrics.views?.toString() ?? '',
@@ -66,7 +84,25 @@ function metricsToForm(record: PublishRecordDto): MetricsForm {
 }
 
 export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): ReactNode {
-  const { activeProjectId, activeProject, projects, setActiveProjectId, setPage } = useApp();
+  const { activeProjectId, activeAccountId, info } = useApp();
+  return <ProjectPublishing key={JSON.stringify([info?.engine.workspaceRoot, activeAccountId, activeProjectId, mode])} mode={mode} />;
+}
+
+function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
+  const { activeProjectId: selectedId, visibleProjects: projects, setActiveProjectId, setPage, refreshAccounts, scriptDrafts } = useApp();
+  const activeProject = projects.find((p) => p.id === selectedId) ?? null;
+  const activeProjectId = activeProject?.id ?? null;
+  const mounted = useRef(false);
+  const source = useRef<string | null>(null);
+  const defaults = useRef({ title: '', digest: '' });
+  const [configError, setConfigError] = useState('');
+  const [retryConfig, setRetryConfig] = useState(0);
+  const renderSeq = useRef(0);
+  const recordsSeq = useRef(0);
+  const scanSeq = useRef(0);
+  const [rendering, setRendering] = useState(false);
+  const [renderError, setRenderError] = useState('');
+  const [recordError, setRecordError] = useState('');
   const toast = useToast();
 
   const [tab, setTab] = useState<PublishTab>('wechat');
@@ -74,7 +110,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [themeId, setThemeId] = useState('ink');
   const [wechatTitle, setWechatTitle] = useState('');
   const [wechatDigest, setWechatDigest] = useState('');
-  const [rendered, setRendered] = useState<WechatRenderDto | null>(null);
+  const [rendered, setRendered] = useState<(WechatRenderDto & { source: string }) | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [wechatInfo, setWechatInfo] = useState<WechatInfoDto | null>(null);
   const [appIdInput, setAppIdInput] = useState('');
@@ -86,7 +122,8 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
 
   const [platforms, setPlatforms] = useState<PlatformDto[]>([]);
   const [platformId, setPlatformId] = useState('douyin');
-  const [platformResult, setPlatformResult] = useState<PlatformExportResultDto | null>(null);
+  const [platformResult, setPlatformResult] = useState<(PlatformExportResultDto & { source: string }) | null>(null);
+  const [videoInventory, setVideoInventory] = useState<PublishVideoInventoryDto | null>(null);
   const [publishVideo, setPublishVideo] = useState<PublishVideoPrepareDto | null>(null);
   const [videoCovers, setVideoCovers] = useState<{ vertical: string; horizontal: string }>({
     vertical: '',
@@ -111,8 +148,76 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   const [scanBusy, setScanBusy] = useState(false);
   const [newRecordPlatform, setNewRecordPlatform] = useState('douyin');
   const [newRecordUrl, setNewRecordUrl] = useState('');
+  const [newRecordAt, setNewRecordAt] = useState('');
+  const registration = useRef('');
+  const [recordsLoading, setRecordsLoading] = useState(false);
+  const [formEpoch, setFormEpoch] = useState(0);
+  const reviewBusy = busy !== null || recordsLoading;
 
   const selectedRecord = records.find((record) => record.id === selectedRecordId) ?? null;
+
+  const reviewDirty = selectedRecord !== null && (recordNotes !== selectedRecord.reviewNotes ||
+    JSON.stringify(metricsForm) !== JSON.stringify(metricsToForm(selectedRecord)));
+  const hasDraft = (activeProjectId && scriptDrafts.current.get(activeProjectId)?.content != null) || false;
+  const previewStale = rendered !== null && (rendered.title !== wechatTitle || rendered.digest !== wechatDigest || rendered.themeId !== themeId);
+  const wechatReady = rendered !== null && !previewStale && !renderError && !rendering && !hasDraft;
+  const previewReady = tab === 'wechat' ? wechatReady : !hasDraft && platformResult?.manifest.platform === platformId;
+  const canPush = wechatReady && !!coverAssetId && wechatInfo?.appIdConfigured && wechatInfo.secretConfigured;
+  const resetChecks = useCallback(() => {
+    ++scanSeq.current;
+    setScanBusy(false);
+    setScanHitCount(null);
+    setPreflightChecks({});
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      ++renderSeq.current;
+      ++scanSeq.current;
+      ++recordsSeq.current;
+    };
+  }, []);
+
+  useEffect(resetChecks, [resetChecks, wechatTitle, wechatDigest, themeId, tab, platformId, coverAssetId, rendered, platformResult]);
+  useEffect(() => setWechatExport(null), [wechatTitle, wechatDigest, themeId, rendered]);
+
+  // An external save may not emit an event in this window. Compare the exact
+  // disk text before using a preview and again after long-running operations.
+  const readSaved = useCallback(async (expected?: string): Promise<string> => {
+    if (!activeProjectId || !mounted.current) throw new Error('请先选择项目。');
+    const invalidate = (message: string) => {
+      resetChecks();
+      setWechatExport(null);
+      setPlatformResult(null);
+      setRendered(null);
+      setRenderError(message);
+    };
+    let text: string;
+    try {
+      text = (await unwrap(window.mediadesk.script.read(activeProjectId))).content;
+    } catch (error) {
+      if (mounted.current) invalidate(errorMessage(error));
+      throw error;
+    }
+    if (!mounted.current) throw new Error('当前项目已切换。');
+    const changed = source.current !== null && source.current !== text;
+    source.current = text;
+    const message = text.trim() ? '已保存的正文发生变化，请刷新预览或重新生成导出包。' : '请先保存正文，再准备发布。';
+    const mismatch = expected !== undefined && expected !== text;
+    if (changed || mismatch || !text.trim()) invalidate(message);
+    if (mismatch || !text.trim()) throw new Error(message);
+    return text;
+  }, [activeProjectId, resetChecks]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (!busy && !rendering && source.current !== null) void readSaved(source.current).catch(() => {});
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [readSaved, busy, rendering]);
 
   const imageAssets = mediaAssets.filter(
     (asset) => asset.kind === 'image' || asset.kind === 'cover',
@@ -120,28 +225,36 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
 
   const runPreflightScan = async (): Promise<void> => {
     if (activeProjectId === null) {
-      toast.notify('先选择项目，再 scanning 当前文案。', 'error');
+      toast.notify('请先选择要检查的项目。', 'error');
       return;
     }
+    const seq = ++scanSeq.current;
     setScanBusy(true);
+    setScanHitCount(null);
     try {
-      const text =
-        tab === 'wechat'
-          ? `${wechatTitle}\n${wechatDigest}`
-          : (activeProject?.title ?? '');
+      const current = tab === 'wechat' ? rendered : platformResult;
+      const script = await readSaved(current?.source);
+      if (seq !== scanSeq.current) return;
+      const adaptation = platformResult?.adaptation;
+      const fields = tab === 'wechat' ? [wechatTitle, wechatDigest] :
+        [adaptation?.title ?? activeProject?.title, adaptation?.summary, ...(adaptation?.tags ?? activeProject?.tags ?? [])];
+      const text = [...fields, script].filter(Boolean).join('\n');
       const result = await unwrap(
         window.mediadesk.copy.scan({ projectId: activeProjectId, text }),
       );
+      if (seq !== scanSeq.current) return;
+      await readSaved(script);
+      if (seq !== scanSeq.current) return;
       setScanHitCount(result.hits.length);
       if (result.hits.length > 0) {
         toast.notify(`合规扫描发现 ${result.hits.length} 处风险，发布前请到短视频文案页处理。`, 'info');
       } else {
-        toast.notify('合规扫描通过。', 'success');
+        toast.notify('已检查标题和已保存的文案，未检测到风险词。', 'success');
       }
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (seq === scanSeq.current) toast.notify(errorMessage(error), 'error');
     } finally {
-      setScanBusy(false);
+      if (seq === scanSeq.current) setScanBusy(false);
     }
   };
 
@@ -158,17 +271,17 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
     const hourNow = new Date().getHours();
     const inWindow = win ? win.hours.some(([a, b]) => hourNow >= a && hourNow < b) : false;
     const titleText = tab === 'wechat' ? wechatTitle : (activeProject?.title ?? '');
-    const titleLimit = currentPlatform === 'xiaohongshu' ? 20 : currentPlatform === 'wechat' ? 64 : 55;
+    const titleLimit = tab === 'wechat' ? 64 : platforms.find((p) => p.id === platformId)?.titleLimit;
     const titleLen = [...titleText].length;
-    const coverReady =
-      tab === 'wechat' ? coverAssetId.length > 0 : publishVideo !== null || imageAssets.length > 0;
-    const previewReady = tab === 'wechat' ? rendered !== null : platformResult !== null;
+    const coverReady = tab === 'wechat' ? !!coverAssetId :
+      platformResult ? platformResult.manifest.files.some((file) => file.name.startsWith('cover')) : imageAssets.length > 0;
     return [
       {
         key: 'title',
-        label: `标题（${titleLen}/${titleLimit} 字）`,
-        status: titleLen === 0 ? 'none' : titleLen <= titleLimit ? 'ok' : 'warn',
-        hint: titleLen === 0 ? '还没拟标题' : titleLen <= titleLimit ? '长度在平台建议内' : '超出建议长度，容易被截断',
+        label: `标题（${titleLen}/${titleLimit ?? '—'} 字）`,
+        status: !titleLen || !titleLimit ? 'none' : titleLen <= titleLimit ? 'ok' : 'warn',
+        hint: !titleLen ? '还没拟标题' : !titleLimit ? '等待读取平台规则' : titleLen <= titleLimit ? '长度在平台建议内' :
+          tab === 'wechat' ? '超出建议长度，容易被截断' : `导出时将截到 ${titleLimit} 字`,
       },
       {
         key: 'cover',
@@ -204,8 +317,8 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       {
         key: 'preview',
         label: '预览确认',
-        status: previewReady ? 'ok' : preflightChecks['preview'] ? 'ok' : 'none',
-        hint: previewReady ? '已生成预览' : '在手机端预览一次版式与封面裁剪',
+        status: previewReady && preflightChecks['preview'] ? 'ok' : 'none',
+        hint: previewReady && preflightChecks['preview'] ? '已人工核对' : previewReady ? '已生成，请核对后勾选确认' : '请预览版式与封面裁剪',
       },
     ];
   })();
@@ -214,7 +327,8 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
     let best: PublishRecordDto | null = null;
     let bestTime = 0;
     for (const record of records) {
-      const raw = record.publishedAt ?? record.createdAt;
+      if (record.status !== 'published' || !record.publishedAt) continue;
+      const raw = record.publishedAt;
       const t = Date.parse(raw);
       if (!Number.isNaN(t) && t > bestTime) {
         bestTime = t;
@@ -222,7 +336,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       }
     }
     if (best === null) return null;
-    return Date.now() - bestTime < 2 * 3600 * 1000 ? best : null;
+    return bestTime <= Date.now() && Date.now() - bestTime < 2 * 3600 * 1000 ? best : null;
   })();
   const [coldChecks, setColdChecks] = useState<Record<string, boolean>>(() => {
     if (coldStartRecord === null) return {};
@@ -261,9 +375,17 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       return;
     }
     setBusy('prepare-video');
+    setVideoInventory(null);
+    setPublishVideo(null);
+    setVideoCovers({ vertical: '', horizontal: '' });
     try {
       const prepared = await unwrap(window.mediadesk.publish.prepareVideo(activeProjectId));
       if (prepared === null) {
+        return;
+      }
+      if ('videos' in prepared) {
+        if (prepared.projectId !== activeProjectId) throw new Error('视频清单与当前项目不一致。');
+        setVideoInventory(prepared);
         return;
       }
       setPublishVideo(prepared);
@@ -286,29 +408,58 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
     }
   }, [activeProjectId, toast]);
 
-  const loadRecords = useCallback(async () => {
+  const fetchRecords = useCallback(async () => {
+    if (!activeProjectId) return [];
+    const rows = await unwrap(window.mediadesk.publish.records(activeProjectId));
+    return rows.filter((row) => row.projectId === activeProjectId);
+  }, [activeProjectId]);
+
+  const loadRecords = useCallback(async (resetForm = false) => {
+    if (!activeProjectId) return;
+    const seq = ++recordsSeq.current;
+    setRecordsLoading(true);
+    setRecordError('');
     try {
-      const list = await unwrap(window.mediadesk.publish.records(activeProjectId ?? undefined));
+      const list = await fetchRecords();
+      if (seq !== recordsSeq.current) return;
       setRecords(list);
-      setSelectedRecordId((current) => {
-        if (current !== null && list.some((record) => record.id === current)) {
-          return current;
-        }
-        return list[0]?.id ?? null;
-      });
+      setSelectedRecordId((current) => list.some((record) => record.id === current) ? current : list[0]?.id ?? null);
+      if (resetForm) setFormEpoch((n) => n + 1);
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (seq === recordsSeq.current) setRecordError(errorMessage(error));
+    } finally {
+      if (seq === recordsSeq.current) setRecordsLoading(false);
     }
-  }, [activeProjectId, toast]);
+  }, [activeProjectId, fetchRecords]);
+
+  const refreshRecords = () => {
+    if (reviewBusy || (reviewDirty && !window.confirm('刷新将丢弃未保存的复盘编辑，确定继续？'))) return;
+    void loadRecords(true);
+  };
+
+  const displaySaved = (row: PublishRecordDto) => {
+    if (!mounted.current || row.projectId !== activeProjectId) return;
+    ++recordsSeq.current;
+    setRecordsLoading(false);
+    setRecordError('');
+    setRecords((list) => [row, ...list.filter((item) => item.id !== row.id)]);
+    setSelectedRecordId(row.id);
+    setMetricsForm(metricsToForm(row));
+    setRecordNotes(row.reviewNotes);
+    setAnalysis(null);
+  };
 
   useEffect(() => {
     void (async () => {
       try {
+        setConfigError('');
         const [themeList, platformList, info] = await Promise.all([
           unwrap(window.mediadesk.publish.themes()),
           unwrap(window.mediadesk.publish.platforms()),
           unwrap(window.mediadesk.publish.wechatInfo()),
         ]);
+        if (!mounted.current) return;
+        if (!themeList.length || !platformList.length) throw new Error('没有可用的排版主题或目标平台。');
         setThemes(themeList);
         setPlatforms(platformList);
         setWechatInfo(info);
@@ -320,41 +471,49 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
           setNewRecordPlatform(platformList[0].id);
         }
       } catch (error) {
-        toast.notify(errorMessage(error), 'error');
+        if (mounted.current) setConfigError(errorMessage(error));
       }
     })();
-    // 主题与平台是静态配置，只需加载一次。
-  }, [toast]);
+  }, [retryConfig]);
 
   const renderWechat = useCallback(
     async (theme: string, title?: string, digest?: string) => {
       if (activeProjectId === null) {
         return;
       }
-      setBusy('render');
+      const seq = ++renderSeq.current;
+      setRendering(true);
+      setRendered(null);
+      setRenderError('');
+      resetChecks();
       try {
+        const text = await readSaved();
+        if (seq !== renderSeq.current) return;
+        const customTitle = title?.trim() && title !== defaults.current.title;
+        const customDigest = digest?.trim() && digest !== defaults.current.digest;
         const result = await unwrap(
           window.mediadesk.publish.render({
-            projectId: activeProjectId,
-            themeId: theme,
-            ...(title === undefined || title.trim().length === 0 ? {} : { title }),
-            ...(digest === undefined || digest.trim().length === 0 ? {} : { digest }),
+            projectId: activeProjectId, themeId: theme, markdown: text,
+            ...(customTitle ? { title } : {}),
+            ...(customDigest ? { digest } : {}),
           }),
         );
-        setRendered(result);
-        if (wechatTitle.trim().length === 0) {
-          setWechatTitle(result.title);
-        }
-        if (wechatDigest.trim().length === 0) {
-          setWechatDigest(result.digest);
-        }
+        if (seq !== renderSeq.current) return;
+        await readSaved(text);
+        if (seq !== renderSeq.current) return;
+        if (!customTitle) defaults.current.title = result.title;
+        if (!customDigest) defaults.current.digest = result.digest;
+        setRenderError('');
+        setRendered({ ...result, source: text });
+        setWechatTitle((current) => current === (title ?? '') ? result.title : current);
+        setWechatDigest((current) => current === (digest ?? '') ? result.digest : current);
       } catch (error) {
-        toast.notify(errorMessage(error), 'error');
+        if (seq === renderSeq.current) setRenderError(errorMessage(error));
       } finally {
-        setBusy(null);
+        if (seq === renderSeq.current) setRendering(false);
       }
     },
-    [activeProjectId, wechatTitle, wechatDigest, toast],
+    [activeProjectId, readSaved, resetChecks],
   );
 
   useEffect(() => {
@@ -377,17 +536,17 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
         setMediaAssets([]);
       }
       await loadRecords();
-      await renderWechat(themeId);
+      // Rendering follows the current theme, never a previous project's defaults.
     })();
     // 项目切换时重建上下文；主题变化由独立 effect 处理。
   }, [activeProjectId, loadRecords]);
 
   useEffect(() => {
-    if (activeProjectId !== null && rendered !== null) {
-      void renderWechat(themeId);
+    if (activeProjectId !== null && themes.length) {
+      void renderWechat(themeId, wechatTitle, wechatDigest);
     }
     // 仅主题切换时重渲染，避免标题输入时每键一次 IPC。
-  }, [themeId]);
+  }, [themeId, themes, activeProjectId]);
 
   useEffect(() => {
     if (selectedRecord === null) {
@@ -399,7 +558,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
     setMetricsForm(metricsToForm(selectedRecord));
     setRecordNotes(selectedRecord.reviewNotes);
     setAnalysis(null);
-  }, [selectedRecordId]);
+  }, [selectedRecordId, selectedRecord?.reviewVersion, formEpoch]);
 
   const saveWechatConfig = async (): Promise<void> => {
     if (appIdInput.trim().length === 0 && appSecretInput.trim().length === 0) {
@@ -417,7 +576,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       setWechatInfo(info);
       setAppIdInput('');
       setAppSecretInput('');
-      toast.notify('公众号凭据已加密保存。', 'success');
+      toast.notify('公众号凭据已保存到本机。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     } finally {
@@ -470,112 +629,126 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
   };
 
   const exportHtml = async (): Promise<void> => {
-    if (activeProjectId === null) {
-      return;
-    }
+    if (!activeProjectId || busy || !wechatReady || !rendered) return;
     setBusy('export-html');
+    setWechatExport(null);
     try {
+      await readSaved(rendered.source);
       const result = await unwrap(
         window.mediadesk.publish.exportHtml({
-          projectId: activeProjectId,
-          themeId,
-          title: wechatTitle,
-          digest: wechatDigest,
+          projectId: activeProjectId, themeId, title: wechatTitle, digest: wechatDigest,
+          expectedScript: rendered.source,
         }),
       );
+      await readSaved(rendered.source);
       setWechatExport(result);
       toast.notify(`已导出：${result.htmlRelPath} 与 ${result.zipRelPath}`, 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      // The script could have changed after the browser's first version check.
+      if (mounted.current) await readSaved(rendered.source).catch(() => {});
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
   const copyRichText = async (): Promise<void> => {
-    if (rendered === null) {
-      return;
-    }
+    if (busy || !rendered || !wechatReady) return;
+    setBusy('copy');
     try {
+      await readSaved(rendered.source);
       const item = new ClipboardItem({
         'text/html': new Blob([rendered.html], { type: 'text/html' }),
         'text/plain': new Blob([rendered.plainText], { type: 'text/plain' }),
       });
       await navigator.clipboard.write([item]);
-      toast.notify('已复制富文本，可直接粘贴进公众号编辑器。', 'success');
+      if (mounted.current) toast.notify('已复制富文本，可直接粘贴进公众号编辑器。', 'success');
     } catch (error) {
-      toast.notify(`无法写入剪贴板：${errorMessage(error)}`, 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
   const pushDraft = async (): Promise<void> => {
-    if (activeProjectId === null) {
-      return;
-    }
+    if (!activeProjectId || busy || !canPush || !rendered) return;
+    if (!window.confirm(`将《${wechatTitle}》、摘要、封面和正文发送至公众号 ${wechatInfo?.appIdMasked} 的草稿箱？此操作不会自动发布。`)) return;
     setBusy('push');
     try {
+      await readSaved(rendered.source);
       const result = await unwrap(
         window.mediadesk.publish.pushDraft({
-          projectId: activeProjectId,
-          themeId,
-          title: wechatTitle,
-          digest: wechatDigest,
-          ...(coverAssetId.length === 0 ? {} : { coverAssetId }),
+          projectId: activeProjectId, themeId, title: wechatTitle, digest: wechatDigest,
+          coverAssetId, expectedScript: rendered.source,
         }),
       );
+      if (!mounted.current) return;
       toast.notify(`已推送公众号草稿：${result.mediaId}`, 'success');
       await loadRecords();
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
   const exportPlatform = async (): Promise<void> => {
-    if (activeProjectId === null) {
-      return;
-    }
+    if (!activeProjectId || busy || hasDraft || !platforms.some((item) => item.id === platformId)) return;
     setBusy('platform');
+    setPlatformResult(null);
+    resetChecks();
     try {
-      const result = await unwrap(
-        window.mediadesk.publish.exportPlatform(activeProjectId, platformId),
-      );
-      setPlatformResult(result);
+      const text = await readSaved();
+      const result = await unwrap(window.mediadesk.publish.exportPlatform(activeProjectId, platformId, text));
+      if (result.manifest.platform !== platformId) throw new Error('导出包与所选平台不一致，请重新生成。');
+      await readSaved(text);
+      setPlatformResult({ ...result, source: text });
       await loadRecords();
-      toast.notify(`已生成 ${result.manifest.label} 导出包。`, 'success');
+      if (mounted.current) toast.notify(`已生成 ${result.manifest.label} 导出包。`, 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (mounted.current && source.current !== null) await readSaved(source.current).catch(() => {});
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
   const copyPlatformText = async (): Promise<void> => {
-    if (platformResult === null) {
-      return;
-    }
+    if (busy || !platformResult || !previewReady) return;
     const text = `${platformResult.adaptation.title}\n\n${platformResult.adaptation.summary}\n\n${platformResult.adaptation.tags
       .map((tag) => `#${tag.replace(/^#/, '')}`)
       .join(' ')}`;
+    setBusy('copy');
     try {
+      await readSaved(platformResult.source);
       await navigator.clipboard.writeText(text);
-      toast.notify('已复制适配文案。', 'success');
+      if (mounted.current) toast.notify('已复制适配文案。', 'success');
     } catch (error) {
-      toast.notify(`无法写入剪贴板：${errorMessage(error)}`, 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
   const confirmPublished = async (): Promise<void> => {
-    if (publishModal === null) {
+    if (publishModal === null || busy) return;
+    if (!validPostLink(publishModal.url)) {
+      toast.notify('请填写有效的 http 或 https 发布链接，也可以留空。', 'error');
       return;
     }
+    const publishedAt = new Date(publishModal.at);
+    if (!Number.isFinite(publishedAt.getTime()) || publishedAt.getTime() > Date.now()) {
+      toast.notify('请填写实际发布时间，不能晚于当前时间。', 'error');
+      return;
+    }
+    setBusy('mark-published');
     try {
       await unwrap(
         window.mediadesk.publish.updateRecord(publishModal.recordId, {
+          expectedReviewVersion: records.find((row) => row.id === publishModal.recordId)?.reviewVersion,
           status: 'published',
           publishedUrl: publishModal.url.trim().length > 0 ? publishModal.url.trim() : null,
-          publishedAt: publishModal.at.length > 0 ? publishModal.at : null,
+          publishedAt: publishedAt.toISOString(),
         }),
       );
       setPublishModal(null);
@@ -583,100 +756,165 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       toast.notify('已标记为已发布。', 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
   const saveMetrics = async (): Promise<void> => {
-    if (selectedRecord === null) {
+    if (!selectedRecord || reviewBusy) return;
+    if (Object.values(metricsForm).some((v) => v.trim() && (!/^\d+$/.test(v.trim()) || !Number.isSafeInteger(Number(v))))) {
+      toast.notify('指标需为非负整数；没有数据请留空。', 'error');
       return;
     }
+    const metrics = {
+      views: toNumberOrUndefined(metricsForm.views),
+      likes: toNumberOrUndefined(metricsForm.likes),
+      favorites: toNumberOrUndefined(metricsForm.favorites),
+      comments: toNumberOrUndefined(metricsForm.comments),
+      shares: toNumberOrUndefined(metricsForm.shares),
+      followersGained: toNumberOrUndefined(metricsForm.followersGained),
+    };
+    setBusy('metrics');
     try {
-      await unwrap(
-        window.mediadesk.publish.updateRecord(selectedRecord.id, {
-          metrics: {
-            views: toNumberOrUndefined(metricsForm.views),
-            likes: toNumberOrUndefined(metricsForm.likes),
-            favorites: toNumberOrUndefined(metricsForm.favorites),
-            comments: toNumberOrUndefined(metricsForm.comments),
-            shares: toNumberOrUndefined(metricsForm.shares),
-            followersGained: toNumberOrUndefined(metricsForm.followersGained),
-          },
-          reviewNotes: recordNotes,
-        }),
-      );
-      await loadRecords();
-      toast.notify('数据与备注已保存。', 'success');
+      const row = await unwrap(window.mediadesk.publish.updateRecord(selectedRecord.id, {
+        expectedReviewVersion: selectedRecord.reviewVersion, metrics, reviewNotes: recordNotes,
+      }));
+      if (row.id !== selectedRecord.id || row.projectId !== selectedRecord.projectId) throw new Error('保存结果与当前记录不符。');
+      displaySaved(row);
+      if (mounted.current) toast.notify('数据与备注已保存。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (!mounted.current) return;
+      const latest = (await fetchRecords().catch(() => [])).find((r) => r.id === selectedRecord.id);
+      if (!mounted.current) return;
+      if (latest && latest.reviewNotes === recordNotes &&
+          (Object.keys(metrics) as (keyof MetricsForm)[]).every((key) => latest.metrics[key] === metrics[key])) {
+        displaySaved(latest);
+        toast.notify('已重新读取，当前记录已有这些数据。', 'info');
+      } else {
+        toast.notify(errorMessage(error), 'error');
+      }
+    } finally {
+      setBusy(null);
     }
   };
 
   const analyzeRecord = async (): Promise<void> => {
-    if (selectedRecord === null) {
-      return;
-    }
+    if (!selectedRecord || reviewBusy || reviewDirty) return;
     setBusy('analyze');
+    setAnalysis(null);
     try {
-      const result = await unwrap(window.mediadesk.publish.analyze(selectedRecord.id));
+      const result = await unwrap(window.mediadesk.publish.analyze(selectedRecord.id, selectedRecord.reviewVersion));
+      if (!mounted.current) return;
+      if (result.recordId !== selectedRecord.id || result.accountId !== (activeProject?.accountId ?? '')) {
+        throw new Error('项目或关联账号已变化，请重新打开项目核对。');
+      }
       setAnalysis(result);
       toast.notify('复盘分析完成。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
   const confirmReview = async (): Promise<void> => {
-    if (selectedRecord === null || analysis === null) {
-      return;
-    }
+    if (reviewBusy || reviewDirty || !activeProject?.accountId || !selectedRecord || !analysis ||
+      selectedRecord.projectId !== activeProject.id || analysis.recordId !== selectedRecord.id ||
+      analysis.accountId !== activeProject.accountId) return;
     setBusy('confirm');
     try {
-      await unwrap(window.mediadesk.publish.confirm(selectedRecord.id, analysis.rules));
-      await loadRecords();
-      toast.notify('复盘规律已写入账号手册。', 'success');
+      const owner = (await unwrap(window.mediadesk.accounts.list())).find((account) => account.id === analysis.accountId);
+      if (!mounted.current) return;
+      if (!owner) throw new Error('关联账号已不存在。请重新选择项目。');
+      const existing = new Set(owner.learnedNotes.split(/\r?\n/).map((line) => line.trim()));
+      const additions = analysis.rules.filter((rule) => !existing.has(rule));
+      if (!additions.length) {
+        toast.notify('这些规律已存在，未重复写入。', 'info');
+        return;
+      }
+      if (!window.confirm(`把这 ${additions.length} 条规律追加到「${owner.name}」的人设笔记？不会改变发布状态。\n\n${additions.join('\n')}`)) return;
+      const result = await unwrap(window.mediadesk.publish.appendReviewRules({
+        recordId: selectedRecord.id, projectId: activeProject.id, contextVersion: analysis.contextVersion,
+        accountId: owner.id, accountName: owner.name, expectedNotes: owner.learnedNotes,
+        rules: additions, confirmed: true,
+      }));
+      if (!mounted.current) return;
+      const message = result.added ? `已追加 ${result.added} 条规律到「${owner.name}」的人设笔记。` : '这些规律已存在，未重复写入。';
+      try {
+        await refreshAccounts();
+        toast.notify(message, result.added ? 'success' : 'info');
+      } catch {
+        toast.notify(`${message}账号列表刷新失败，请重新打开核对，无需重复写入。`, 'info');
+      }
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
     } finally {
       setBusy(null);
     }
   };
 
+  const startRegistration = () => {
+    registration.current = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+    setNewRecordAt(publicationTime());
+    setNewRecordUrl('');
+    setShowCreateRecord(true);
+  };
+
   const createRecord = async (): Promise<void> => {
-    if (activeProjectId === null) {
+    if (!activeProjectId || reviewBusy || !registration.current) return;
+    if (!validPostLink(newRecordUrl)) {
+      toast.notify('请填写有效的 http 或 https 发布链接，也可以留空。', 'error');
       return;
     }
+    const publishedAt = new Date(newRecordAt);
+    if (!Number.isFinite(publishedAt.getTime()) || publishedAt.getTime() > Date.now()) {
+      toast.notify('请填写实际发布时间，不能晚于当前时间。', 'error');
+      return;
+    }
+    setBusy('add-record');
     try {
-      await unwrap(
-        window.mediadesk.publish.createRecord({
-          projectId: activeProjectId,
-          platform: newRecordPlatform,
-          status: 'published',
-          publishedUrl: newRecordUrl.trim().length > 0 ? newRecordUrl.trim() : null,
-          publishedAt: new Date().toISOString(),
-        }),
-      );
+      const created = await unwrap(window.mediadesk.publish.createRecord({
+        projectId: activeProjectId, requestId: registration.current, platform: newRecordPlatform,
+        status: 'published', publishedUrl: newRecordUrl.trim() || null, publishedAt: publishedAt.toISOString(),
+      }));
+      if (!mounted.current || created.projectId !== activeProjectId) return;
+      displaySaved(created);
       setShowCreateRecord(false);
-      setNewRecordUrl('');
-      await loadRecords();
-      toast.notify('发布记录已添加。', 'success');
+      toast.notify('已登记发布记录。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      if (mounted.current) toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
     }
   };
 
+  const recordLabel = (record: PublishRecordDto): string => {
+    const platform = platforms.find((item) => item.id === record.platform)?.label ?? record.platform;
+    const labels: Record<string, string> = { exported: '已导出', published: '已发布', draft: '草稿' };
+    return `${platform} · ${labels[record.status] ?? record.status}`;
+  };
+
+  const hasManualMetadata = !wechatExport && (wechatTitle !== defaults.current.title || wechatDigest !== defaults.current.digest);
   const headerActions = (
-    <Button
+    <>
+    {projects.length > 0 && <select className="select publish-project" aria-label="选择发布项目" value={activeProjectId ?? ''} disabled={busy !== null}
+      onChange={(e) => {
+        if ((reviewDirty || previewStale || hasManualMetadata) && !window.confirm('当前项目还有未保存的编辑，确定切换项目吗？')) return;
+        setActiveProjectId(e.target.value);
+      }}>
+      <option value="" disabled>选择项目</option>
+      {projects.map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
+    </select>}
+    {activeProjectId && <Button
       variant="secondary"
       size="sm"
-      onClick={() => {
-        void loadRecords();
-      }}
+      disabled={reviewBusy} onClick={refreshRecords}
     >
       <Icon name="refresh" size={13} />
       刷新数据
-    </Button>
+    </Button>}
+    </>
   );
 
   if (activeProject === null) {
@@ -690,7 +928,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
           <EmptyState
             icon="share"
             title="尚未选择项目"
-            description="从工作台进入项目，或在下方直接选择。"
+            description={projects.length ? '下方显示最近项目，也可在右上角选择任何项目。' : '新建项目并准备好稿件后，就能预览、导出和复盘。'}
             action={
               <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
                 {projects.length === 0 ? (
@@ -730,11 +968,17 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
         }
         actions={headerActions}
       />
+      {configError && <div className="workflow-note is-warning" role="alert">
+        发布设置读取失败：{configError}<Button onClick={() => setRetryConfig((n) => n + 1)}>重试读取设置</Button>
+      </div>}
+      {hasDraft && <div className="workflow-note is-warning" role="status">此项目有尚未保存的文案。预览仅显示已保存版本，复制或导出前请先保存。
+        <Button size="sm" variant="secondary" onClick={() => setPage('shortcopy')}>返回保存文案</Button></div>}
+      {recordError && <div className="workflow-note is-warning" role="alert">{recordError}<Button disabled={reviewBusy} onClick={refreshRecords}>重试读取记录</Button></div>}
       <div className="publish-tabs">
         <button
           type="button"
           className={`chip${tab === 'wechat' ? ' is-on' : ''}`}
-          onClick={() => setTab('wechat')}
+          aria-pressed={tab === 'wechat'} onClick={() => setTab('wechat')}
         >
           公众号
         </button>
@@ -743,14 +987,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <button
               type="button"
               className={`chip${tab === 'platform' ? ' is-on' : ''}`}
-              onClick={() => setTab('platform')}
+              aria-pressed={tab === 'platform'} onClick={() => setTab('platform')}
             >
               多平台导出
             </button>
             <button
               type="button"
               className={`chip${tab === 'review' ? ' is-on' : ''}`}
-              onClick={() => setTab('review')}
+              aria-pressed={tab === 'review'} onClick={() => setTab('review')}
             >
               数据复盘
             </button>
@@ -760,10 +1004,11 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
 
       {tab === 'review' ? null : (
         <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-preflight">
-          <div className="card-body">
+          <details className="card-body">
+            <summary className="card-title">发布前检查 · 已完成 {preflight.filter((item) => item.status === 'ok').length}/{preflight.length}</summary>
             <div className="row-between">
-              <span className="card-title">发布终检</span>
-              <Button variant="secondary" size="sm" disabled={scanBusy} onClick={() => void runPreflightScan()}>
+              <span className="text-xs muted">检查标题、摘要和已保存文案。扫描仅提示部分风险，不替代人工审核。</span>
+              <Button variant="secondary" size="sm" disabled={scanBusy || rendering || busy !== null || hasDraft} onClick={() => void runPreflightScan()}>
                 {scanBusy ? '扫描中…' : '一键合规扫描'}
               </Button>
             </div>
@@ -792,8 +1037,9 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                     <label className="text-xs">
                       <input
                         type="checkbox"
-                        data-testid={`preflight-${item.key}`}
-                        checked={preflightChecks[item.key] === true}
+                        data-testid={`preflight-${item.key}`} aria-label={`确认${item.label}`}
+                        disabled={item.key === 'preview' && !previewReady}
+                        checked={preflightChecks[item.key] === true && (item.key !== 'preview' || previewReady)}
                         onChange={(event) => {
                           setPreflightChecks((current) => ({ ...current, [item.key]: event.target.checked }));
                         }}
@@ -804,15 +1050,16 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 </div>
               ))}
             </div>
-          </div>
+          </details>
         </section>
       )}
 
       {coldStartRecord !== null ? (
         <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-coldstart">
-          <div className="card-body">
+          <details className="card-body">
+            <summary className="card-title">发布后 2 小时 · 跟进清单</summary>
             <div className="row-between">
-              <span className="card-title">冷启动窗口（发布后 2 小时）</span>
+              <span className="text-xs muted">建议根据实际反馈调整</span>
               <span className="text-xs muted">
                 {coldStartRecord.projectTitle} · {coldStartRecord.platform}
               </span>
@@ -838,7 +1085,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 </label>
               ))}
             </div>
-          </div>
+          </details>
         </section>
       ) : null}
 
@@ -854,7 +1101,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                       key={theme.id}
                       type="button"
                       className={`chip${theme.id === themeId ? ' is-on' : ''}`}
-                      onClick={() => setThemeId(theme.id)}
+                      disabled={busy !== null} aria-pressed={theme.id === themeId} onClick={() => setThemeId(theme.id)}
                     >
                       {theme.label}
                     </button>
@@ -865,7 +1112,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <label className="field-label">文章标题</label>
                 <input
                   className="input"
-                  value={wechatTitle}
+                  aria-label="文章标题" value={wechatTitle} disabled={busy !== null}
                   onChange={(event) => setWechatTitle(event.target.value)}
                   placeholder="公众号标题"
                 />
@@ -875,7 +1122,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <textarea
                   className="textarea"
                   rows={3}
-                  value={wechatDigest}
+                  aria-label="摘要" value={wechatDigest} disabled={busy !== null}
                   onChange={(event) => setWechatDigest(event.target.value)}
                 />
               </div>
@@ -883,7 +1130,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={busy === 'titles'}
+                  disabled={busy !== null}
                   onClick={() => void suggestTitles()}
                 >
                   {busy === 'titles' ? '生成中…' : 'AI 生成 6 组标题'}
@@ -904,9 +1151,10 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={rendering || busy !== null}
                   onClick={() => void renderWechat(themeId, wechatTitle, wechatDigest)}
                 >
-                  刷新预览
+                  {rendering ? '预览中…' : '刷新预览'}
                 </Button>
               </div>
               {showFormulas ? (
@@ -915,7 +1163,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   <input
                     className="input"
                     data-testid="title-formula-topic"
-                    value={formulaTopic}
+                    aria-label="公式主题" value={formulaTopic}
                     placeholder="话题/关键词，如 手机卡顿清理"
                     onChange={(event) => setFormulaTopic(event.target.value)}
                   />
@@ -952,7 +1200,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                     <button
                       key={title}
                       type="button"
-                      className="title-variant"
+                      className="title-variant" disabled={busy !== null}
                       onClick={() => {
                         setWechatTitle(title);
                       }}
@@ -967,7 +1215,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <div className="row">
                   <select
                     className="select"
-                    value={coverAssetId}
+                    aria-label="文章封面" value={coverAssetId} disabled={busy !== null}
                     onChange={(event) => setCoverAssetId(event.target.value)}
                   >
                     <option value="">无封面</option>
@@ -980,7 +1228,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={busy === 'cover'}
+                    disabled={busy !== null}
                     onClick={() => void generateWechatCover()}
                   >
                     {busy === 'cover' ? '生成中…' : '生成 2.35:1'}
@@ -988,14 +1236,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 </div>
               </div>
               <div className="row" style={{ flexWrap: 'wrap' }}>
-                <Button variant="primary" size="sm" onClick={() => void copyRichText()}>
+                <Button variant="primary" size="sm" disabled={busy !== null || !wechatReady} onClick={() => void copyRichText()}>
                   复制富文本
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
                   data-testid="publish-export-html"
-                  disabled={busy === 'export-html'}
+                  disabled={busy !== null || !wechatReady}
                   onClick={() => void exportHtml()}
                 >
                   {busy === 'export-html' ? '导出中…' : '导出 HTML / ZIP'}
@@ -1004,25 +1252,27 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   variant="secondary"
                   size="sm"
                   data-testid="publish-push"
-                  disabled={busy === 'push'}
+                  disabled={busy !== null || !canPush}
                   onClick={() => void pushDraft()}
                 >
                   {busy === 'push' ? '推送中…' : '推送公众号草稿'}
                 </Button>
               </div>
+              {wechatReady && !canPush && <div className="field-hint">推送草稿需要先选择封面并配置公众号，复制和本地导出无需凭据。</div>}
               {wechatExport === null ? null : (
                 <div className="export-result">
                   <div className="text-xs">HTML：{wechatExport.htmlRelPath}</div>
                   <div className="text-xs">ZIP：{wechatExport.zipRelPath}</div>
+                  <div className="text-xs">标题与摘要已保存到导出包内的 article.json。</div>
                 </div>
               )}
               <div className="publish-divider" />
-              <div className="text-xs secondary">公众号官方凭据（safeStorage 加密）</div>
+              <div className="text-xs secondary">公众号官方凭据（保存在本机文件，请勿分享）</div>
               <div className="row">
                 <input
                   className="input"
                   data-testid="wechat-appid"
-                  value={appIdInput}
+                  aria-label="公众号 AppID" value={appIdInput}
                   placeholder={
                     wechatInfo?.appIdConfigured === true
                       ? `已配置：${wechatInfo.appIdMasked}`
@@ -1034,7 +1284,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   className="input"
                   data-testid="wechat-secret"
                   type="password"
-                  value={appSecretInput}
+                  aria-label="公众号 AppSecret" value={appSecretInput}
                   placeholder={
                     wechatInfo?.secretConfigured === true ? '已配置，输入可替换' : 'AppSecret'
                   }
@@ -1045,14 +1295,18 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 variant="secondary"
                 size="sm"
                 data-testid="wechat-save-config"
-                disabled={busy === 'wechat-config'}
+                disabled={busy !== null}
                 onClick={() => void saveWechatConfig()}
               >
                 保存公众号凭据
               </Button>
             </div>
             <div className="wechat-preview-wrap">
-              {rendered === null ? (
+              {renderError ? <div className="workflow-note is-warning" role="alert">{renderError}
+                <Button onClick={() => void renderWechat(themeId, wechatTitle, wechatDigest)}>重试预览</Button>
+              </div> : null}
+              {previewStale && <div className="workflow-note">标题、摘要或主题已修改，请刷新预览后核对。</div>}
+              {rendered === null ? (renderError || configError ? null :
                 <EmptyState icon="file" title="正在生成预览…" />
               ) : (
                 <iframe
@@ -1071,20 +1325,29 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
           <div className="publish-layout" data-testid="publish-platform">
             <div className="publish-config">
               <div className="field">
-                <label className="field-label">视频预检与首帧双封面</label>
+                <label className="field-label">项目视频检查</label>
                 <Button
                   variant="secondary"
                   size="sm"
                   data-testid="publish-prepare-video"
-                  disabled={busy === 'prepare-video'}
+                  disabled={busy !== null}
                   onClick={() => void prepareVideo()}
                 >
-                  {busy === 'prepare-video' ? '预检中…' : '导入视频并自动预检'}
+                  {busy === 'prepare-video' ? '检查中…' : '检查已导入视频'}
                 </Button>
                 <div className="field-hint">
-                  导入后立即用 ffprobe 读取时长/分辨率/帧率，并抽取首帧生成 1080×1920 与 1280×720
-                  双封面。
+                  读取当前项目已导入的视频和已知时长，不会导入文件或自动抽取封面。
                 </div>
+                {videoInventory && (
+                  <div className="platform-result" data-testid="publish-video-status" role="status">
+                    {!videoInventory.videos.length && '当前项目还没有视频，请先在剪辑与素材中导入。'}
+                    {videoInventory.videos.map((video) => (
+                      <div key={video.assetId}>
+                        {video.filename} · {typeof video.durationMs === 'number' ? `${(video.durationMs / 1000).toFixed(1)} 秒` : '时长未知'}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {publishVideo === null ? null : (
                   <div className="platform-result" data-testid="publish-video-status">
                     <div className="card-title">{publishVideo.asset.filename}</div>
@@ -1126,8 +1389,8 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                 <label className="field-label">目标平台</label>
                 <select
                   className="select"
-                  value={platformId}
-                  onChange={(event) => setPlatformId(event.target.value)}
+                  aria-label="目标平台" value={platformId}
+                  disabled={busy !== null} onChange={(event) => { setPlatformResult(null); setPlatformId(event.target.value); }}
                 >
                   {platforms.map((platform) => (
                     <option key={platform.id} value={platform.id}>
@@ -1136,15 +1399,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                   ))}
                 </select>
                 <div className="field-hint">
-                  由当前主力模型按平台字数与调性适配标题、简介、话题标签与封面建议，打包到 exports/
-                  下并生成 manifest 校验和。
+                  按平台字数上限在本地截取项目标题和已保存正文，附项目标签与已有封面，不调用模型，也不自动发布。
                 </div>
               </div>
               <Button
                 variant="primary"
                 size="sm"
                 data-testid="platform-generate"
-                disabled={busy === 'platform'}
+                disabled={busy !== null || hasDraft || !platforms.length}
                 onClick={() => void exportPlatform()}
               >
                 {busy === 'platform' ? '生成中…' : '生成适配导出包'}
@@ -1163,7 +1425,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                     {platformResult.manifest.checksum.slice(0, 12)}…
                   </div>
                   <div className="row" style={{ flexWrap: 'wrap' }}>
-                    <Button variant="secondary" size="sm" onClick={() => void copyPlatformText()}>
+                    <Button variant="secondary" size="sm" disabled={busy !== null || !previewReady} onClick={() => void copyPlatformText()}>
                       复制文案
                     </Button>
                     <Button
@@ -1187,7 +1449,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                         setPublishModal({
                           recordId: platformResult.recordId,
                           url: '',
-                          at: new Date().toISOString().slice(0, 10),
+                          at: publicationTime(),
                         });
                       }}
                     >
@@ -1202,7 +1464,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
               <EmptyState
                 icon="share"
                 title="合规导出说明"
-                description="导出包只包含适配文案、封面与拍摄资料，不做任何模拟点击或绕过平台反爬；发布动作由你在各平台官方客户端完成。"
+                description="生成后请逐项核对截取的标题、简介和标签。普通导出包仅包含文案、清单和可用封面，不含视频；请在官方客户端自行上传发布。"
               />
             </div>
           </div>
@@ -1213,7 +1475,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <div className="review-list">
               <div className="media-side-head">
                 <span className="text-xs secondary">发布记录 {records.length}</span>
-                <Button variant="ghost" size="sm" onClick={() => setShowCreateRecord(true)}>
+                <Button variant="ghost" size="sm" disabled={reviewBusy || reviewDirty || !platforms.length} onClick={startRegistration}>
                   添加记录
                 </Button>
               </div>
@@ -1229,13 +1491,18 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                       key={record.id}
                       type="button"
                       className={`review-item${record.id === selectedRecordId ? ' is-active' : ''}`}
-                      onClick={() => setSelectedRecordId(record.id)}
+                      aria-pressed={record.id === selectedRecordId}
+                      disabled={reviewBusy}
+                      onClick={() => {
+                        if (record.id === selectedRecordId) return;
+                        if (!reviewDirty || window.confirm('复盘数据还未保存，确定切换记录吗？')) setSelectedRecordId(record.id);
+                      }}
                     >
                       <span className="review-item-title">
                         {record.projectTitle || '未命名项目'}
                       </span>
                       <span className="review-item-meta">
-                        {record.platform} · {record.status} · {formatDateTime(record.updatedAt)}
+                        {recordLabel(record)} · {formatDateTime(record.updatedAt)}
                       </span>
                     </button>
                   ))
@@ -1257,7 +1524,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                         {selectedRecord.projectTitle || '未命名项目'}
                       </div>
                       <div className="text-xs muted">
-                        {selectedRecord.platform} · {selectedRecord.status}
+                        {recordLabel(selectedRecord)}
                         {selectedRecord.publishedUrl === null
                           ? ''
                           : ` · ${selectedRecord.publishedUrl}`}
@@ -1267,12 +1534,15 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                       variant="primary"
                       size="sm"
                       data-testid="review-analyze"
-                      disabled={busy === 'analyze'}
+                      disabled={reviewBusy || reviewDirty || !!recordError}
                       onClick={() => void analyzeRecord()}
                     >
                       {busy === 'analyze' ? '分析中…' : 'AI 复盘分析'}
                     </Button>
                   </div>
+                  {selectedRecord.status !== 'published' && <p className="workflow-note" role="status">
+                    这条记录尚未标记发布。保存指标、复盘或追加笔记都不会改变发布状态。
+                  </p>}
                   <div className="metrics-grid">
                     {(
                       [
@@ -1289,7 +1559,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                         <input
                           className="input"
                           inputMode="numeric"
-                          value={metricsForm[field]}
+                          aria-label={label} disabled={reviewBusy} value={metricsForm[field]}
                           onChange={(event) => {
                             setMetricsForm({ ...metricsForm, [field]: event.target.value });
                           }}
@@ -1302,29 +1572,31 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                     <textarea
                       className="textarea"
                       rows={3}
-                      value={recordNotes}
+                      disabled={reviewBusy} aria-label="复盘备注" value={recordNotes}
                       onChange={(event) => setRecordNotes(event.target.value)}
                     />
                   </div>
                   <div className="row">
-                    <Button variant="secondary" size="sm" onClick={() => void saveMetrics()}>
-                      保存数据
+                    <Button variant="secondary" size="sm" disabled={reviewBusy} onClick={() => void saveMetrics()}>
+                      {busy === 'metrics' ? '保存中…' : '保存数据'}
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
+                      disabled={reviewBusy || reviewDirty}
                       onClick={() => {
                         setPublishModal({
                           recordId: selectedRecord.id,
                           url: selectedRecord.publishedUrl ?? '',
-                          at: selectedRecord.publishedAt ?? new Date().toISOString().slice(0, 10),
+                          at: publicationTime(selectedRecord.publishedAt),
                         });
                       }}
                     >
                       填写发布链接
                     </Button>
                   </div>
-                  {analysis === null ? null : (
+                  {reviewDirty && <p role="status" className="workflow-note">数据还未保存，保存后可按最新记录复盘。</p>}
+                  {analysis === null || reviewDirty ? null : (
                     <div className="analysis-panel" data-testid="review-analysis">
                       <div className="text-sm">{analysis.summary}</div>
                       <div>
@@ -1347,10 +1619,10 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
                         variant="primary"
                         size="sm"
                         data-testid="review-confirm"
-                        disabled={busy === 'confirm'}
+                        disabled={reviewBusy || !!recordError || !activeProject.accountId || !analysis.rules.length}
                         onClick={() => void confirmReview()}
                       >
-                        {busy === 'confirm' ? '写入中…' : '写入账号手册'}
+                        {busy === 'confirm' ? '写入中…' : activeProject.accountId ? '写入账号人设笔记' : '此项目未关联账号'}
                       </Button>
                     </div>
                   )}
@@ -1369,14 +1641,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       {publishModal === null ? null : (
         <Modal
           title="标记为已发布"
-          onClose={() => setPublishModal(null)}
+          onClose={() => { if (!busy) setPublishModal(null); }}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setPublishModal(null)}>
+              <Button variant="ghost" disabled={busy !== null} onClick={() => setPublishModal(null)}>
                 取消
               </Button>
-              <Button variant="primary" onClick={() => void confirmPublished()}>
-                保存
+              <Button variant="primary" disabled={busy !== null} onClick={() => void confirmPublished()}>
+                {busy ? '保存中…' : '保存'}
               </Button>
             </>
           }
@@ -1385,7 +1657,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <label className="field-label">发布链接</label>
             <input
               className="input"
-              value={publishModal.url}
+              disabled={busy !== null} aria-label="发布链接" value={publishModal.url}
               placeholder="https://..."
               onChange={(event) => setPublishModal({ ...publishModal, url: event.target.value })}
             />
@@ -1394,7 +1666,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <label className="field-label">发布日期</label>
             <input
               className="input"
-              value={publishModal.at}
+              type="datetime-local" disabled={busy !== null} aria-label="发布日期" value={publishModal.at}
               onChange={(event) => setPublishModal({ ...publishModal, at: event.target.value })}
             />
           </div>
@@ -1404,14 +1676,14 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
       {showCreateRecord ? (
         <Modal
           title="添加发布记录"
-          onClose={() => setShowCreateRecord(false)}
+          onClose={() => { if (!busy) setShowCreateRecord(false); }}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setShowCreateRecord(false)}>
+              <Button variant="ghost" disabled={busy !== null} onClick={() => setShowCreateRecord(false)}>
                 取消
               </Button>
-              <Button variant="primary" onClick={() => void createRecord()}>
-                添加
+              <Button variant="primary" disabled={busy !== null} onClick={() => void createRecord()}>
+                {busy ? '添加中…' : '添加'}
               </Button>
             </>
           }
@@ -1420,7 +1692,7 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             <label className="field-label">平台</label>
             <select
               className="select"
-              value={newRecordPlatform}
+              disabled={busy !== null} aria-label="发布平台" value={newRecordPlatform}
               onChange={(event) => setNewRecordPlatform(event.target.value)}
             >
               {platforms.map((platform) => (
@@ -1431,10 +1703,16 @@ export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): Re
             </select>
           </div>
           <div className="field">
+            <label className="field-label">实际发布时间</label>
+            <input className="input" type="datetime-local" aria-label="实际发布时间" disabled={reviewBusy}
+              value={newRecordAt} onChange={(event) => setNewRecordAt(event.target.value)} />
+            <span className="field-hint">仅登记已经发布的作品，不会向平台发送内容。</span>
+          </div>
+          <div className="field">
             <label className="field-label">发布链接（可选）</label>
             <input
               className="input"
-              value={newRecordUrl}
+              disabled={busy !== null} aria-label="添加发布链接" value={newRecordUrl}
               onChange={(event) => setNewRecordUrl(event.target.value)}
             />
           </div>

@@ -56,4 +56,8 @@ var migrations = []migration{
 		version: 12,
 		sql:     "-- Migration v12: episode review root-cause loop (suggested cause, next action, closure)\nALTER TABLE episode_reviews ADD COLUMN root_cause TEXT NOT NULL DEFAULT '';\nALTER TABLE episode_reviews ADD COLUMN next_action TEXT NOT NULL DEFAULT '';\nALTER TABLE episode_reviews ADD COLUMN closed_at TEXT;",
 	},
+	{
+		version: 13,
+		sql:     "-- Migration v13: project edit timelines (transcript-driven cut list, subtitle style, render settings)\nCREATE TABLE IF NOT EXISTS edit_timelines (\n  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,\n  timeline_json TEXT NOT NULL,\n  revision INTEGER NOT NULL DEFAULT 1,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\nCREATE INDEX IF NOT EXISTS idx_edit_timelines_updated ON edit_timelines(updated_at DESC);",
+	},
 }

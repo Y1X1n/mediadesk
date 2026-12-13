@@ -211,15 +211,21 @@ func (d *ChromeCdpDriver) ensureBrowser(ctx context.Context) error {
 	liveMu.Lock()
 	liveDrivers[d] = true
 	liveMu.Unlock()
-	go d.readLoop()
+	go d.readLoop(conn)
 	return nil
 }
 
-func (d *ChromeCdpDriver) readLoop() {
+// Keep reading the connection this loop owns. Closing it or installing a
+// replacement must not redirect an old reader to a nil or unrelated socket.
+func (d *ChromeCdpDriver) readLoop(conn *websocket.Conn) {
 	for {
-		_, data, err := d.socket.Read(context.Background())
+		_, data, err := conn.Read(context.Background())
 		if err != nil {
 			d.mu.Lock()
+			if d.socket != conn {
+				d.mu.Unlock()
+				return
+			}
 			pending := d.pending
 			d.pending = map[int]*pendingCall{}
 			d.socket = nil
@@ -238,6 +244,10 @@ func (d *ChromeCdpDriver) readLoop() {
 			continue
 		}
 		d.mu.Lock()
+		if d.socket != conn {
+			d.mu.Unlock()
+			return
+		}
 		pending := d.pending[reply.ID]
 		delete(d.pending, reply.ID)
 		d.mu.Unlock()

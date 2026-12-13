@@ -181,6 +181,9 @@ func (s *Server) handleDeleteChannel(w http.ResponseWriter, args []json.RawMessa
 	writeOK(w, map[string]any{"deleted": true})
 }
 
+// Keep malformed historical dates out of charts and totals without rewriting the archive.
+const validSnapshotDate = `stat_date BETWEEN '0001-01-01' AND ? AND date(stat_date,'+0 days') = stat_date`
+
 func (s *Server) handleListSnapshots(w http.ResponseWriter, args []json.RawMessage) {
 	id := ""
 	if len(args) > 0 {
@@ -194,7 +197,8 @@ func (s *Server) handleListSnapshots(w http.ResponseWriter, args []json.RawMessa
 		}
 	}
 	rows, err := s.Store.DB.Query(
-		`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? ORDER BY stat_date DESC LIMIT ?`, id, limit)
+		`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND `+validSnapshotDate+
+			` ORDER BY stat_date DESC LIMIT ?`, id, store.LocalDateString(time.Now()), limit)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -219,50 +223,64 @@ func (s *Server) handleRecordSnapshot(w http.ResponseWriter, args []json.RawMess
 		s.writeErr(w, "ERR_NOT_FOUND", "渠道账号不存在。")
 		return
 	}
-	statDate := strField(obj, "statDate")
-	if statDate == "" {
-		statDate = store.LocalDateString(time.Now())
-	}
-	var existing *Snapshot
-	row := s.Store.DB.QueryRow(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND stat_date = ?`, channelID, statDate)
-	if sn, err := scanSnapshot(row); err == nil {
-		existing = &sn
-	}
-	pick := func(key string, current *int64) any {
-		if v, ok := obj[key]; ok {
-			return v
+	today := store.LocalDateString(time.Now())
+	statDate := today
+	if _, provided := obj["statDate"]; provided {
+		statDate = strField(obj, "statDate")
+		d, err := time.Parse(time.DateOnly, statDate)
+		if err != nil || d.Year() < 1 || statDate > today {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "请填写有效日期（YYYY-MM-DD），不能晚于今天。")
+			return
 		}
-		if current == nil {
-			return nil
+	}
+	values := make(map[string]int64)
+	for _, key := range []string{"followers", "newFollowers", "reads", "plays"} {
+		if obj[key] == nil {
+			continue
 		}
-		return *current
+		v, ok := obj[key].(float64)
+		if !ok || v < 0 || v > 1<<53-1 || float64(int64(v)) != v {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "指标必须为非负安全整数。")
+			return
+		}
+		values[key] = int64(v)
 	}
-	now := store.NowISO()
-	id := newUUID()
-	if existing != nil {
-		id = existing.ID
+	if len(values) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请填写至少一个指标。")
+		return
 	}
-	_, err := s.Store.DB.Exec(
-		`INSERT INTO channel_daily_snapshots (id, channel_account_id, stat_date, followers, new_followers, reads, plays, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(channel_account_id, stat_date) DO UPDATE SET
-		   followers = excluded.followers, new_followers = excluded.new_followers,
-		   reads = excluded.reads, plays = excluded.plays`,
-		id, channelID, statDate,
-		pick("followers", existingFollowers(existing)),
-		pick("newFollowers", existingNewFollowers(existing)),
-		pick("reads", existingReads(existing)),
-		pick("plays", existingPlays(existing)),
-		now)
+
+	tx, err := s.Store.DB.Begin()
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	if v, ok := obj["followers"]; ok && v != nil {
-		_, _ = s.Store.DB.Exec(`UPDATE channel_accounts SET followers = ?, updated_at = ? WHERE id = ?`, v, now, channelID)
-	}
-	sn, err := scanSnapshot(s.Store.DB.QueryRow(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND stat_date = ?`, channelID, statDate))
+	defer tx.Rollback()
+	now := store.NowISO()
+	// Merge only the supplied fields, including an explicit zero. A second
+	// same-day entry must not erase other metrics or race a read/modify/write.
+	sn, err := scanSnapshot(tx.QueryRow(
+		`INSERT INTO channel_daily_snapshots (id, channel_account_id, stat_date, followers, new_followers, reads, plays, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(channel_account_id, stat_date) DO UPDATE SET
+		   followers = COALESCE(excluded.followers, followers),
+		   new_followers = COALESCE(excluded.new_followers, new_followers),
+		   reads = COALESCE(excluded.reads, reads),
+		   plays = COALESCE(excluded.plays, plays)
+		 RETURNING `+snapshotColumns,
+		newUUID(), channelID, statDate, obj["followers"], obj["newFollowers"], obj["reads"], obj["plays"], now))
 	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	// A backfill is a historical fact, not a new current account reading.
+	if followers, ok := values["followers"]; ok && statDate == today {
+		if _, err := tx.Exec(`UPDATE channel_accounts SET followers = ?, updated_at = ? WHERE id = ?`, followers, now, channelID); err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -299,6 +317,50 @@ type channelWithLatest struct {
 	Latest *Snapshot `json:"latest"`
 }
 
+// Latest remains a real single-day snapshot. Card totals independently use
+// the most recent observation of each metric, so a reads-only day cannot mask
+// a known follower or play count. This is a read-time view, not a migration.
+func (s *Server) channelSnapshotSummary(ch Channel, today string) (channelWithLatest, error) {
+	out := channelWithLatest{Channel: ch}
+	rows, err := s.Store.DB.Query(`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? AND `+validSnapshotDate+` ORDER BY stat_date DESC`, ch.ID, today)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	var followers, reads, plays *int64
+	for rows.Next() {
+		sn, err := scanSnapshot(rows)
+		if err != nil {
+			return out, err
+		}
+		if out.Latest == nil {
+			out.Latest = &sn
+		}
+		if followers == nil {
+			followers = sn.Followers
+		}
+		if reads == nil {
+			reads = sn.Reads
+		}
+		if plays == nil {
+			plays = sn.Plays
+		}
+		if followers != nil && reads != nil && plays != nil {
+			break
+		}
+	}
+	if followers != nil {
+		out.Followers = followers
+	}
+	if reads != nil {
+		out.TotalReads = reads
+	}
+	if plays != nil {
+		out.TotalPlays = plays
+	}
+	return out, rows.Err()
+}
+
 func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 	metric := "followers"
 	if len(args) > 0 {
@@ -324,7 +386,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 		dates = append(dates, store.LocalDateString(now.AddDate(0, 0, -i)))
 	}
 	rows, err := s.Store.DB.Query(
-		`SELECT stat_date, SUM(`+column+`) FROM channel_daily_snapshots WHERE stat_date >= ? GROUP BY stat_date`, dates[0])
+		`SELECT stat_date, SUM(`+column+`) FROM channel_daily_snapshots WHERE stat_date >= ? AND `+validSnapshotDate+` GROUP BY stat_date`, dates[0], dates[len(dates)-1])
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -341,6 +403,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 		valueByDate[date] = scanNullableInt(value)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		s.writeErr(w, "ERR_DB", "趋势数据读取失败。")
+		return
+	}
 	series := []map[string]any{}
 	for _, date := range dates {
 		series = append(series, map[string]any{"date": date, "value": valueByDate[date]})
@@ -353,17 +419,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 	withLatest := []channelWithLatest{}
 	var totalFollowers *int64
 	for _, ch := range channels {
-		var latest *Snapshot
-		sn, err := scanSnapshot(s.Store.DB.QueryRow(
-			`SELECT `+snapshotColumns+` FROM channel_daily_snapshots WHERE channel_account_id = ? ORDER BY stat_date DESC LIMIT 1`, ch.ID))
-		if err == nil {
-			latest = &sn
+		summary, err := s.channelSnapshotSummary(ch, dates[len(dates)-1])
+		if err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
 		}
-		withLatest = append(withLatest, channelWithLatest{Channel: ch, Latest: latest})
-		followersValue := ch.Followers
-		if latest != nil && latest.Followers != nil {
-			followersValue = latest.Followers
-		}
+		withLatest = append(withLatest, summary)
+		followersValue := summary.Followers
 		if followersValue != nil {
 			if totalFollowers == nil {
 				v := *followersValue
@@ -374,29 +436,47 @@ func (s *Server) handleOverview(w http.ResponseWriter, args []json.RawMessage) {
 		}
 	}
 	recentProjects := []map[string]any{}
-	prows, _ := s.Store.DB.Query(`SELECT id, title, stage, updated_at FROM projects ORDER BY updated_at DESC LIMIT 5`)
-	if prows != nil {
-		for prows.Next() {
-			var id, title, stage, updated string
-			if prows.Scan(&id, &title, &stage, &updated) == nil {
-				recentProjects = append(recentProjects, map[string]any{"id": id, "title": title, "stage": stage, "updatedAt": updated})
-			}
+	prows, err := s.Store.DB.Query(`SELECT id, title, stage, updated_at FROM projects ORDER BY updated_at DESC LIMIT 5`)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", "近期项目读取失败。")
+		return
+	}
+	for prows.Next() {
+		var id, title, stage, updated string
+		if err := prows.Scan(&id, &title, &stage, &updated); err != nil {
+			prows.Close()
+			s.writeErr(w, "ERR_DB", "近期项目数据不完整。")
+			return
 		}
-		prows.Close()
+		recentProjects = append(recentProjects, map[string]any{"id": id, "title": title, "stage": stage, "updatedAt": updated})
+	}
+	prows.Close()
+	if prows.Err() != nil {
+		s.writeErr(w, "ERR_DB", "近期项目读取失败。")
+		return
 	}
 	recentPublishes := []map[string]any{}
-	prrows, _ := s.Store.DB.Query(
-		`SELECT pr.id, p.title, pr.platform, pr.status, pr.updated_at FROM publish_records pr JOIN projects p ON p.id = pr.project_id ORDER BY pr.updated_at DESC LIMIT 5`)
-	if prrows != nil {
-		for prrows.Next() {
-			var id, title, platform, status, updated string
-			if prrows.Scan(&id, &title, &platform, &status, &updated) == nil {
-				recentPublishes = append(recentPublishes, map[string]any{
-					"id": id, "title": title, "platform": platform, "status": status, "updatedAt": updated,
-				})
-			}
+	prrows, err := s.Store.DB.Query(
+		`SELECT pr.id, pr.project_id, p.title, pr.platform, pr.status, pr.updated_at FROM publish_records pr JOIN projects p ON p.id = pr.project_id ORDER BY pr.updated_at DESC LIMIT 5`)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", "发布动态读取失败。")
+		return
+	}
+	for prrows.Next() {
+		var id, projectID, title, platform, status, updated string
+		if err := prrows.Scan(&id, &projectID, &title, &platform, &status, &updated); err != nil {
+			prrows.Close()
+			s.writeErr(w, "ERR_DB", "发布数据不完整。")
+			return
 		}
-		prrows.Close()
+		recentPublishes = append(recentPublishes, map[string]any{
+			"id": id, "projectId": projectID, "title": title, "platform": platform, "status": status, "updatedAt": updated,
+		})
+	}
+	prrows.Close()
+	if prrows.Err() != nil {
+		s.writeErr(w, "ERR_DB", "发布动态读取失败。")
+		return
 	}
 	writeOK(w, map[string]any{
 		"metric": metric, "rangeDays": rangeDays,

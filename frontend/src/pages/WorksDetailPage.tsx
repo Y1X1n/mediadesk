@@ -1,5 +1,6 @@
+import '../styles/workflows.css';
 import type { ReactNode } from 'react';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ChannelWorkDto as WorkRow, WorkSnapshotDto } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
@@ -23,13 +24,17 @@ export function WorksDetailPage(): ReactNode {
   const toast = useToast();
   const [works, setWorks] = useState<WorkRow[]>([]);
   const [keyword, setKeyword] = useState('');
+  const request = useRef(0);
+  const [applied, setApplied] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [trend, setTrend] = useState<Record<string, WorkSnapshotDto[]>>({});
+  const [loadingTrends, setLoadingTrends] = useState<Record<string, boolean>>({});
 
   const load = useCallback(
     async (nextKeyword: string): Promise<void> => {
       if (worksChannel === null) return;
+      const id = ++request.current;
       setBusy(true);
       setMessage('');
       try {
@@ -40,15 +45,20 @@ export function WorksDetailPage(): ReactNode {
             limit: 500,
           }),
         );
+        if (id !== request.current) return;
+        setTrend({});
+        setLoadingTrends({});
+        setApplied(nextKeyword.trim());
         setWorks(rows ?? []);
         if (!rows || rows.length === 0) {
-          setMessage('暂无已采集作品。先在采集弹窗完成一次采集，作品明细会出现在这里。');
+          setMessage(nextKeyword.trim() ? '试试较短的关键词，或清空搜索。' : '在账号数据页采集作品后，就能查看表现趋势。');
         }
       } catch (e) {
+        if (id !== request.current) return;
         setMessage(errorMessage(e));
         toast.notify(errorMessage(e), 'error');
       } finally {
-        setBusy(false);
+        if (request.current === id) setBusy(false);
       }
     },
     [worksChannel, toast],
@@ -58,11 +68,13 @@ export function WorksDetailPage(): ReactNode {
     setKeyword('');
     setTrend({});
     void load('');
+    return () => { ++request.current; };
   }, [load]);
 
   async function showTrend(work: WorkRow): Promise<void> {
     if (worksChannel === null || !work.platformItemId) return;
     const key = work.platformItemId;
+    if (loadingTrends[key]) return;
     if (trend[key]) {
       setTrend((prev) => {
         const next = { ...prev };
@@ -71,13 +83,17 @@ export function WorksDetailPage(): ReactNode {
       });
       return;
     }
+    const id = request.current;
+    setLoadingTrends((current) => ({ ...current, [key]: true }));
     try {
       const snaps = await unwrap(
         window.mediadesk.analytics.workSnapshots({ channelId: worksChannel.id, itemId: key }),
       );
-      setTrend((prev) => ({ ...prev, [key]: snaps ?? [] }));
+      if (id === request.current) setTrend((prev) => ({ ...prev, [key]: snaps ?? [] }));
     } catch (e) {
-      toast.notify(errorMessage(e), 'error');
+      if (id === request.current) toast.notify(errorMessage(e), 'error');
+    } finally {
+      setLoadingTrends((current) => ({ ...current, [key]: false }));
     }
   }
 
@@ -122,27 +138,29 @@ export function WorksDetailPage(): ReactNode {
       <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
         <div className="row" style={{ marginBottom: 12 }}>
           <input
-            className="text-input"
+            className="input" type="search" aria-label="搜索作品标题"
             placeholder="搜索作品标题…"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void load(keyword);
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat && !busy) void load(keyword.trim());
             }}
           />
           <Button size="sm" disabled={busy} onClick={() => void load(keyword)}>
             {busy ? '加载中…' : '搜索'}
           </Button>
-          <span className="text-xs muted">共 {works.length} 条</span>
+          {(keyword || applied) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => {setKeyword(''); void load('');}}>清空搜索</Button>}
+          <span role="status" className="text-xs muted">{applied ? `“${applied}” · ` : ''}共 {works.length} 条</span>
         </div>
-        {message && <p role="status">{message}</p>}
+        {message && works.length > 0 && <p role="status">{message}</p>}
         {works.length === 0 && !busy ? (
           <EmptyState
             icon="film"
-            title="暂无作品"
+            title={applied ? '没有符合条件的作品' : '暂无作品'}
             description={message || '先在账号数据页完成一次采集，作品会出现在这里。'}
           />
         ) : (
+          <div className="works-table" role="region" aria-label="作品表现，可横向滚动" tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -162,6 +180,7 @@ export function WorksDetailPage(): ReactNode {
                 const duration =
                   typeof work.extra?.durationSec === 'number' ? ` · ${work.extra.durationSec}s` : '';
                 const trendSnaps = work.platformItemId ? trend[work.platformItemId] : undefined;
+                const waiting = !!work.platformItemId && !!loadingTrends[work.platformItemId];
                 const tier = outlierTier(work.outlierScore);
                 return (
                   <Fragment key={work.id}>
@@ -209,8 +228,9 @@ export function WorksDetailPage(): ReactNode {
                       <td>{num(work.collects)}</td>
                       <td>{num(work.shares)}</td>
                       <td>
-                        <Button size="sm" variant="ghost" onClick={() => void showTrend(work)}>
-                          {trendSnaps ? '收起' : '查看'}
+                        <Button size="sm" variant="ghost" aria-label={`${!work.platformItemId ? '无标识' : trendSnaps ? '收起' : '查看'}${work.title}趋势`}
+                          aria-expanded={!!trendSnaps} disabled={!work.platformItemId || waiting} onClick={() => void showTrend(work)}>
+                          {waiting ? '读取中…' : trendSnaps ? '收起' : '查看'}
                         </Button>
                       </td>
                     </tr>
@@ -251,6 +271,7 @@ export function WorksDetailPage(): ReactNode {
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

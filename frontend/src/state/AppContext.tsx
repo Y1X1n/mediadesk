@@ -8,6 +8,7 @@ import type {
   ProjectDto,
   ProjectStage,
 } from '../shared/types';
+import { bindScriptDrafts } from '../lib/scriptDraft';
 import { errorMessage, unwrap } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
 
@@ -33,12 +34,35 @@ export type PageKey =
   | 'cards'
   | 'works';
 
+export interface ScriptDraft {
+  manual?: boolean;
+  content: string | null;
+  updatedAt: string | null;
+  base: string;
+  previous: string[];
+}
+
+interface WorkspaceView {
+  query: string;
+  order: 'recent' | 'title' | 'length';
+  view: 'board' | 'list';
+  moving: string | null;
+  movedId: string | null;
+}
+
 interface AppContextValue {
+  newProjectOpen: boolean;
+  setNewProjectOpen: (open: boolean) => void;
+  scriptDrafts: React.RefObject<Map<string, ScriptDraft>>;
   page: PageKey;
   setPage: (page: PageKey) => void;
   accounts: AccountDto[];
   projects: ProjectDto[];
   visibleProjects: ProjectDto[];
+  workspaceView: WorkspaceView;
+  updateWorkspaceView: (change: Partial<WorkspaceView>) => void;
+  projectLoadError: string | null;
+  recordProjectMutation: (change: ProjectDto | { deletedId: string }) => void;
   catalog: ModelCatalogDto | null;
   info: AppInfoDto | null;
   loading: boolean;
@@ -68,6 +92,16 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const toast = useToast();
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  // Manual drafts can also survive a refresh in the same window.
+  const scriptDrafts = useRef(new Map<string, ScriptDraft>());
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent): void => {
+      if (scriptDrafts.current.size) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
   const [page, setPage] = useState<PageKey>('home');
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
@@ -80,8 +114,25 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [pendingBreakdownRefId, setPendingBreakdownRefId] = useState<string | null>(null);
   const [worksChannel, setWorksChannel] = useState<{ id: string; name: string } | null>(null);
 
+  useEffect(() => {
+    const workspace = info?.engine.workspaceRoot;
+    if (workspace && !loading) bindScriptDrafts(scriptDrafts.current, workspace, projects);
+  }, [info, loading, projects]);
+
   const accountsSeq = useRef(0);
   const projectsSeq = useRef(0);
+  // Keep search/view state in this window only, never copy a query to disk.
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>({
+    query: '',
+    order: 'recent',
+    view: 'board',
+    moving: null,
+    movedId: null,
+  });
+  const updateWorkspaceView = (change: Partial<WorkspaceView>): void => {
+    setWorkspaceView((current) => ({ ...current, ...change }));
+  };
+  const [projectLoadError, setProjectLoadError] = useState<string | null>(null);
   const catalogSeq = useRef(0);
   const infoSeq = useRef(0);
 
@@ -95,10 +146,28 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
 
   const refreshProjects = useCallback(async () => {
     const seq = ++projectsSeq.current;
-    const list = await unwrap(window.mediadesk.projects.list());
-    if (seq === projectsSeq.current) {
-      setProjects(list);
+    try {
+      const list = await unwrap(window.mediadesk.projects.list());
+      if (seq === projectsSeq.current) {
+        setProjects(list);
+        setProjectLoadError(null);
+      }
+    } catch (error) {
+      if (seq !== projectsSeq.current) return;
+      setProjectLoadError(errorMessage(error));
+      throw error;
     }
+  }, []);
+
+  // The write receipt is authoritative, even if the following list request
+  // fails. An older, slower list must not undo a committed change.
+  const recordProjectMutation = useCallback((change: ProjectDto | { deletedId: string }) => {
+    ++projectsSeq.current;
+    setProjects((current) =>
+      'deletedId' in change
+        ? current.filter((project) => project.id !== change.deletedId)
+        : [change, ...current.filter((project) => project.id !== change.id)],
+    );
   }, []);
 
   const refreshCatalog = useCallback(async () => {
@@ -165,6 +234,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
 
   const setProjectStage = useCallback(async (projectId: string, stage: ProjectStage) => {
     const updated = await unwrap(window.mediadesk.projects.updateStage(projectId, stage));
+    ++projectsSeq.current;
     setProjects((current) =>
       current.map((project) => (project.id === projectId ? updated : project)),
     );
@@ -187,6 +257,13 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         accounts,
         projects,
         visibleProjects,
+        workspaceView,
+        updateWorkspaceView,
+        projectLoadError,
+        recordProjectMutation,
+        newProjectOpen,
+        setNewProjectOpen,
+        scriptDrafts,
         catalog,
         info,
         loading,
