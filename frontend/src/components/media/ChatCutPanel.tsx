@@ -1,110 +1,42 @@
-import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type {
-  CleanOptionsDto,
-  EditTimelineDto,
   MediaAssetDto,
-  RenderJobDto,
-  RenderSettingsDto,
-  SubtitleStyleDto,
   TimelinePresetsDto,
-  TimelineViewDto,
   TranscriptCueDto,
+  CleanOptionsDto,
+  SubtitleStyleDto,
+  RenderSettingsDto,
 } from '../../shared/types';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Icon } from '../Icons';
-import { useToast } from '../ui/Toast';
-import { errorMessage, unwrap } from '../../lib/api';
+import { DeliveryShelf } from './DeliveryShelf';
+import { unwrap } from '../../lib/api';
+import { CutPreview } from './CutPreview';
+import { formatClock, running, useTimeline } from './useTimeline';
+import './chatcut.css';
 
-interface ChatCutPanelProps {
+interface Props {
   projectId: string;
   assets: MediaAssetDto[];
+  selectedId: string | null;
+  selectAsset: (id: string) => void;
+  editSubtitles: (id: string) => void;
+  importMedia: () => void;
+  canRender: boolean | null;
+  onBusy: (busy: boolean) => void;
 }
 
-const DEFAULT_STYLE: SubtitleStyleDto = {
-  preset: 'default',
-  fontFamily: '',
-  fontSize: 60,
-  primaryColor: '#FFFFFF',
-  outlineColor: '#000000',
-  backColor: '#00000000',
-  outlineWidth: 4,
-  shadow: 1,
-  bold: false,
-  position: 'bottom',
-  marginV: 56,
+const PANES = {
+  text: '转写稿',
+  clean: '智能清理',
+  style: '字幕样式',
+  cuts: '剪辑点',
+  export: '导出',
 };
-
-const DEFAULT_CLEAN: CleanOptionsDto = {
-  removeFillers: true,
-  fillerWords: ['嗯', '啊', '呃', '额', '那个', '就是', 'um', 'uh'],
-  fillerPaddingMs: 60,
-  removeSilence: true,
-  silenceThresholdDb: -35,
-  silenceMinDurationMs: 450,
-  silencePaddingMs: 120,
-  cutPaddingMs: 60,
-  joinGapMs: 80,
-  minClipMs: 180,
-};
-
-const DEFAULT_RENDER: RenderSettingsDto = {
-  width: 1920,
-  height: 1080,
-  fps: 30,
-  crf: 20,
-  preset: 'veryfast',
-  burnSubtitles: true,
-};
-
-const RESOLUTIONS = [
-  { value: '1920x1080', label: '1080p 横屏 · 1920×1080' },
-  { value: '1280x720', label: '720p 横屏 · 1280×720' },
-  { value: '1080x1920', label: '1080p 竖屏 · 1080×1920' },
-  { value: '720x1280', label: '720p 竖屏 · 720×1280' },
-];
-
-const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow'];
-
-function pad(value: number, length = 2): string {
-  return String(value).padStart(length, '0');
-}
-
-function formatClock(ms: number): string {
-  const clamped = Math.max(0, Math.round(ms));
-  const minutes = Math.floor(clamped / 60_000);
-  const seconds = Math.floor((clamped % 60_000) / 1000);
-  return `${pad(minutes)}:${pad(seconds)}.${pad(clamped % 1000, 3)}`;
-}
-
-function formatDuration(ms: number): string {
-  const seconds = ms / 1000;
-  if (seconds < 60) {
-    return `${seconds.toFixed(2)} 秒`;
-  }
-  return `${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`;
-}
-
-function mediaFileUrl(projectId: string, relPath: string): string {
-  const encoded = relPath
-    .split('/')
-    .filter((part) => part.length > 0)
-    .map((part) => encodeURIComponent(part))
-    .join('/');
-  return `/project-media/${encodeURIComponent(projectId)}/${encoded}`;
-}
-
-function parseFillerWords(input: string): string[] {
-  // Do not split on whitespace: multi-word fillers such as "you know" are
-  // valid entries. Commas/顿号/newlines are the separators.
-  return input
-    .split(/[,，、\r\n]+/)
-    .map((word) => word.trim())
-    .filter((word) => word.length > 0);
-}
-
-const JOB_LABELS: Record<string, string> = {
+type Pane = keyof typeof PANES;
+const JOB_LABELS = {
   queued: '排队中',
   running: '渲染中',
   cancelling: '正在取消',
@@ -112,888 +44,852 @@ const JOB_LABELS: Record<string, string> = {
   failed: '渲染失败',
   cancelled: '已取消',
 };
+const RESOLUTIONS = ['1920x1080', '1280x720', '1080x1920', '720x1280'];
+const SPEEDS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow'];
+const num = (value: string, min: number, max: number) =>
+  Math.max(min, Math.min(max, Math.round(Number(value) || 0)));
+const words = (value: string) =>
+  value
+    .split(/[,，、\r\n]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 
-export function ChatCutPanel({ projectId, assets }: ChatCutPanelProps): ReactNode {
-  const toast = useToast();
-  const [view, setView] = useState<TimelineViewDto | null>(null);
-  const [presets, setPresets] = useState<TimelinePresetsDto | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [sourceAssetId, setSourceAssetId] = useState('');
-  const [cueTexts, setCueTexts] = useState<Record<string, string>>({});
-  const [selection, setSelection] = useState<{ cueId: string; start: number; end: number } | null>(
-    null,
+function Numeric({
+  label,
+  value,
+  min,
+  max,
+  update,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  update: (n: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label>
+      {label}
+      <input
+        className="input"
+        type="number"
+        value={draft ?? value}
+        min={min}
+        max={max}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft !== null && draft !== '') update(num(draft, min, max));
+          setDraft(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
+        }}
+      />
+    </label>
   );
-  const [fillerWordsInput, setFillerWordsInput] = useState(DEFAULT_CLEAN.fillerWords.join('，'));
-  const [clean, setClean] = useState<CleanOptionsDto>(DEFAULT_CLEAN);
-  const [style, setStyle] = useState<SubtitleStyleDto>(DEFAULT_STYLE);
-  const [resolution, setResolution] = useState('1920x1080');
-  const [preset, setPreset] = useState(DEFAULT_RENDER.preset);
-  const [burnSubtitles, setBurnSubtitles] = useState(true);
-  const [outputName, setOutputName] = useState('chatcut');
-  const [job, setJob] = useState<RenderJobDto | null>(null);
-  const [exportedSrt, setExportedSrt] = useState<{ relPath: string; fileName: string } | null>(null);
-  const pollRef = useRef<number | null>(null);
+}
 
-  const applyView = useCallback((next: TimelineViewDto) => {
-    setView(next);
-    setClean(next.timeline.cleanOptions);
-    setStyle(next.timeline.subtitleStyle);
-    setFillerWordsInput(next.timeline.cleanOptions.fillerWords.join('，'));
-    setCueTexts(
-      Object.fromEntries(next.timeline.cues.map((cue) => [cue.id, cue.text])) as Record<
-        string,
-        string
-      >,
-    );
-    setSelection(null);
-    setResolution(`${next.timeline.render.width}x${next.timeline.render.height}`);
-    setPreset(next.timeline.render.preset);
-    setBurnSubtitles(next.timeline.render.burnSubtitles);
-    setSourceAssetId(next.timeline.primaryAssetId);
-  }, []);
-
-  const loadTimeline = useCallback(async () => {
-    if (projectId === '') {
-      setView(null);
-      return;
-    }
-    setLoading(true);
-    try {
-      const next = await unwrap(window.mediadesk.timeline.get(projectId));
-      applyView(next);
-      try {
-        const current = await unwrap(window.mediadesk.timeline.renderStatus({ projectId }));
-        setJob(current);
-      } catch {
-        setJob(null);
-      }
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [applyView, projectId, toast]);
-
-  useEffect(() => {
-    setJob(null);
-    setExportedSrt(null);
-    void loadTimeline();
-  }, [loadTimeline]);
-
-  useEffect(() => {
-    if (presets !== null) {
-      return;
-    }
-    void (async () => {
-      try {
-        const next = await unwrap(window.mediadesk.timeline.presets());
-        setPresets(next);
-      } catch {
-        // 预设加载失败不阻塞主流程，使用本地默认值。
-      }
-    })();
-  }, [presets]);
-
-  useEffect(() => {
-    if (job === null || job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
-      if (pollRef.current !== null) {
-        window.clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-      return;
-    }
-    if (pollRef.current !== null) {
-      return;
-    }
-    pollRef.current = window.setInterval(() => {
-      void (async () => {
-        try {
-          const next = await unwrap(window.mediadesk.timeline.renderStatus({ jobId: job.id }));
-          setJob(next);
-        } catch {
-          // 轮询失败保留上一次进度，下次再试。
-        }
-      })();
-    }, 700);
-    return () => {
-      if (pollRef.current !== null) {
-        window.clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-    };
-  }, [job]);
-
-  const mediaAssets = useMemo(
-    () => assets.filter((asset) => asset.kind === 'video' || asset.kind === 'audio'),
+export function ChatCutPanel({
+  projectId,
+  assets,
+  selectedId,
+  selectAsset,
+  editSubtitles,
+  importMedia,
+  canRender,
+  onBusy,
+}: Props): ReactNode {
+  const op = useTimeline(projectId);
+  const { view, timeline: t, job, locked, busy, conflict } = op;
+  const [pane, setPane] = useState<Pane>('text');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'off' | 'on'>('all');
+  const [presets, setPresets] = useState<TimelinePresetsDto | null>(null);
+  const [selection, setSelection] = useState<{ id: string; from: number; to: number } | null>(null);
+  const [time, setTime] = useState(0);
+  const [seek, setSeek] = useState<{ ms: number; token: number; source?: boolean } | null>(null);
+  const [outputName, setName] = useState('chatcut');
+  const [rawWords, setRawWords] = useState<string | null>(null);
+  const [follow, setFollow] = useState(true);
+  const list = useRef<HTMLDivElement>(null);
+  const sourceId = useRef('');
+  const [pinned, setPinned] = useState('');
+  const focusAfterWrite = useRef<HTMLElement | null>(null);
+  const api = window.mediadesk.timeline;
+  const media = useMemo(
+    () => assets.filter((a) => a.kind === 'video' || a.kind === 'audio'),
     [assets],
   );
-  const primaryAsset = useMemo(
-    () => assets.find((asset) => asset.id === view?.timeline.primaryAssetId) ?? null,
-    [assets, view],
+  const source = media.find((a) => a.id === t?.primaryAssetId);
+  const chosen = media.find((a) => a.id === selectedId) ?? source ?? media[0];
+  const currentCue = t?.cues.find((c) => c.startMs <= time && c.endMs > time);
+  const cues = t?.cues ?? [];
+  // Re-render lengthy transcripts at cue boundaries, not on every video frame.
+  const playbackKey = useRef('');
+  const reportTime = useCallback(
+    (ms: number) => {
+      const cue = t?.cues.find((c) => c.startMs <= ms && c.endMs > ms);
+      const range = view?.cutList?.find((c) => c.startMs <= ms && c.endMs > ms);
+      const key = JSON.stringify([cue?.id, range?.startMs]);
+      if (key !== playbackKey.current) {
+        playbackKey.current = key;
+        setTime(ms);
+      }
+    },
+    [t?.cues, view?.cutList],
   );
-  const videoTrack = useMemo(
-    () => view?.timeline.tracks.find((track) => track.kind === 'video') ?? null,
-    [view],
+  const visible = useMemo(
+    () =>
+      cues.filter(
+        (c) =>
+          (filter === 'all' || c.enabled === (filter === 'on')) &&
+          (pinned === c.id ||
+            !query.trim() ||
+            c.text.toLowerCase().includes(query.trim().toLowerCase())),
+      ),
+    [cues, query, filter, pinned],
   );
 
-  const runViewAction = async (
-    label: string,
-    action: () => Promise<TimelineViewDto>,
-    successMessage?: string,
-  ): Promise<void> => {
-    setBusy(label);
-    try {
-      const next = await action();
-      applyView(next);
-      if (successMessage !== undefined) {
-        toast.notify(successMessage, 'success');
-      }
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const cuesWithEdits = (): TranscriptCueDto[] => {
-    if (view === null) {
-      return [];
-    }
-    return view.timeline.cues.map((cue) => ({
-      ...cue,
-      text: cueTexts[cue.id] ?? cue.text,
-    }));
-  };
-
-  // Persist local cue text / style / clean options before actions that read the
-  // stored timeline (SRT export, render) so the UI and output cannot diverge.
-  const persistEdits = async (): Promise<boolean> => {
-    if (view === null) {
-      return false;
-    }
-    const [renderWidth, renderHeight] = resolution.split('x').map((part) => Number(part));
-    const timeline: EditTimelineDto = {
-      ...view.timeline,
-      cues: cuesWithEdits(),
-      cleanOptions: { ...clean, fillerWords: parseFillerWords(fillerWordsInput) },
-      subtitleStyle: style,
-      render: {
-        ...view.timeline.render,
-        width: renderWidth,
-        height: renderHeight,
-        preset,
-        burnSubtitles,
-      },
+  useEffect(() => {
+    let live = true;
+    void unwrap(window.mediadesk.timeline.presets())
+      .then((data) => {
+        if (live) setPresets(data);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
     };
-    try {
-      const next = await unwrap(
-        window.mediadesk.timeline.save({
-          projectId,
-          timeline,
-          rebuild: false,
-        }),
-      );
-      applyView(next);
-      return true;
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-      return false;
+  }, []);
+  useEffect(() => {
+    onBusy(!!busy);
+    return () => onBusy(false);
+  }, [busy, onBusy]);
+  useEffect(() => {
+    if (source) {
+      if ((sourceId.current && sourceId.current !== source.id) || !selectedId)
+        selectAsset(source.id);
+      sourceId.current = source.id;
     }
-  };
+  }, [source, selectedId, selectAsset]);
+  useEffect(() => {
+    if (locked || !focusAfterWrite.current) return;
+    const node = focusAfterWrite.current;
+    focusAfterWrite.current = null;
+    if (document.activeElement === document.body && node.isConnected)
+      node.focus({ preventScroll: true });
+  }, [locked]);
+  useEffect(() => {
+    setSelection(null);
+    setRawWords(null);
+  }, [view]);
+  useEffect(() => {
+    playbackKey.current = '';
+    setTime(0);
+    setSeek(null);
+    setQuery('');
+    setFilter('all');
+  }, [t?.primaryAssetId]);
+  useEffect(() => {
+    const el = list.current;
+    const row = el?.querySelector<HTMLElement>('[data-current="true"]');
+    if (!el || !row || !follow || el.contains(document.activeElement)) return;
+    const rect = el.getBoundingClientRect(),
+      hit = row.getBoundingClientRect();
+    if (hit.top < rect.top || hit.bottom > rect.bottom) el.scrollTop += hit.top - rect.top - 22;
+  }, [currentCue?.id, follow, pane]);
 
-  const saveCurrentTimeline = async (): Promise<void> => {
-    setBusy('save');
-    const saved = await persistEdits();
-    setBusy(null);
-    if (saved) {
-      toast.notify('字幕与样式已保存。', 'success');
-    }
-  };
-
-  const loadSource = async (): Promise<void> => {
-    if (sourceAssetId === '') {
-      return;
-    }
-    if (
-      view !== null &&
-      view.timeline.cues.length > 0 &&
-      !window.confirm('切换主素材会重置字幕与剪切区间（保留样式与渲染设置），继续？')
-    ) {
-      return;
-    }
-    await runViewAction(
-      'source',
-      async () =>
-        unwrap(
-          window.mediadesk.timeline.setSource({ projectId, assetId: sourceAssetId }),
-        ),
-      '已载入素材与字幕。',
-    );
-  };
-
-  const autoClean = async (): Promise<void> => {
-    if (view === null) {
-      return;
-    }
-    const options = {
-      projectId,
-      cues: cuesWithEdits(),
-      removeFillers: clean.removeFillers,
-      removeSilence: clean.removeSilence,
-      fillerWords: parseFillerWords(fillerWordsInput),
-      fillerPaddingMs: clean.fillerPaddingMs,
-      silenceThresholdDb: clean.silenceThresholdDb,
-      silenceMinDurationMs: clean.silenceMinDurationMs,
-      silencePaddingMs: clean.silencePaddingMs,
-      cutPaddingMs: clean.cutPaddingMs,
-      joinGapMs: clean.joinGapMs,
-      minClipMs: clean.minClipMs,
-    };
-    await runViewAction(
-      'clean',
-      async () => unwrap(window.mediadesk.timeline.autoClean(options)),
-      '自动清理完成，cut list 已更新。',
-    );
-  };
-
-  const toggleCue = async (cue: TranscriptCueDto): Promise<void> => {
-    if (!(await persistEdits())) {
-      return;
-    }
-    await runViewAction('cue', async () =>
-      unwrap(
-        window.mediadesk.timeline.setCueEnabled({
-          projectId,
-          cueId: cue.id,
-          enabled: !cue.enabled,
-        }),
-      ),
-    );
-  };
-
-  const deleteCue = async (cue: TranscriptCueDto): Promise<void> => {
-    if (!window.confirm('删除该字幕片段并剪掉对应画面？')) {
-      return;
-    }
-    if (!(await persistEdits())) {
-      return;
-    }
-    await runViewAction('cue', async () =>
-      unwrap(window.mediadesk.timeline.deleteCue({ projectId, cueId: cue.id })),
-    );
-  };
-
-  const removeSelectedText = async (cue: TranscriptCueDto): Promise<void> => {
-    if (selection === null || selection.cueId !== cue.id || selection.start >= selection.end) {
-      return;
-    }
-    const text = cueTexts[cue.id] ?? cue.text;
-    const startOffset = Array.from(text.slice(0, selection.start)).length;
-    const endOffset = Array.from(text.slice(0, selection.end)).length;
-    if (!(await persistEdits())) {
-      return;
-    }
-    await runViewAction('cue', async () =>
-      unwrap(
-        window.mediadesk.timeline.removeCueText({
-          projectId,
-          cueId: cue.id,
-          startOffset,
-          endOffset,
-        }),
-      ),
-    );
-  };
-
-  const exportSrt = async (): Promise<void> => {
-    setBusy('srt');
-    try {
-      if (!(await persistEdits())) {
-        return;
-      }
-      const result = await unwrap(window.mediadesk.timeline.exportSrt(projectId));
-      setExportedSrt({ relPath: result.relPath, fileName: result.fileName });
-      toast.notify(`已导出 ${result.fileName}`, 'success');
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const startRender = async (): Promise<void> => {
-    const [width, height] = resolution.split('x').map((part) => Number(part));
-    setBusy('render');
-    try {
-      if (!(await persistEdits())) {
-        return;
-      }
-      const created = await unwrap(
-        window.mediadesk.timeline.render({
-          projectId,
-          options: {
-            width,
-            height,
-            fps: view?.timeline.render.fps ?? DEFAULT_RENDER.fps,
-            crf: view?.timeline.render.crf ?? DEFAULT_RENDER.crf,
-            preset,
-            burnSubtitles,
-            outputName: outputName.trim() === '' ? 'chatcut' : outputName.trim(),
-          },
-        }),
-      );
-      setJob(created);
-      toast.notify('已开始渲染。', 'success');
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const cancelRender = async (): Promise<void> => {
-    if (job === null) {
-      return;
-    }
-    try {
-      await unwrap(window.mediadesk.timeline.cancelRender({ jobId: job.id }));
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    }
-  };
-
-  const openFile = (relPath: string): void => {
-    void window.mediadesk.media.openPath(projectId, relPath);
-  };
-
-  const applyStylePreset = (presetId: string): void => {
-    const found = presets?.subtitlePresets.find((item) => item.id === presetId);
-    if (found !== undefined) {
-      setStyle({ ...found.style });
-    }
-  };
-
-  if (projectId === '') {
-    return <EmptyState icon="film" title="选择一个项目" description="进入项目后即可使用转写剪辑。" />;
-  }
-  if (loading && view === null) {
-    return <EmptyState icon="clock" title="正在载入剪辑时间线…" />;
-  }
-  if (mediaAssets.length === 0) {
+  const locate = (ms: number, original = false) =>
+    setSeek((old) => ({ ms, token: (old?.token ?? 0) + 1, source: original }));
+  const showError = op.error && (
+    <div role="alert" className="cc-notice danger">
+      {op.error}{' '}
+      <Button variant="ghost" size="sm" disabled={locked} onClick={op.reload}>
+        重新载入
+      </Button>
+    </div>
+  );
+  if (!t || !view)
+    return <>{showError || <EmptyState icon="clock" title="正在载入剪辑时间线…" />}</>;
+  if (!media.length)
     return (
       <EmptyState
         icon="film"
-        title="还没有可剪辑的素材"
-        description="先在左侧「导入媒体」添加视频，再回到这里做转写驱动剪辑。"
+        title="需要一段视频或音频"
+        description="导入素材后就能按文字剪辑。已有图片可切到「封面与配图」查看。"
+        action={<Button onClick={importMedia}>导入媒体</Button>}
       />
     );
-  }
 
-  const stats = view?.timeline.stats;
-  const sourceDuration = stats?.sourceDurationMs ?? 0;
-  const progressPercent =
-    job === null ? 0 : Math.round(Math.max(0, Math.min(1, job.progress)) * 100);
-
+  const disabled = locked || conflict;
+  const changedSource = chosen?.id !== t.primaryAssetId;
+  const stats = t.stats;
+  const style = t.subtitleStyle,
+    clean = t.cleanOptions,
+    render = t.render;
+  const setStyle = (changes: Partial<SubtitleStyleDto>) =>
+    op.change({ subtitleStyle: { ...style, ...changes } });
+  const setClean = (changes: Partial<CleanOptionsDto>) =>
+    op.change({ cleanOptions: { ...clean, ...changes } });
+  const setRender = (changes: Partial<RenderSettingsDto>) =>
+    op.change({ render: { ...render, ...changes } });
+  const resetSource = () => {
+    if (!chosen) return;
+    if (
+      t.primaryAssetId &&
+      !window.confirm(
+        (changedSource
+          ? '切换到「' + chosen.filename + '」'
+          : '重新读取「' + chosen.filename + '」的原始字幕') +
+          '将重建整条时间线，替换现有字幕、剪点和清理结果。不会修改原始媒体；本页可撤销。继续吗？',
+      )
+    ) {
+      if (source) selectAsset(source.id);
+      return;
+    }
+    op.apply('载入剪辑源', () => unwrap(api.setSource({ projectId, assetId: chosen.id })));
+    setPane('text');
+  };
+  const changeText = (id: string, value: string) => {
+    setSelection(null);
+    op.change({ cues: cues.map((c) => (c.id === id ? { ...c, text: value } : c)) });
+  };
+  const toggle = (cue: TranscriptCueDto) =>
+    op.apply(cue.enabled ? '剪掉整句' : '恢复整句', () =>
+      unwrap(api.setCueEnabled({ projectId, cueId: cue.id, enabled: !cue.enabled })),
+    );
+  const cut = (cue: TranscriptCueDto, selected: boolean) => {
+    const span = formatClock(cue.startMs) + ' – ' + formatClock(cue.endMs);
+    if (selected && selection?.id === cue.id && selection.to > selection.from) {
+      const part = cue.text.slice(selection.from, selection.to);
+      if (
+        !window.confirm(
+          '剪掉「' +
+            part.slice(0, 65) +
+            '」和对应的音画？\n所在句：' +
+            span +
+            '。切点按字数比例估算，可在本页撤销。',
+        )
+      )
+        return;
+      const startOffset = Array.from(cue.text.slice(0, selection.from)).length;
+      const endOffset = Array.from(cue.text.slice(0, selection.to)).length;
+      op.apply('剪掉选字', () =>
+        unwrap(api.removeCueText({ projectId, cueId: cue.id, startOffset, endOffset })),
+      );
+    } else if (
+      !selected &&
+      window.confirm(
+        '删除字幕并剪掉 ' + span + ' 的音画？\n如需反复对比，可改用取消勾选。删除后在本页可撤销。',
+      )
+    ) {
+      op.apply('删除整句', () => unwrap(api.deleteCue({ projectId, cueId: cue.id })));
+    }
+  };
+  const activeRender = running(job);
+  const progress = job ? Math.round(Math.max(0, Math.min(1, job.progress || 0)) * 100) : 0;
+  const resolution = render.width + 'x' + render.height;
+  const renderReady = source?.kind === 'video' && canRender !== false && !!stats.outputDurationMs;
+  const hasSrt =
+    (view.outputCues?.length ?? 0) > 0 ||
+    (op.dirty && cues.some((c) => c.enabled && c.text.trim()));
   return (
-    <div className="chatcut-panel" data-testid="chatcut-panel">
-      <div className="chatcut-toolbar">
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <span className="field-label" style={{ margin: 0 }}>
-            主素材
-          </span>
+    <div className="cc-work" data-testid="chatcut-panel">
+      <div className="cc-desk">
+        <div className="cc-source">
+          <Icon name="film" size={16} />
           <select
             className="select"
-            style={{ width: 280 }}
-            value={sourceAssetId}
-            onChange={(event) => setSourceAssetId(event.target.value)}
+            aria-label="选择主素材"
+            value={chosen?.id ?? ''}
+            disabled={disabled}
+            onChange={(event) => selectAsset(event.target.value)}
           >
-            {mediaAssets.map((asset) => (
-              <option key={asset.id} value={asset.id}>
-                {asset.filename} · {asset.kind === 'video' ? '视频' : '音频'}
+            {media.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.filename}
+                {a.id === t.primaryAssetId ? ' · 当前剪辑源' : ''}
               </option>
             ))}
           </select>
           <Button
-            variant="secondary"
             size="sm"
-            disabled={busy !== null}
-            onClick={() => void loadSource()}
+            disabled={disabled}
+            variant={changedSource ? 'primary' : 'ghost'}
+            onClick={resetSource}
+            data-testid="chatcut-source"
+            title="从原始字幕重建时间线"
           >
-            载入为剪辑源
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => void loadTimeline()}>
-            <Icon name="refresh" size={13} />
-            刷新
+            {changedSource ? '设为剪辑源' : '重载字幕'}
           </Button>
         </div>
-        {primaryAsset !== null ? (
-          <div className="chatcut-preview">
-            {primaryAsset.kind === 'video' ? (
-              <video
-                key={primaryAsset.id}
-                controls
-                preload="metadata"
-                src={mediaFileUrl(projectId, primaryAsset.relPath)}
-              />
-            ) : (
-              <audio controls src={mediaFileUrl(projectId, primaryAsset.relPath)} />
-            )}
-            <div className="text-xs muted">
-              源素材：{primaryAsset.filename}
-              {sourceDuration > 0 ? ` · ${formatClock(sourceDuration)}` : ''}
-            </div>
-          </div>
-        ) : null}
+        <div className="cc-history">
+          <span className="cc-status" role="status">
+            {busy
+              ? busy + '…'
+              : activeRender
+                ? JOB_LABELS[job!.status] + ' ' + progress + '%'
+                : conflict
+                  ? '版本冲突'
+                  : op.dirty
+                    ? '有未保存修改'
+                    : op.feedback || (t.revision ? '已保存 · v' + t.revision : '跟随原素材')}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled || !op.canUndo}
+            onClick={op.undo}
+            title="撤销最近一次剪辑或保存"
+          >
+            撤销
+          </Button>
+          <Button size="sm" variant="ghost" disabled={disabled || !op.canRedo} onClick={op.redo}>
+            重做
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={disabled || !op.dirty}
+            onClick={op.saveDraft}
+            data-testid="chatcut-save"
+          >
+            保存
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={locked}
+            onClick={op.reload}
+            aria-label="重新载入时间线"
+            title="重新载入时间线"
+          >
+            <Icon name="refresh" size={14} />
+          </Button>
+        </div>
       </div>
-
-      {view === null || view.timeline.primaryAssetId === '' ? (
+      {showError}
+      {conflict && !op.error && (
+        <div className="cc-notice danger" role="alert">
+          当前是未保存的旧稿，暂不可写入。请先复制要保留的文本，再重新载入。
+        </div>
+      )}
+      {changedSource && source && (
+        <div className="cc-notice">
+          预览和导出仍对应「{source.filename}」。点击「设为剪辑源」后切换。
+          <Button size="sm" variant="ghost" onClick={() => selectAsset(source.id)}>
+            保留当前源
+          </Button>
+        </div>
+      )}
+      {!source ? (
         <EmptyState
           icon="film"
-          title="尚未建立时间线"
-          description="选择一个主素材并点击「载入为剪辑源」，系统会读取该素材的转写字幕。"
+          title="待载入剪辑源"
+          description="选择一个音频或视频，点击「设为剪辑源」开始。"
         />
       ) : (
-        <>
-          <div className="chatcut-stats">
-            <span>
-              清理前 <strong>{formatDuration(stats?.sourceDurationMs ?? 0)}</strong>
-            </span>
-            <span className="chatcut-arrow">→</span>
-            <span>
-              清理后 <strong>{formatDuration(stats?.outputDurationMs ?? 0)}</strong>
-            </span>
-            <span className="text-xs muted">
-              已剪掉 {formatDuration(stats?.removedMs ?? 0)} · {stats?.cutCount ?? 0} 个保留区间
-            </span>
-            <span className="text-xs muted">
-              口癖 {stats?.fillerCount ?? 0} · 静音 {stats?.silenceCount ?? 0} · 删除字幕{' '}
-              {(stats?.removedCueMs ?? 0) > 0 ? `${(stats?.removedCueMs ?? 0) / 1000}s` : '0s'}
-            </span>
-          </div>
-
-          <div className="chatcut-clean">
-            <label className="chatcut-check">
-              <input
-                type="checkbox"
-                checked={clean.removeFillers}
-                onChange={(event) =>
-                  setClean({ ...clean, removeFillers: event.target.checked })
-                }
-              />
-              去口癖/填充词
-            </label>
-            <label className="chatcut-check">
-              <input
-                type="checkbox"
-                checked={clean.removeSilence}
-                onChange={(event) =>
-                  setClean({ ...clean, removeSilence: event.target.checked })
-                }
-              />
-              去静音（ffmpeg silencedetect）
-            </label>
-            <label className="field-label" style={{ margin: 0 }}>
-              静音阈值 dB
-            </label>
-            <input
-              className="input"
-              style={{ width: 80 }}
-              type="number"
-              value={clean.silenceThresholdDb}
-              onChange={(event) =>
-                setClean({ ...clean, silenceThresholdDb: Number(event.target.value) })
-              }
-            />
-            <label className="field-label" style={{ margin: 0 }}>
-              最短静音 ms
-            </label>
-            <input
-              className="input"
-              style={{ width: 90 }}
-              type="number"
-              value={clean.silenceMinDurationMs}
-              onChange={(event) =>
-                setClean({ ...clean, silenceMinDurationMs: Number(event.target.value) })
-              }
-            />
-            <input
-              className="input"
-              style={{ flex: 1, minWidth: 220 }}
-              value={fillerWordsInput}
-              placeholder="口癖词表，用逗号分隔（嗯，啊，那个，um…）"
-              onChange={(event) => setFillerWordsInput(event.target.value)}
-            />
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="chatcut-clean"
-              disabled={busy !== null}
-              onClick={() => void autoClean()}
-            >
-              {busy === 'clean' ? '清理中…' : '一键清理'}
-            </Button>
-          </div>
-
-          <div className="chatcut-grid">
-            <section className="chatcut-section">
-              <div className="row-between">
-                <h3 className="chatcut-title">转写文本（{view.timeline.cues.length} 段）</h3>
-                <span className="text-xs muted">
-                  取消勾选会剪掉整段；选中文字可局部删除
-                </span>
-              </div>
-              <div className="chatcut-cues">
-                {view.timeline.cues.length === 0 ? (
-                  <div className="text-xs muted" style={{ padding: 12 }}>
-                    该素材还没有转写字幕，请先在「字幕时间轴」里转写或手动添加。
+        <div className="cc-studio">
+          <CutPreview
+            key={source.id}
+            asset={source}
+            timeline={t}
+            view={view}
+            seek={seek}
+            onTime={reportTime}
+            showStyle={pane === 'style'}
+          />
+          <aside className="cc-editor" aria-label="转写剪辑工具">
+            <div className="cc-panes" role="group" aria-label="剪辑面板">
+              {(Object.keys(PANES) as Pane[]).map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  className={'pane-' + id}
+                  data-testid={'chatcut-tab-' + id}
+                  aria-pressed={pane === id}
+                  onClick={() => setPane(id)}
+                >
+                  {PANES[id]}
+                  {id === 'export' && activeRender ? ' ' + progress + '%' : ''}
+                </button>
+              ))}
+            </div>
+            {pane === 'text' && (
+              <>
+                {cues.length > 0 && (
+                  <div className="cc-search">
+                    <input
+                      type="search"
+                      className="input"
+                      aria-label="搜索字幕"
+                      placeholder={'查找 ' + cues.length + ' 句字幕'}
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                    />
+                    <select
+                      className="select"
+                      aria-label="筛选字幕"
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value as typeof filter)}
+                    >
+                      <option value="all">全部</option>
+                      <option value="on">已保留</option>
+                      <option value="off">已剪掉</option>
+                    </select>
+                    <label className="cc-check">
+                      <input
+                        type="checkbox"
+                        checked={follow}
+                        onChange={(e) => setFollow(e.target.checked)}
+                      />
+                      跟随
+                    </label>
                   </div>
-                ) : (
-                  view.timeline.cues.map((cue) => {
-                    const text = cueTexts[cue.id] ?? cue.text;
-                    const selectedHere =
-                      selection !== null &&
-                      selection.cueId === cue.id &&
-                      selection.start < selection.end;
-                    return (
-                      <div
-                        key={cue.id}
-                        className={`chatcut-cue${cue.enabled ? '' : ' is-off'}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={cue.enabled}
-                          onChange={() => void toggleCue(cue)}
-                          title={cue.enabled ? '取消保留（剪掉）' : '恢复保留'}
-                        />
-                        <div className="chatcut-cue-time">
-                          {formatClock(cue.startMs)}
-                          <br />
-                          <span className="muted">{formatClock(cue.endMs)}</span>
-                        </div>
-                        <textarea
-                          className="cue-text"
-                          rows={2}
-                          value={text}
-                          onChange={(event) =>
-                            setCueTexts({ ...cueTexts, [cue.id]: event.target.value })
-                          }
-                          onSelect={(event) => {
-                            const el = event.currentTarget;
-                            setSelection({
-                              cueId: cue.id,
-                              start: el.selectionStart,
-                              end: el.selectionEnd,
-                            });
-                          }}
-                        />
-                        <div className="chatcut-cue-actions">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={!selectedHere || busy !== null}
-                            onClick={() => void removeSelectedText(cue)}
-                          >
-                            删除选中
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={busy !== null}
-                            onClick={() => void deleteCue(cue)}
-                          >
-                            <Icon name="trash" size={12} />
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })
                 )}
-              </div>
-              <div className="row">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => void saveCurrentTimeline()}
-                >
-                  {busy === 'save' ? '保存中…' : '保存字幕文本与样式'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => void exportSrt()}
-                >
-                  导出 SRT
-                </Button>
-                {exportedSrt !== null ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openFile(exportedSrt.relPath)}
-                  >
-                    {exportedSrt.fileName} · 打开
-                  </Button>
-                ) : null}
-                <span className="text-xs muted">输出字幕共 {(view.outputCues ?? []).length} 条</span>
-              </div>
-            </section>
+                <div className="cc-script" ref={list} aria-busy={!!busy}>
+                  {!cues.length ? (
+                    <EmptyState
+                      icon="pen"
+                      title="还没有转写稿"
+                      description="可先转写或手动录入字幕，再回到这里载入。没有字幕也能去静音。"
+                      action={
+                        <Button size="sm" onClick={() => editSubtitles(source.id)}>
+                          转写或录入字幕
+                        </Button>
+                      }
+                    />
+                  ) : !visible.length ? (
+                    <EmptyState
+                      title="没有符合条件的句子"
+                      action={
+                        <Button
+                          onClick={() => {
+                            setFilter('all');
+                            setQuery('');
+                          }}
+                        >
+                          清空筛选
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    visible.map((c) => {
+                      const picked = selection?.id === c.id && selection.to > selection.from;
+                      const label = formatClock(c.startMs);
+                      return (
+                        <div
+                          key={c.id}
+                          className={'cc-line' + (c.enabled ? '' : ' is-off')}
+                          data-current={currentCue?.id === c.id}
+                          data-testid="chatcut-cue"
+                          onBlur={(event) => {
+                            if (!event.currentTarget.contains(event.relatedTarget)) setPinned('');
+                          }}
+                        >
+                          <div className="cc-line-top">
+                            <label className="cc-check">
+                              <input
+                                type="checkbox"
+                                checked={c.enabled}
+                                disabled={disabled}
+                                onChange={(e) => {
+                                  focusAfterWrite.current = e.currentTarget;
+                                  toggle(c);
+                                }}
+                                aria-label={'保留 ' + label + ' 的音画'}
+                              />
+                              {c.enabled ? '保留' : '已剪'}
+                            </label>
+                            <button
+                              className="cc-jump"
+                              type="button"
+                              onClick={() => locate(c.startMs, true)}
+                              aria-label={'定位原片 ' + label}
+                            >
+                              {label} → {formatClock(c.endMs)}
+                            </button>
 
-            <aside className="chatcut-side">
-              <section className="chatcut-section">
-                <h3 className="chatcut-title">字幕样式</h3>
-                <div className="row">
-                  <select
-                    className="select"
-                    value={style.preset}
-                    onChange={(event) => applyStylePreset(event.target.value)}
-                  >
-                    {(presets?.subtitlePresets ?? []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label}
-                      </option>
-                    ))}
-                    {presets === null ? <option value={style.preset}>默认</option> : null}
-                  </select>
-                  <input
-                    className="input"
-                    style={{ flex: 1 }}
-                    value={style.fontFamily}
-                    placeholder="字体（留空按系统 CJK 字体）"
-                    onChange={(event) => setStyle({ ...style, fontFamily: event.target.value })}
-                  />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={disabled}
+                              onClick={() => cut(c, false)}
+                              aria-label={'删除整句 ' + label + ' 及对应音画'}
+                              title="删除整句及音画"
+                            >
+                              <Icon name="trash" size={13} />
+                            </Button>
+                          </div>
+                          <textarea
+                            aria-label={'字幕 ' + label}
+                            value={c.text}
+                            rows={2}
+                            onFocus={() => setPinned(c.id)}
+                            readOnly={disabled}
+                            onChange={(e) => changeText(c.id, e.target.value)}
+                            onSelect={(e) => {
+                              const el = e.currentTarget;
+                              setSelection({
+                                id: c.id,
+                                from: el.selectionStart,
+                                to: el.selectionEnd,
+                              });
+                            }}
+                          />
+                          {picked && (
+                            <button
+                              type="button"
+                              className="cc-selected"
+                              disabled={disabled}
+                              onClick={() => cut(c, true)}
+                            >
+                              剪掉选字与对应音画 · 按字估算
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
-                <div className="row">
-                  <label className="field-label" style={{ margin: 0 }}>
-                    字号
+                <div className="cc-foot">点时间定位 · 取消勾选可剪掉整句，改字只校对字幕。</div>
+              </>
+            )}
+            {pane === 'clean' && (
+              <div className="cc-fields">
+                <h3>清理停顿与口癖</h3>
+                <fieldset disabled={disabled}>
+                  <label className="cc-check">
+                    <input
+                      type="checkbox"
+                      checked={clean.removeFillers}
+                      onChange={(e) => setClean({ removeFillers: e.target.checked })}
+                    />
+                    去口癖
                   </label>
-                  <input
-                    className="input"
-                    style={{ width: 70 }}
-                    type="number"
-                    value={style.fontSize}
-                    onChange={(event) =>
-                      setStyle({ ...style, fontSize: Number(event.target.value) })
-                    }
-                  />
-                  <label className="field-label" style={{ margin: 0 }}>
-                    描边
+                  <label>
+                    词表 · 用逗号或顿号分隔
+                    <textarea
+                      rows={2}
+                      className="textarea"
+                      disabled={!clean.removeFillers}
+                      value={rawWords ?? (clean.fillerWords ?? []).join('，')}
+                      onChange={(e) => {
+                        setRawWords(e.target.value);
+                        setClean({ fillerWords: words(e.target.value) });
+                      }}
+                    />
                   </label>
-                  <input
-                    className="input"
-                    style={{ width: 60 }}
-                    type="number"
-                    value={style.outlineWidth}
-                    onChange={(event) =>
-                      setStyle({ ...style, outlineWidth: Number(event.target.value) })
-                    }
-                  />
-                  <label className="field-label" style={{ margin: 0 }}>
-                    颜色
+                  <label className="cc-check">
+                    <input
+                      type="checkbox"
+                      checked={clean.removeSilence}
+                      onChange={(e) => setClean({ removeSilence: e.target.checked })}
+                    />
+                    去静音
                   </label>
-                  <input
-                    type="color"
-                    value={style.primaryColor.slice(0, 7)}
-                    onChange={(event) =>
-                      setStyle({ ...style, primaryColor: event.target.value.toUpperCase() })
+                  <div className="cc-pair">
+                    <Numeric
+                      label="静音阈值 (dB)"
+                      min={-90}
+                      max={-1}
+                      value={clean.silenceThresholdDb}
+                      update={(silenceThresholdDb) => setClean({ silenceThresholdDb })}
+                    />
+                    <Numeric
+                      label="最短静音 (ms)"
+                      min={1}
+                      max={60000}
+                      value={clean.silenceMinDurationMs}
+                      update={(silenceMinDurationMs) => setClean({ silenceMinDurationMs })}
+                    />
+                    <Numeric
+                      label="保留气口 (ms)"
+                      min={0}
+                      max={5000}
+                      value={clean.silencePaddingMs}
+                      update={(silencePaddingMs) => setClean({ silencePaddingMs })}
+                    />
+                    <Numeric
+                      label="口癖边距 (ms)"
+                      min={0}
+                      max={3000}
+                      value={clean.fillerPaddingMs}
+                      update={(fillerPaddingMs) => setClean({ fillerPaddingMs })}
+                    />
+                  </div>
+                  <p>
+                    按当前词表和阈值重新计算，完成后可撤销。都不勾选则移除自动清理，保留手工剪点。
+                  </p>
+                  {clean.removeSilence && canRender === false && (
+                    <p role="status">未检测到 FFmpeg，请先关闭「去静音」或重新检测工具。</p>
+                  )}
+                  <Button
+                    variant="primary"
+                    data-testid="chatcut-clean"
+                    disabled={clean.removeSilence && canRender === false}
+                    onClick={() =>
+                      op.apply('自动清理', (doc) =>
+                        unwrap(api.autoClean({ projectId, cues: doc.cues, ...doc.cleanOptions })),
+                      )
                     }
-                  />
-                  <label className="field-label" style={{ margin: 0 }}>
-                    描边色
-                  </label>
-                  <input
-                    type="color"
-                    value={style.outlineColor.slice(0, 7)}
-                    onChange={(event) =>
-                      setStyle({ ...style, outlineColor: event.target.value.toUpperCase() })
-                    }
-                  />
-                </div>
-                <div className="row">
-                  <select
-                    className="select"
-                    style={{ width: 120 }}
-                    value={style.position}
-                    onChange={(event) => setStyle({ ...style, position: event.target.value })}
                   >
-                    <option value="bottom">底部</option>
-                    <option value="middle">居中</option>
-                    <option value="top">顶部</option>
-                  </select>
-                  <label className="chatcut-check">
+                    {busy === '自动清理' ? '清理中…' : '一键清理'}
+                  </Button>
+                </fieldset>
+                <div className="cc-summary">
+                  已处理口癖 {stats.fillerCount} 处 · 静音 {stats.silenceCount} 处<br />
+                  时长 {formatClock(stats.sourceDurationMs)} → {formatClock(stats.outputDurationMs)}
+                </div>
+              </div>
+            )}
+
+            {pane === 'style' && (
+              <div className="cc-fields">
+                <h3>字幕样式</h3>
+                <p>预览仅供参考。烧录效果以导出的画面为准。</p>
+                <fieldset disabled={disabled}>
+                  <label>
+                    预设
+                    <select
+                      className="select"
+                      aria-label="字幕预设"
+                      value={style.preset}
+                      onChange={(event) => {
+                        const next = presets?.subtitlePresets.find(
+                          (p) => p.id === event.target.value,
+                        );
+                        if (next) op.change({ subtitleStyle: { ...next.style } });
+                      }}
+                    >
+                      {!presets?.subtitlePresets.some((p) => p.id === style.preset) && (
+                        <option value={style.preset}>当前样式</option>
+                      )}
+                      {presets?.subtitlePresets.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    字体
+                    <input
+                      className="input"
+                      value={style.fontFamily}
+                      placeholder="系统中文字体"
+                      onChange={(e) => setStyle({ fontFamily: e.target.value })}
+                    />
+                  </label>
+                  <div className="cc-pair">
+                    <Numeric
+                      label="字号"
+                      min={8}
+                      max={240}
+                      value={style.fontSize}
+                      update={(fontSize) => setStyle({ fontSize })}
+                    />
+                    <Numeric
+                      label="描边宽度"
+                      min={0}
+                      max={16}
+                      value={style.outlineWidth}
+                      update={(outlineWidth) => setStyle({ outlineWidth })}
+                    />
+                    <label>
+                      文字颜色
+                      <input
+                        type="color"
+                        value={style.primaryColor.slice(0, 7)}
+                        onChange={(e) => setStyle({ primaryColor: e.target.value.toUpperCase() })}
+                      />
+                    </label>
+                    <label>
+                      描边颜色
+                      <input
+                        type="color"
+                        value={style.outlineColor.slice(0, 7)}
+                        onChange={(e) => setStyle({ outlineColor: e.target.value.toUpperCase() })}
+                      />
+                    </label>
+                    <label>
+                      位置
+                      <select
+                        className="select"
+                        aria-label="字幕位置"
+                        value={style.position}
+                        onChange={(e) => setStyle({ position: e.target.value })}
+                      >
+                        <option value="bottom">底部</option>
+                        <option value="middle">居中</option>
+                        <option value="top">顶部</option>
+                      </select>
+                    </label>
+                    <Numeric
+                      label="垂直边距"
+                      min={0}
+                      max={800}
+                      value={style.marginV}
+                      update={(marginV) => setStyle({ marginV })}
+                    />
+                  </div>
+                  <label className="cc-check">
                     <input
                       type="checkbox"
                       checked={style.bold}
-                      onChange={(event) => setStyle({ ...style, bold: event.target.checked })}
+                      onChange={(e) => setStyle({ bold: e.target.checked })}
                     />
-                    加粗
+                    文字加粗
                   </label>
-                  <label className="field-label" style={{ margin: 0 }}>
-                    边距
+                  <Button variant="primary" disabled={!op.dirty} onClick={op.saveDraft}>
+                    保存字幕与样式
+                  </Button>
+                </fieldset>
+              </div>
+            )}
+            {pane === 'cuts' && (
+              <div className="cc-fields">
+                <h3>保留区间 · {view.cutList?.length ?? 0} 段</h3>
+                <p>点击区间跳转到原片入点。粗剪试播会跳过剪掉的部分，精确时长以渲染文件为准。</p>
+                {(view.cutList ?? []).map((range, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    onClick={() => locate(range.startMs)}
+                    className="cc-cut"
+                    aria-current={time >= range.startMs && time < range.endMs ? 'true' : undefined}
+                  >
+                    <span>{String(i + 1).padStart(2, '0')}</span>
+                    <span>
+                      {formatClock(range.startMs)} → {formatClock(range.endMs)}
+                    </span>
+                    <strong>{((range.endMs - range.startMs) / 1000).toFixed(2)}s</strong>
+                  </button>
+                ))}
+              </div>
+            )}
+            {pane === 'export' && (
+              <div className="cc-fields">
+                <h3>
+                  成片导出 <small>MP4 · H.264 / AAC</small>
+                </h3>
+                {job && (
+                  <div className="cc-job">
+                    <div role="status">
+                      {JOB_LABELS[job.status]}
+                      {activeRender ? ' · ' + progress + '%' : ''}
+                      {op.pollError ? '，正在重连…' : ''}
+                    </div>
+                    {activeRender && <progress max={100} value={progress} aria-label="渲染进度" />}
+                    {activeRender && (
+                      <Button
+                        size="sm"
+                        disabled={!!busy || job.status === 'cancelling'}
+                        onClick={() => void op.cancel()}
+                      >
+                        取消渲染
+                      </Button>
+                    )}
+                    {job.status === 'failed' && job.error && <p role="alert">{job.error}</p>}
+                  </div>
+                )}
+                <DeliveryShelf
+                  key={projectId}
+                  projectId={projectId}
+                  refreshKey={JSON.stringify([t.revision, job?.id, job?.status, op.srt?.relPath])}
+                  unsaved={op.dirty || conflict}
+                />
+                {!renderReady && (
+                  <p role="status">
+                    {source.kind !== 'video'
+                      ? '纯音频暂不支持 MP4 合成，可导出字幕。'
+                      : canRender === false
+                        ? '未检测到 FFmpeg，请重新检测工具或先导出字幕。'
+                        : '还没有可渲染的有效片段。'}
+                  </p>
+                )}
+                <fieldset disabled={disabled}>
+                  <div className="cc-pair">
+                    <label>
+                      画面尺寸
+                      <select
+                        className="select"
+                        aria-label="画面尺寸"
+                        value={resolution}
+                        onChange={(e) => {
+                          const [width, height] = e.target.value.split('x').map(Number);
+                          setRender({ width, height });
+                        }}
+                      >
+                        {!RESOLUTIONS.includes(resolution) && (
+                          <option value={resolution}>{resolution}</option>
+                        )}
+                        {RESOLUTIONS.map((x) => (
+                          <option key={x} value={x}>
+                            {x.replace('x', ' × ')}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      编码速度
+                      <select
+                        aria-label="编码速度"
+                        className="select"
+                        value={render.preset}
+                        onChange={(e) => setRender({ preset: e.target.value })}
+                      >
+                        {[...new Set([...SPEEDS, render.preset])].map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <label>
+                    文件名
+                    <input
+                      className="input"
+                      placeholder="chatcut"
+                      value={outputName}
+                      onChange={(e) => setName(e.target.value)}
+                    />
                   </label>
-                  <input
-                    className="input"
-                    style={{ width: 70 }}
-                    type="number"
-                    value={style.marginV}
-                    onChange={(event) =>
-                      setStyle({ ...style, marginV: Number(event.target.value) })
-                    }
-                  />
-                </div>
-                <div className="field-hint">
-                  ASS 字号/边距按 1080p 参考自动缩放；字体留空时 Windows 用微软雅黑、macOS 用
-                  PingFang SC。
-                </div>
-              </section>
-
-              <section className="chatcut-section">
-                <h3 className="chatcut-title">渲染导出</h3>
-                <div className="row">
-                  <select
-                    className="select"
-                    style={{ flex: 1 }}
-                    value={resolution}
-                    onChange={(event) => setResolution(event.target.value)}
-                  >
-                    {RESOLUTIONS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="select"
-                    style={{ width: 120 }}
-                    value={preset}
-                    onChange={(event) => setPreset(event.target.value)}
-                  >
-                    {PRESETS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="row">
-                  <label className="chatcut-check">
+                  <label className="cc-check">
                     <input
                       type="checkbox"
-                      checked={burnSubtitles}
-                      onChange={(event) => setBurnSubtitles(event.target.checked)}
+                      disabled={!hasSrt}
+                      checked={render.burnSubtitles && hasSrt}
+                      onChange={(e) => setRender({ burnSubtitles: e.target.checked })}
                     />
-                    烧录字幕
+                    烧录字幕{!hasSrt ? '（暂无可用字幕）' : ''}
                   </label>
-                  <input
-                    className="input"
-                    style={{ flex: 1 }}
-                    value={outputName}
-                    placeholder="输出文件名"
-                    onChange={(event) => setOutputName(event.target.value)}
-                  />
                   <Button
                     variant="primary"
-                    size="sm"
                     data-testid="chatcut-render"
-                    disabled={busy !== null || job?.status === 'running' || job?.status === 'queued'}
-                    onClick={() => void startRender()}
+                    disabled={!renderReady}
+                    onClick={() => op.render(outputName)}
                   >
-                    {busy === 'render' ? '准备中…' : '开始渲染'}
+                    {job?.status === 'failed' ? '重试渲染' : '开始渲染'}
                   </Button>
-                </div>
-                {job !== null ? (
-                  <div className="chatcut-job">
-                    <div className="row-between">
-                      <span className="text-xs">
-                        {JOB_LABELS[job.status] ?? job.status}
-                        {job.status === 'running'
-                          ? ` · ${Math.round(job.outTimeMs / 1000)} / ${Math.round(
-                              job.expectedDurationMs / 1000,
-                            )} 秒`
-                          : ''}
-                      </span>
-                      {job.status === 'running' || job.status === 'queued' ? (
-                        <Button variant="ghost" size="sm" onClick={() => void cancelRender()}>
-                          取消
-                        </Button>
-                      ) : null}
-                    </div>
-                    <div className="chatcut-progress">
-                      <div style={{ width: `${progressPercent}%` }} />
-                    </div>
-                    {job.error !== undefined && job.error !== '' ? (
-                      <div className="text-xs" style={{ color: 'var(--danger)' }}>
-                        {job.error}
-                      </div>
-                    ) : null}
-                    {job.status === 'succeeded' && job.relPath !== undefined ? (
-                      <div className="chatcut-output">
-                        <video controls src={mediaFileUrl(projectId, job.relPath)} />
-                        <div className="row-between">
-                          <span className="text-xs muted">
-                            {job.relPath} · {((job.sizeBytes ?? 0) / 1024 / 1024).toFixed(1)} MB ·{' '}
-                            {formatDuration(job.durationMs ?? 0)}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openFile(job.relPath ?? '')}
-                          >
-                            打开输出文件
-                          </Button>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </section>
-
-              <section className="chatcut-section">
-                <div className="row-between">
-                  <h3 className="chatcut-title">保留区间（cut list）</h3>
-                  <span className="text-xs muted">{videoTrack?.clips.length ?? 0} 段</span>
-                </div>
-                <div className="chatcut-bar" aria-hidden="true">
-                  {(view.cutList ?? []).map((range) => {
-                    const total = sourceDuration > 0 ? sourceDuration : 1;
-                    return (
-                      <span
-                        key={`${range.startMs}-${range.endMs}`}
-                        style={{
-                          left: `${(range.startMs / total) * 100}%`,
-                          width: `${((range.endMs - range.startMs) / total) * 100}%`,
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-                <table className="cue-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 40 }}>#</th>
-                      <th>入点</th>
-                      <th>出点</th>
-                      <th style={{ width: 80 }}>时长</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(view.cutList ?? []).map((range, index) => (
-                      <tr key={`${range.startMs}-${range.endMs}`}>
-                        <td>{index + 1}</td>
-                        <td className="text-xs">{formatClock(range.startMs)}</td>
-                        <td className="text-xs">{formatClock(range.endMs)}</td>
-                        <td className="text-xs">
-                          {((range.endMs - range.startMs) / 1000).toFixed(2)}s
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            </aside>
-          </div>
-        </>
+                  <Button
+                    variant="secondary"
+                    data-testid="chatcut-srt"
+                    disabled={!hasSrt}
+                    onClick={op.exportSrt}
+                  >
+                    导出剪后 SRT
+                  </Button>
+                  <p>
+                    导出前自动保存。每次生成独立文件，保留最近 20 条记录。更早的文件仍在项目的 exports 目录。
+                  </p>
+                </fieldset>
+              </div>
+            )}
+          </aside>
+        </div>
       )}
     </div>
   );

@@ -1,16 +1,12 @@
+import '../styles/workflows.css';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
-  ConnectionTestDto,
-  UsageLedgerDto,
   CustomProviderDto,
-  MediaToolsStatusDto,
   ModelSelectionDto,
   ModelsConfigDto,
   ProviderCardDto,
   ProviderOAuthEventDto,
-  ResolverInfoDto,
-  YoutubeInfoDto,
 } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
@@ -25,6 +21,12 @@ import { DeepseekToolsCard } from '../components/settings/DeepseekToolsCard';
 import { AsrCard } from '../components/settings/AsrCard';
 import { McpCard } from '../components/settings/McpCard';
 import { FeishuCard } from '../components/settings/FeishuCard';
+
+import {
+  LocalMediaTools, WorkspaceCard, ResolverCard, YouTubeCard, useStatusTask,
+} from '../components/settings/LocalSettingsCards';
+
+const readUsage = () => unwrap(window.mediadesk.settings.usageLedger({ days: 30 }));
 
 interface TestResult {
   ok: boolean;
@@ -72,13 +74,13 @@ function selectionValue(selection: ModelSelectionDto | null): string {
 }
 
 export function SettingsPage(): ReactNode {
-  const { catalog, info, refreshCatalog, refreshInfo, refreshAll } = useApp();
+  const { catalog, refreshCatalog } = useApp();
   const toast = useToast();
-  const [defaults, setDefaults] = useState<ModelsConfigDto>({
-    chat: null,
-    utility: null,
-    image: null,
-  });
+  const [draft, setDefaults] = useState<ModelsConfigDto | null>(null);
+  const defaults = draft ?? catalog?.defaults ?? { chat: null, utility: null, image: null };
+  const usage = useStatusTask(readUsage);
+  const usageData = usage.data;
+  const testSequence = useRef(0);
   const [tab, setTab] = useState<'models' | 'tools' | 'connect' | 'workspace'>('models');
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [discoveredByProvider, setDiscoveredByProvider] = useState<Record<string, string[]>>({});
@@ -91,7 +93,6 @@ export function SettingsPage(): ReactNode {
   const [headersInputs, setHeadersInputs] = useState<Record<string, string>>({});
   const [protocolInputs, setProtocolInputs] = useState<Record<string, string>>({});
   const [discoverQuery, setDiscoverQuery] = useState('');
-  const [usageData, setUsageData] = useState<UsageLedgerDto | null>(null);
   const [customHeaders, setCustomHeaders] = useState('');
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
@@ -103,18 +104,6 @@ export function SettingsPage(): ReactNode {
   const [customModels, setCustomModels] = useState('');
   const [customKey, setCustomKey] = useState('');
   const [savingCustom, setSavingCustom] = useState(false);
-  const [mediaStatus, setMediaStatus] = useState<MediaToolsStatusDto | null>(null);
-  const [resolverInfo, setResolverInfo] = useState<ResolverInfoDto | null>(null);
-  const [resolverProvider, setResolverProvider] = useState<'off' | 'tikhub' | 'custom'>('off');
-  const [resolverBaseUrl, setResolverBaseUrl] = useState('https://api.tikhub.io');
-  const [resolverItemUrl, setResolverItemUrl] = useState('');
-  const [resolverCreatorUrl, setResolverCreatorUrl] = useState('');
-  const [resolverToken, setResolverToken] = useState('');
-  const [parserTest, setParserTest] = useState<ConnectionTestDto | null>(null);
-  const [youtubeInfo, setYoutubeInfo] = useState<YoutubeInfoDto | null>(null);
-  const [youtubeKey, setYoutubeKey] = useState('');
-  const [youtubeTest, setYoutubeTest] = useState<ConnectionTestDto | null>(null);
-  const [ytdlpInput, setYtdlpInput] = useState('');
   const [oauthProvider, setOauthProvider] = useState<ProviderCardDto | null>(null);
   const [oauthEvent, setOauthEvent] = useState<ProviderOAuthEventDto | null>(null);
   const [oauthPromptValue, setOauthPromptValue] = useState('');
@@ -130,48 +119,10 @@ export function SettingsPage(): ReactNode {
   }, []);
 
   useEffect(() => {
-    if (catalog !== null) {
-      setDefaults(catalog.defaults);
-    }
+    testSequence.current++;
+    setTestResults({});
+    setTestingId(null);
   }, [catalog]);
-
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const status = await unwrap(window.mediadesk.media.toolsStatus());
-        setMediaStatus(status);
-      } catch {
-        setMediaStatus(null);
-      }
-      try {
-        const info = await unwrap(window.mediadesk.settings.resolverInfo());
-        setResolverInfo(info);
-        setResolverProvider(info.provider);
-        setResolverBaseUrl(info.baseUrl);
-        setResolverItemUrl(info.itemEndpointUrl);
-        setResolverCreatorUrl(info.creatorEndpointUrl);
-      } catch {
-        setResolverInfo(null);
-      }
-      try {
-        const yt = await unwrap(window.mediadesk.settings.youtubeInfo());
-        setYoutubeInfo(yt);
-      } catch {
-        setYoutubeInfo(null);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        setUsageData(await unwrap(window.mediadesk.settings.usageLedger({ days: 30 })));
-      } catch {
-        setUsageData(null);
-      }
-    })();
-  }, []);
 
   const providers = catalog?.providers ?? [];
   const selectedProvider =
@@ -193,18 +144,26 @@ export function SettingsPage(): ReactNode {
       );
       setKeyInputs((current) => ({ ...current, [provider.id]: '' }));
       await refreshCatalog();
-      toast.notify(`密钥已加密保存：${result.maskedKey}`, 'success');
+      toast.notify(`密钥已保存到本机：${result.maskedKey}`, 'success');
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     }
   };
 
   const testProvider = async (provider: ProviderCardDto): Promise<void> => {
+    if (testingId !== null) return;
+    const seq = ++testSequence.current;
     setTestingId(provider.id);
+    setTestResults(current => {
+      const next = { ...current };
+      delete next[provider.id];
+      return next;
+    });
     try {
       const result = await unwrap(
         window.mediadesk.settings.testProvider({ provider: provider.id }),
       );
+      if (seq !== testSequence.current) return;
       setTestResults((current) => ({
         ...current,
         [provider.id]: {
@@ -213,12 +172,13 @@ export function SettingsPage(): ReactNode {
         },
       }));
     } catch (error) {
+      if (seq !== testSequence.current) return;
       setTestResults((current) => ({
         ...current,
         [provider.id]: { ok: false, text: errorMessage(error) },
       }));
     } finally {
-      setTestingId(null);
+      if (seq === testSequence.current) setTestingId(null);
     }
   };
 
@@ -245,13 +205,17 @@ export function SettingsPage(): ReactNode {
   };
 
   const saveDefaults = async (): Promise<void> => {
+    if (savingDefaults || !catalog) return;
     setSavingDefaults(true);
+    let saved = false;
     try {
       await unwrap(window.mediadesk.settings.saveDefaults(defaults));
+      saved = true;
       await refreshCatalog();
+      setDefaults(null);
       toast.notify('默认模型配置已保存。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      toast.notify((saved ? '配置已写入，重新读取失败：' : '未能确认保存：') + errorMessage(error), 'error');
     } finally {
       setSavingDefaults(false);
     }
@@ -418,14 +382,6 @@ export function SettingsPage(): ReactNode {
     }
   };
 
-  const loadUsage = async (): Promise<void> => {
-    try {
-      setUsageData(await unwrap(window.mediadesk.settings.usageLedger({ days: 30 })));
-    } catch {
-      // 台账仅作参考，失败不打扰
-    }
-  };
-
   const renderProviderCard = (provider: ProviderCardDto): ReactNode => {
     const result = testResults[provider.id];
     const oauthOnly = provider.protocol === 'codex-responses';
@@ -445,7 +401,7 @@ export function SettingsPage(): ReactNode {
               {provider.authType === 'oauth'
                 ? 'OAuth 已授权'
                 : provider.configured
-                  ? '已连接'
+                  ? '已配置'
                   : '未配置'}
             </span>
             {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
@@ -573,7 +529,7 @@ export function SettingsPage(): ReactNode {
                 <input
                   className="input"
                   type={keyVisible[provider.id] ? 'text' : 'password'}
-                  data-testid={`provider-key-${provider.id}`}
+                  aria-label={`${provider.name} API Key`} data-testid={`provider-key-${provider.id}`}
                   value={keyInputs[provider.id] ?? ''}
                   placeholder={
                     provider.configured
@@ -605,11 +561,11 @@ export function SettingsPage(): ReactNode {
               </div>
             </div>
             <div className="field">
-              <label className="field-label">Headers（每行一个 Name: Value）</label>
+              <label htmlFor={`provider-headers-${provider.id}`} className="field-label">Headers（每行一个 Name: Value）</label>
               <textarea
                 className="textarea"
                 rows={2}
-                data-testid={`provider-headers-${provider.id}`}
+                id={`provider-headers-${provider.id}`} data-testid={`provider-headers-${provider.id}`}
                 value={headersInputs[provider.id] ?? serializeHeaderLines(provider.headers)}
                 placeholder="如 X-Custom-Flag: on"
                 onChange={(event) => {
@@ -631,12 +587,12 @@ export function SettingsPage(): ReactNode {
           </>
         )}
         <div className="field">
-          <label className="field-label">Base URL</label>
+          <label htmlFor={`provider-override-baseurl-${provider.id}`} className="field-label">Base URL</label>
           <div className="row">
             <input
               className="input"
               style={{ flex: 1, minWidth: 180 }}
-              data-testid={`provider-override-baseurl-${provider.id}`}
+              id={`provider-override-baseurl-${provider.id}`} data-testid={`provider-override-baseurl-${provider.id}`}
               value={overrideInputs[provider.id] ?? ''}
               placeholder={provider.baseUrl ?? '默认端点'}
               onChange={(event) => {
@@ -655,12 +611,12 @@ export function SettingsPage(): ReactNode {
           <div className="field-hint">留空保存恢复默认端点；自定义端点改这里会覆盖表单里的地址。</div>
         </div>
         <div className="field">
-          <label className="field-label">API 协议</label>
+          <label htmlFor={`provider-protocol-${provider.id}`} className="field-label">API 协议</label>
           {provider.kind === 'custom' ? (
             <div className="row">
               <select
                 className="select"
-                data-testid={`provider-protocol-${provider.id}`}
+                id={`provider-protocol-${provider.id}`} data-testid={`provider-protocol-${provider.id}`}
                 value={protocolInputs[provider.id] ?? provider.protocol}
                 onChange={(event) => {
                   setProtocolInputs((current) => ({ ...current, [provider.id]: event.target.value }));
@@ -690,7 +646,8 @@ export function SettingsPage(): ReactNode {
             variant="ghost"
             size="sm"
             data-testid={`provider-test-${provider.id}`}
-            disabled={testingId === provider.id}
+            disabled={testingId !== null || !!keyInputs[provider.id]?.trim()}
+            title="使用已保存的配置测试，可能产生模型用量"
             onClick={() => void testProvider(provider)}
           >
             {testingId === provider.id ? '测试中…' : '测试连接'}
@@ -733,12 +690,13 @@ export function SettingsPage(): ReactNode {
           <input
             className="input"
             style={{ flex: 1, minWidth: 150 }}
+            aria-label={`${provider.name} 搜索或添加模型`}
             data-testid={`provider-model-search-${provider.id}`}
             placeholder="搜索已发现模型，或输入新模型 ID 回车添加"
             value={provider.id === selectedProvider?.id ? discoverQuery : ''}
             onChange={(event) => setDiscoverQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') void addManualModel(provider);
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) void addManualModel(provider);
             }}
           />
           <Button
@@ -789,7 +747,7 @@ export function SettingsPage(): ReactNode {
     >
       <PageHeader
         title="设置"
-        subtitle="模型、密钥与工作区"
+        subtitle="配置模型、工具与本地工作区"
         actions={
           <Button
             variant="secondary"
@@ -818,6 +776,22 @@ export function SettingsPage(): ReactNode {
                 key={key}
                 type="button"
                 role="tab"
+                id={`settings-tab-${key}`}
+                aria-controls={`settings-panel-${key}`}
+                tabIndex={tab === key ? 0 : -1}
+                onKeyDown={(event) => {
+                  const tabs = Array.from(event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+                  const index = tabs.indexOf(event.currentTarget);
+                  const target = event.key === 'Home' ? tabs[0]
+                    : event.key === 'End' ? tabs[tabs.length - 1]
+                    : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length]
+                    : event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length]
+                    : null;
+                  if (!target) return;
+                  event.preventDefault();
+                  target.focus();
+                  target.click();
+                }}
                 aria-selected={tab === key}
                 data-testid={`settings-tab-${key}`}
                 className={`chip${tab === key ? ' is-on' : ''}`}
@@ -827,8 +801,8 @@ export function SettingsPage(): ReactNode {
               </button>
             ))}
           </div>
-                    <div hidden={tab !== 'models'}>
-<section className="card">
+          <div id="settings-panel-models" role="tabpanel" aria-labelledby="settings-tab-models" hidden={tab !== 'models'}>
+          <section className="card">
             <div className="card-header">
               <span className="card-title">厂商与密钥</span>
               <span className="text-xs muted">
@@ -836,7 +810,7 @@ export function SettingsPage(): ReactNode {
               </span>
             </div>
             <div className="card-body">
-              <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+              <div className="providers-split" style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
                 <div className="creator-list" style={{ width: 230, flexShrink: 0 }}>
                   <div className="section-title">全部供应商</div>
                   {([
@@ -852,6 +826,7 @@ export function SettingsPage(): ReactNode {
                           <button
                             key={provider.id}
                             type="button"
+                            aria-pressed={provider.id === selectedProvider?.id}
                             data-testid={`provider-item-${provider.id}`}
                             className={`creator-item${provider.id === selectedProvider?.id ? ' is-active' : ''}`}
                             style={provider.hidden ? { opacity: 0.55 } : undefined}
@@ -860,7 +835,7 @@ export function SettingsPage(): ReactNode {
                             <span className="creator-item-main">
                               <span className="creator-name">{provider.name}</span>
                               <span className="creator-meta">
-                                {provider.configured ? '已连接' : '未配置'} · {provider.models.length} 模型
+                                {provider.configured ? '已配置' : '未配置'} · {provider.models.length} 模型
                               </span>
                             </span>
                           </button>
@@ -883,12 +858,14 @@ export function SettingsPage(): ReactNode {
               <div style={{ marginTop: 18 }}>
                 <div className="row-between">
                   <span className="section-title">用量台账（近 30 天）</span>
-                  <Button variant="ghost" size="sm" data-testid="usage-refresh" onClick={() => void loadUsage()}>
+                  <Button variant="ghost" size="sm" data-testid="usage-refresh" disabled={usage.busy} onClick={() => void usage.run()}>
                     刷新
                   </Button>
                 </div>
-                {usageData === null ? (
-                  <div className="text-xs muted">暂无记录——配置好模型并完成一次对话后，这里会出现逐模型用量。</div>
+                {usage.issue ? (
+                  <div className="workflow-note is-warning" role="alert">用量台账读取失败：{usage.issue} 请刷新重试。</div>
+                ) : usage.busy || !usageData ? (
+                  <div className="text-xs muted">正在读取用量…</div>
                 ) : usageData.rows.length === 0 ? (
                   <div className="text-xs muted">暂无记录——配置好模型并完成一次对话后，这里会出现逐模型用量。</div>
                 ) : (
@@ -919,12 +896,12 @@ export function SettingsPage(): ReactNode {
 
           <section className="card">
             <div className="card-header">
-              <span className="card-title">默认模型分配</span>
+              <span className="card-title">默认模型分配{draft ? ' · 尚未保存' : ''}</span>
               <Button
                 variant="primary"
                 size="sm"
                 data-testid="save-default-models"
-                disabled={savingDefaults}
+                disabled={savingDefaults || !catalog}
                 onClick={() => void saveDefaults()}
               >
                 {savingDefaults ? '保存中…' : '保存配置'}
@@ -942,6 +919,7 @@ export function SettingsPage(): ReactNode {
                   id="model-chat"
                   className="select"
                   data-testid="default-chat-model"
+                  disabled={savingDefaults || !catalog}
                   value={selectionValue(defaults.chat)}
                   onChange={(event) => {
                     setDefaults({ ...defaults, chat: parseSelectionValue(event.target.value) });
@@ -963,6 +941,7 @@ export function SettingsPage(): ReactNode {
                 <select
                   id="model-utility"
                   className="select"
+                  disabled={savingDefaults || !catalog}
                   value={selectionValue(defaults.utility)}
                   onChange={(event) => {
                     setDefaults({ ...defaults, utility: parseSelectionValue(event.target.value) });
@@ -983,6 +962,7 @@ export function SettingsPage(): ReactNode {
                 <select
                   id="model-image"
                   className="select"
+                  disabled={savingDefaults || !catalog}
                   value={selectionValue(defaults.image)}
                   onChange={(event) => {
                     setDefaults({ ...defaults, image: parseSelectionValue(event.target.value) });
@@ -1000,416 +980,23 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-                    <div hidden={tab !== 'tools'}>
           </div>
 
-<section className="card">
-            <div className="card-header">
-              <span className="card-title">内容源与解析服务（可选）</span>
-              <span
-                className={`badge${resolverInfo?.tokenConfigured === true ? ' is-success' : ''}`}
-              >
-                {resolverInfo?.tokenConfigured === true ? 'Token 已配置' : 'Token 未配置'}
-              </span>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="form-grid">
-                <div className="field">
-                  <label className="field-label" htmlFor="resolver-provider">
-                    分享链接解析服务
-                  </label>
-                  <select
-                    id="resolver-provider"
-                    className="select"
-                    data-testid="resolver-provider"
-                    value={resolverProvider}
-                    onChange={(event) => {
-                      const value =
-                        event.target.value === 'tikhub'
-                          ? 'tikhub'
-                          : event.target.value === 'custom'
-                            ? 'custom'
-                            : 'off';
-                      setResolverProvider(value);
-                    }}
-                  >
-                    <option value="off">关闭（仅官方直解 + yt-dlp）</option>
-                    <option value="tikhub">TikHub 合规聚合 API</option>
-                    <option value="custom">自定义解析端点</option>
-                  </select>
-                </div>
-                <div className="field">
-                  <label className="field-label" htmlFor="resolver-base">
-                    Base URL
-                  </label>
-                  <input
-                    id="resolver-base"
-                    className="input"
-                    value={resolverBaseUrl}
-                    onChange={(event) => setResolverBaseUrl(event.target.value)}
-                  />
-                </div>
-              </div>
-              {resolverProvider === 'custom' ? (
-                <div className="form-grid">
-                  <div className="field">
-                    <label className="field-label">视频解析端点 URL</label>
-                    <input
-                      className="input"
-                      value={resolverItemUrl}
-                      onChange={(event) => setResolverItemUrl(event.target.value)}
-                      placeholder="https://your-parser/api/item"
-                    />
-                  </div>
-                  <div className="field">
-                    <label className="field-label">博主解析端点 URL</label>
-                    <input
-                      className="input"
-                      value={resolverCreatorUrl}
-                      onChange={(event) => setResolverCreatorUrl(event.target.value)}
-                      placeholder="https://your-parser/api/creator"
-                    />
-                  </div>
-                </div>
-              ) : null}
-              <div className="provider-key-row">
-                <input
-                  className="input"
-                  type="password"
-                  value={resolverToken}
-                  placeholder={
-                    resolverInfo?.tokenConfigured === true
-                      ? '解析 Token 已配置，输入可替换'
-                      : '解析服务 Token（safeStorage 加密）'
-                  }
-                  onChange={(event) => setResolverToken(event.target.value)}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={resolverToken.trim().length === 0}
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await unwrap(
-                          window.mediadesk.settings.saveResolverToken(resolverToken.trim()),
-                        );
-                        setResolverToken('');
-                        setResolverInfo(await unwrap(window.mediadesk.settings.resolverInfo()));
-                        toast.notify('解析 Token 已加密保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  保存 Token
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid="resolver-save"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const info = await unwrap(
-                          window.mediadesk.settings.saveResolver({
-                            provider: resolverProvider,
-                            baseUrl: resolverBaseUrl,
-                            itemEndpointUrl: resolverItemUrl,
-                            creatorEndpointUrl: resolverCreatorUrl,
-                          }),
-                        );
-                        setResolverInfo(info);
-                        toast.notify('解析服务配置已保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  保存配置
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const result = await unwrap(window.mediadesk.settings.testParser());
-                        setParserTest(result);
-                      } catch (error) {
-                        setParserTest({ ok: false, message: errorMessage(error) });
-                      }
-                    })();
-                  }}
-                >
-                  测试解析
-                </Button>
-              </div>
-              {parserTest === null ? null : (
-                <div className={`provider-test-result ${parserTest.ok ? 'test-ok' : 'test-fail'}`}>
-                  {parserTest.message}
-                </div>
-              )}
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">YouTube Data API（可选）</span>
-              <span className={`badge${youtubeInfo?.configured === true ? ' is-success' : ''}`}>
-                {youtubeInfo?.configured === true ? `已配置 ${youtubeInfo.maskedKey}` : '未配置'}
-              </span>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
-            >
-              <div className="provider-key-row">
-                <input
-                  className="input"
-                  type="password"
-                  data-testid="youtube-key"
-                  value={youtubeKey}
-                  placeholder="YouTube Data API v3 Key"
-                  onChange={(event) => setYoutubeKey(event.target.value)}
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={youtubeKey.trim().length === 0}
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await unwrap(window.mediadesk.settings.saveYoutubeKey(youtubeKey.trim()));
-                        setYoutubeKey('');
-                        setYoutubeInfo(await unwrap(window.mediadesk.settings.youtubeInfo()));
-                        toast.notify('YouTube API Key 已加密保存。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  保存
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const result = await unwrap(window.mediadesk.settings.testYoutube());
-                        setYoutubeTest(result);
-                      } catch (error) {
-                        setYoutubeTest({ ok: false, message: errorMessage(error) });
-                      }
-                    })();
-                  }}
-                >
-                  测试连接
-                </Button>
-              </div>
-              {youtubeTest === null ? null : (
-                <div className={`provider-test-result ${youtubeTest.ok ? 'test-ok' : 'test-fail'}`}>
-                  {youtubeTest.message}
-                </div>
-              )}
-              <div className="field-hint">
-                配置后可精准同步频道订阅粉丝与总播放；未配置时仍可通过 oembed
-                取公开标题与封面。YouTube 官方后台在独立安全窗口打开，登录与发布由你手动完成。
-              </div>
-            </div>
-          </section>
-
-          <DeepseekToolsCard />
-          <AsrCard />
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">本地媒体工具（可选）</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  void (async () => {
-                    try {
-                      const next = await unwrap(window.mediadesk.media.refreshTools());
-                      setMediaStatus(next);
-                      toast.notify('已重新检测本地工具。', 'success');
-                    } catch (error) {
-                      toast.notify(errorMessage(error), 'error');
-                    }
-                  })();
-                }}
-              >
-                重新检测
-              </Button>
-            </div>
-            <div className="card-body">
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">FFmpeg / ffprobe</div>
-                  <div className="settings-row-desc">
-                    {mediaStatus === null
-                      ? '检测中…'
-                      : mediaStatus.tools.ffprobePath !== null
-                        ? `已检测到：${mediaStatus.tools.ffprobePath}`
-                        : '未检测到（可选，不影响文本创作与纯 JSON 剪映草稿导出）'}
-                  </div>
-                </div>
-                <span
-                  className={`badge${mediaStatus?.tools.ffprobePath !== null ? ' is-success' : ''}`}
-                >
-                  {mediaStatus?.tools.ffprobePath !== null ? '可用' : '未检测到'}
-                </span>
-              </div>
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">yt-dlp（可选，本地兜底解析）</div>
-                  <div className="settings-row-desc">
-                    {mediaStatus === null
-                      ? '检测中…'
-                      : mediaStatus.tools.ytdlpPath !== null
-                        ? `已检测到：${mediaStatus.tools.ytdlpPath}`
-                        : '未检测到（可选；未配置第三方解析时用于 yt-dlp 兜底）'}
-                  </div>
-                </div>
-                <div className="row">
-                  <input
-                    className="input"
-                    style={{ width: 190 }}
-                    value={ytdlpInput}
-                    placeholder="手动指定 yt-dlp 路径"
-                    onChange={(event) => setYtdlpInput(event.target.value)}
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={ytdlpInput.trim().length === 0}
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          const next = await unwrap(
-                            window.mediadesk.settings.saveYtdlpPath(ytdlpInput.trim()),
-                          );
-                          setMediaStatus(next);
-                          setYtdlpInput('');
-                          toast.notify('yt-dlp 路径已保存。', 'success');
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    保存
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </section>
-
-                    <div hidden={tab !== 'workspace'}>
-          <div hidden={tab !== 'connect'}>
-          <McpCard />
-          <FeishuCard />
+          <div id="settings-panel-tools" role="tabpanel" aria-labelledby="settings-tab-tools" hidden={tab !== 'tools'}>
+            <ResolverCard />
+            <YouTubeCard />
+            <DeepseekToolsCard />
+            <AsrCard />
+            <LocalMediaTools />
           </div>
 
+          <div id="settings-panel-connect" role="tabpanel" aria-labelledby="settings-tab-connect" hidden={tab !== 'connect'}>
+            <McpCard />
+            <FeishuCard />
           </div>
 
-<section className="card">
-            <div className="card-header">
-              <span className="card-title">本地环境与工作区</span>
-              {info === null ? null : (
-                <span
-                  className={`badge${info.encryption.available ? ' is-success' : ' is-warning'}`}
-                >
-                  {info.encryption.available ? '安全存储可用' : '安全存储不可用'}
-                </span>
-              )}
-            </div>
-            <div className="card-body">
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">工作区根目录</div>
-                  <div className="settings-row-desc">
-                    项目文件夹、SQLite 索引与账号资料均保存在这里，可直接用资源管理器打开；切换目录后下次启动生效。
-                  </div>
-                </div>
-                <div className="row">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    data-testid="pick-workspace"
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          await unwrap(window.mediadesk.settings.pickWorkspace());
-                          await refreshAll();
-                          await refreshInfo();
-                          toast.notify('已记录新工作区，下次启动生效（当前会话仍用原工作区）。', 'success');
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    选择目录
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          await unwrap(window.mediadesk.settings.openWorkspace());
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    打开目录
-                  </Button>
-                </div>
-              </div>
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">当前路径</div>
-                  <div className="settings-row-desc">
-                    {info === null ? '载入中…' : info.engine.workspaceRoot}
-                  </div>
-                </div>
-              </div>
-              <div className="settings-row">
-                <div>
-                  <div className="settings-row-label">本地索引</div>
-                  <div className="settings-row-desc">
-                    {info === null
-                      ? '载入中…'
-                      : `node:sqlite 可用 · schema v${info.engine.schemaVersion} · ${info.engine.dbPath}`}
-                  </div>
-                </div>
-                <span
-                  className={`badge${info?.engine.sqlite === true ? ' is-success' : ' is-danger'}`}
-                >
-                  {info?.engine.sqlite === true ? 'SQLite 正常' : 'SQLite 异常'}
-                </span>
-              </div>
-              {info?.encryption.warning === null ||
-              info?.encryption.warning === undefined ? null : (
-                <div className="settings-row">
-                  <div>
-                    <div className="settings-row-label">安全存储提示</div>
-                    <div className="settings-row-desc">{info.encryption.warning}</div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </section>
+          <div id="settings-panel-workspace" role="tabpanel" aria-labelledby="settings-tab-workspace" hidden={tab !== 'workspace'}>
+            <WorkspaceCard />
           </div>
         </div>
       </div>
@@ -1439,7 +1026,7 @@ export function SettingsPage(): ReactNode {
             <label className="field-label">名称</label>
             <input
               className="input"
-              value={customName}
+              aria-label="自定义端点名称" value={customName}
               placeholder="如：我的中转站 / Ollama"
               onChange={(event) => {
                 setCustomName(event.target.value);
@@ -1450,20 +1037,20 @@ export function SettingsPage(): ReactNode {
             <label className="field-label">Base URL</label>
             <input
               className="input"
-              value={customBaseUrl}
+              aria-label="自定义端点地址" value={customBaseUrl}
               placeholder="https://api.example.com/v1"
               onChange={(event) => {
                 setCustomBaseUrl(event.target.value);
               }}
             />
-            <div className="field-hint">必须兼容 OpenAI Chat Completions 接口。</div>
+            <div className="field-hint">请核对端点支持的协议，且不要在地址中填写密钥。</div>
           </div>
           <div className="field">
             <label className="field-label">API 协议</label>
             <select
               className="select"
               data-testid="custom-provider-protocol"
-              value={customProtocol}
+              aria-label="自定义端点协议" value={customProtocol}
               onChange={(event) => setCustomProtocol(event.target.value)}
             >
               <option value="openai-completions">OpenAI 兼容</option>
@@ -1473,11 +1060,11 @@ export function SettingsPage(): ReactNode {
             </select>
           </div>
           <div className="field">
-            <label className="field-label">模型 ID（逗号或换行分隔，可留待自动发现）</label>
+            <label className="field-label">模型 ID（至少一个，逗号或换行分隔）</label>
             <textarea
               className="textarea"
               rows={3}
-              value={customModels}
+              aria-label="可用模型" value={customModels}
               placeholder="deepseek-chat, qwen-max"
               onChange={(event) => {
                 setCustomModels(event.target.value);
@@ -1490,7 +1077,7 @@ export function SettingsPage(): ReactNode {
               className="textarea"
               rows={2}
               data-testid="custom-provider-headers"
-              value={customHeaders}
+              aria-label="额外请求头" value={customHeaders}
               placeholder="如 X-Custom-Flag: on"
               onChange={(event) => setCustomHeaders(event.target.value)}
             />
@@ -1500,7 +1087,7 @@ export function SettingsPage(): ReactNode {
             <input
               className="input"
               type="password"
-              value={customKey}
+              aria-label="自定义密钥" value={customKey}
               placeholder="sk-..."
               onChange={(event) => {
                 setCustomKey(event.target.value);
@@ -1543,12 +1130,12 @@ export function SettingsPage(): ReactNode {
           )}
           {oauthEvent?.event.type === 'prompt' && oauthEvent.event.promptId !== undefined ? (
             <div className="field" style={{ marginTop: 12 }}>
-              <label className="field-label">{oauthEvent.event.promptMessage}</label>
+              <label className="field-label" htmlFor="oauth-prompt">{oauthEvent.event.promptMessage || '授权信息'}</label>
               {oauthEvent.event.promptType === 'select' &&
               oauthEvent.event.options !== undefined ? (
                 <select
                   className="select"
-                  value={oauthPromptValue}
+                  id="oauth-prompt" value={oauthPromptValue}
                   onChange={(event) => setOauthPromptValue(event.target.value)}
                 >
                   <option value="">请选择</option>
@@ -1561,7 +1148,7 @@ export function SettingsPage(): ReactNode {
               ) : (
                 <input
                   className="input"
-                  value={oauthPromptValue}
+                  id="oauth-prompt" value={oauthPromptValue}
                   placeholder={oauthEvent.event.placeholder ?? '粘贴授权码'}
                   onChange={(event) => setOauthPromptValue(event.target.value)}
                 />

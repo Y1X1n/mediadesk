@@ -26,6 +26,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleBreakdownSendToCopy(w, args)
 	case "breakdown.analyzeComments":
 		s.handleBreakdownAnalyzeComments(w, args)
+	case "breakdown.commentDesk":
+		s.handleCommentDesk(w, args)
 	case "breakdown.runBatch":
 		s.handleBreakdownRunBatch(w, args)
 	case "copy.state":
@@ -240,6 +242,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleSaveReviewsAuto(w, args)
 	case "frameworks.generate":
 		s.handleFrameworkGenerate(w, args)
+	case "frameworks.apply":
+		s.handleFrameworkApply(w, args)
+	case "benchmark.cancel":
+		s.handleBenchmarkCancel(w, args)
 	case "benchmark.matrix":
 		s.handleBenchmarkMatrix(w, args)
 	case "benchmark.compare":
@@ -280,6 +286,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleTopicsCreateCollection(w, args)
 	case "topics.deleteCollection":
 		s.handleTopicsDeleteCollection(w, args)
+	case "topics.useTodayPick":
+		s.handleUseTodayPick(w, args)
 	case "topics.todayPicks":
 		s.handleTopicsTodayPicks(w, args)
 	case "topics.list":
@@ -298,6 +306,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleAnglesDelete(w, args)
 	case "angles.createProject":
 		s.handleAnglesCreateProject(w, args)
+	case "creators.setHidden":
+		s.handleCreatorsSetHidden(w, args)
 	case "creators.list":
 		s.handleCreatorsList(w, args)
 	case "creators.detail":
@@ -336,6 +346,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handlePublishConfirm(w, args)
 	case "publish.suggestTitles":
 		s.handlePublishSuggestTitles(w, args)
+	case "publish.appendReviewRules":
+		s.handleAppendReviewRules(w, args)
 	case "publish.analyze":
 		s.handlePublishAnalyze(w, args)
 	case "cards.list":
@@ -404,6 +416,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleTimelineDeleteCue(w, args)
 	case "timeline.removeCueText":
 		s.handleTimelineRemoveCueText(w, args)
+	case "timeline.deliveries":
+		s.handleTimelineDeliveries(w, args)
+	case "timeline.openDelivery":
+		s.handleTimelineOpenDelivery(w, args)
 	case "timeline.exportSrt":
 		s.handleTimelineExportSrt(w, args)
 	case "timeline.presets":
@@ -450,6 +466,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleNewsSearchHot(w, args)
 	case "analytics.diagnose":
 		s.handleAnalyticsDiagnose(w, args)
+	case "analytics.connectWechat":
+		s.handleConnectWechat(w, args)
 	case "analytics.syncOfficial":
 		s.handleAnalyticsSyncOfficial(w, args)
 	case "analytics.inspectProfile":

@@ -1,32 +1,28 @@
 :root {
-  /* ===== v5.0 竞品级 Design Tokens ===== */
-  /* 画布与精雕表面 */
-  --md-canvas: #eaeef4;
-  --md-sidebar: #fdfdfc;
+  /* Studio: neutral editing surfaces and the lime signal used in navigation. */
+  --md-night: #18201e;
+  --md-lime: #ceef83;
+  --md-canvas: #f4f5f2;
+  --md-sidebar: var(--md-night);
   --md-surface: #ffffff;
-  --md-surface-2: #f8fafc;
-  --md-surface-soft: #f1f5f9;
+  --md-surface-2: #f8f9f7;
+  --md-surface-soft: #eef1ed;
   --md-warm-paper: #faf9f5;
-
-  /* 线条与层次 */
-  --md-line: rgba(15, 23, 42, 0.09);
-  --md-line-strong: rgba(15, 23, 42, 0.16);
-  --md-hairline: rgba(15, 23, 42, 0.06);
-
-  /* 文字 */
-  --md-ink: #0f172a;
-  --md-ink-2: #1e293b;
-  --md-sub: #475569;
-  --md-muted: #64748b;
-  --md-placeholder: #94a3b8;
-
-  /* 墨黑主色 + 暖橙高亮 + 翡翠绿语义 */
-  --md-primary: #1f5fd6;
-  --md-primary-hover: #1a53b8;
-  --md-spark: #1f5fd6;
-  --md-spark-deep: #1a53b8;
-  --md-spark-soft: #eef4ff;
-  --md-spark-border: rgba(31, 95, 214, 0.26);
+  --md-line: #dfe4de;
+  --md-line-strong: #cdd4cd;
+  --md-hairline: #e8ebe6;
+  --md-ink: #18211f;
+  --md-ink-2: #21332d;
+  --md-sub: #43534c;
+  --md-muted: #607069;
+  --md-placeholder: #6c7873;
+  --md-focus: #147558;
+  --md-primary: #1c362d;
+  --md-primary-hover: #295342;
+  --md-spark: #247357;
+  --md-spark-deep: #15553e;
+  --md-spark-soft: #e9f5e8;
+  --md-spark-border: #a6cfab;
 
   --md-ok: #047857;
   --md-ok-soft: #ecfdf5;
@@ -48,31 +44,27 @@
   --md-plat-wechat: #059669;
   --md-plat-github: #334155;
 
-  /* 圆角与多层次实体阴影 */
-  --md-radius-xl: 12px;
-  --md-radius-lg: 8px;
-  --md-radius-md: 6px;
-  --md-radius-sm: 5px;
+  --md-radius-xl: 20px;
+  --md-radius-lg: 15px;
+  --md-radius-md: 11px;
+  --md-radius-sm: 8px;
   --md-radius-pill: 999px;
-
-  --md-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --md-shadow-hover:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 4px 12px -2px rgba(15, 23, 42, 0.07),
-    0 18px 36px -16px rgba(15, 23, 42, 0.13);
-  --md-shadow-btn: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 6px rgba(15, 23, 42, 0.18);
-  --md-shadow-modal:
-    0 24px 56px -16px rgba(15, 23, 42, 0.2), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+  --md-shadow-card: 0 2px 4px rgb(24 45 38 / 3%);
+  --md-shadow-hover: 0 6px 18px rgb(24 45 38 / 7%);
+  --md-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 12%), 0 1px 2px rgb(24 45 38 / 8%);
+  --md-shadow-modal: 0 20px 70px rgb(13 27 22 / 22%), 0 2px 8px rgb(0 0 0 / 8%);
 
   /* 字体与壳层尺寸 */
   --md-font-sans:
-    'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif;
+    'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    system-ui, sans-serif;
   --md-font-mono: 'GeistMono', 'JetBrains Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
   --md-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --md-sidebar-w: 208px;
+  --md-sidebar-w: 216px;
   --md-sidebar-collapsed-w: 68px;
-  --md-topbar-h: 56px;
+  --md-topbar-h: 58px;
 
-  /* ===== v4 兼容别名（全部页面自动切换到 v5 视觉） ===== */
+  /* Component aliases */
   --bg-app: var(--md-canvas);
   --bg-surface: var(--md-surface);
   --bg-subtle: var(--md-surface-soft);
@@ -88,8 +80,8 @@
   --accent-soft: var(--md-surface-soft);
   --success: var(--md-ok);
   --success-bg: var(--md-ok-soft);
-  --warning: var(--md-spark);
-  --warning-bg: var(--md-spark-soft);
+  --warning: var(--md-warn);
+  --warning-bg: var(--md-warn-soft);
   --danger: var(--md-danger);
   --danger-bg: var(--md-danger-soft);
   --font-sans: var(--md-font-sans);
@@ -99,9 +91,9 @@
   --text-base: 14px;
   --text-lg: 16px;
   --text-xl: 18px;
-  --radius-sm: 5px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --shadow-sm: var(--md-shadow-card);
   --shadow-popover: var(--md-shadow-modal);
   --sidebar-width: var(--md-sidebar-w);

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/store"
 )
 
 type ResearchConfig struct {
@@ -363,6 +365,7 @@ func (s *Server) handleResearchSearch(w http.ResponseWriter, args []json.RawMess
 		order = []string{backend}
 	}
 	attempts := []SearchAttempt{}
+	emptyBackend := ""
 	var gateErr error
 	for _, backend := range order {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -419,6 +422,11 @@ func (s *Server) handleResearchSearch(w http.ResponseWriter, args []json.RawMess
 			writeOK(w, map[string]any{"query": query, "backend": backend, "items": items, "attempts": attempts})
 			return
 		}
+		emptyBackend = backend
+	}
+	if emptyBackend != "" && gateErr == nil {
+		writeOK(w, map[string]any{"query": query, "backend": emptyBackend, "items": []SearchResultItem{}, "attempts": attempts})
+		return
 	}
 	parts := []string{}
 	for _, attempt := range attempts {
@@ -437,7 +445,8 @@ func (s *Server) handleResearchSearch(w http.ResponseWriter, args []json.RawMess
 
 type FetchedPage struct {
 	ExtractedPage
-	FetchedBy string `json:"fetchedBy"`
+	FetchedBy   string `json:"fetchedBy"`
+	PreviewHash string `json:"previewHash,omitempty"`
 }
 
 const minReadableChars = 120
@@ -515,6 +524,10 @@ func (s *Server) fetchPageViaChromium(ctx context.Context, target string) (*Fetc
 }
 
 func (s *Server) fetchPage(ctx context.Context, target string) (*FetchedPage, error) {
+	// Apply the same public-address check before either transport.
+	if err := ai.ValidatePublicURL(target); err != nil {
+		return nil, err
+	}
 	httpPage, _, httpErr := s.fetchPageViaHTTP(ctx, target)
 	if httpPage != nil && len([]rune(strings.TrimSpace(httpPage.ContentMarkdown))) >= minReadableChars {
 		return httpPage, nil
@@ -556,7 +569,19 @@ func (s *Server) handleResearchFetch(w http.ResponseWriter, args []json.RawMessa
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())
 		return
 	}
+	if page == nil || len([]rune(strings.TrimSpace(page.ContentMarkdown))) < minReadableChars {
+		s.writeErr(w, "ERR_PROVIDER_REQUEST", fmt.Sprintf("正文不足 %d 字，未能取得完整内容，请检查来源或更换链接。", minReadableChars))
+		return
+	}
+	page.PreviewHash = researchPreviewHash(page)
 	writeOK(w, page)
+}
+
+// The preview and the save request are separated in time. Compare the
+// server-fetched document, not a client-supplied copy of the article.
+func researchPreviewHash(page *FetchedPage) string {
+	data, _ := json.Marshal(page.ExtractedPage)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func platformOfResearchURL(raw string) string {
@@ -578,6 +603,56 @@ func platformOfResearchURL(raw string) string {
 	default:
 		return "web"
 	}
+}
+
+// Use the existing source/item unique index to resolve concurrent inserts.
+// Unlike a collector refresh, "save to library" must never replace an
+// earlier article, title, category or other user-maintained metadata.
+func (s *Server) saveResearchArticle(page *FetchedPage, target, hint, expected string) (Reference, bool, error) {
+	if page == nil || len([]rune(strings.TrimSpace(page.ContentMarkdown))) < minReadableChars {
+		return Reference{}, false, fmt.Errorf("正文不足 %d 字，未保存。", minReadableChars)
+	}
+	if expected != "" && expected != researchPreviewHash(page) {
+		return Reference{}, false, errors.New("网页内容已变化，未保存。请重新抓取并核对正文。")
+	}
+	title := page.Title
+	if title == "" || title == "未命名页面" {
+		title = defaultStr(strings.TrimSpace(hint), "未命名资料")
+	}
+	canonical := strings.TrimSpace(page.CanonicalURL)
+	if u, err := url.Parse(canonical); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		canonical = target
+	}
+	now := store.NowISO()
+	id := newUUID()
+	result, err := s.Store.DB.Exec(`INSERT INTO references_items
+		(id, source, source_item_id, url, title, author, published_at, observed_at, content_text,
+		 created_at, updated_at, platform, category, status)
+		VALUES (?, 'research', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '待分类', 'active')
+		ON CONFLICT(source, source_item_id) WHERE source_item_id IS NOT NULL DO NOTHING`,
+		id, canonical, canonical, title, page.Author, page.PublishedAt, now, page.ContentMarkdown,
+		now, now, platformOfResearchURL(canonical))
+	if err != nil {
+		return Reference{}, false, err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return Reference{}, false, err
+	}
+	if n == 0 {
+		err = s.Store.DB.QueryRow("SELECT id FROM references_items WHERE source = 'research' AND source_item_id = ?", canonical).Scan(&id)
+		if err != nil {
+			return Reference{}, false, err
+		}
+	}
+	ref, err := s.getReference(id)
+	if err != nil {
+		return Reference{}, false, err
+	}
+	if ref.ContentText != page.ContentMarkdown {
+		return Reference{}, false, errors.New("同一链接已有不同正文，未覆盖库内版本。请先查看已存资料。")
+	}
+	return ref, n == 0, nil
 }
 
 func (s *Server) handleResearchSaveToReferences(w http.ResponseWriter, args []json.RawMessage) {
@@ -603,31 +678,13 @@ func (s *Server) handleResearchSaveToReferences(w http.ResponseWriter, args []js
 			failed = append(failed, map[string]any{"url": target, "message": err.Error()})
 			continue
 		}
-		title := page.Title
-		if title == "" || title == "未命名页面" {
-			if hint := textOf(record["title"]); hint != "" {
-				title = hint
-			} else {
-				title = "未命名资料"
-			}
-		}
-		canonical := page.CanonicalURL
-		if canonical == "" {
-			canonical = target
-		}
-		urlPtr := canonical
-		ref, _, err := s.upsertParsedRef(parsedRef{
-			Source: "research", SourceItemID: &canonical, URL: &urlPtr,
-			Title: title, Author: page.Author, PublishedAt: page.PublishedAt,
-			ContentText: page.ContentMarkdown,
-			Platform:    platformOfResearchURL(canonical),
-		})
+		ref, existing, err := s.saveResearchArticle(page, target, textOf(record["title"]), textOf(record["previewHash"]))
 		if err != nil {
 			failed = append(failed, map[string]any{"url": target, "message": err.Error()})
 			continue
 		}
 		saved = append(saved, map[string]any{
-			"referenceId": ref.ID, "title": ref.Title,
+			"referenceId": ref.ID, "title": ref.Title, "existing": existing,
 			"url": target, "fetchedBy": page.FetchedBy,
 		})
 	}

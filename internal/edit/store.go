@@ -545,6 +545,25 @@ func (m *Manager) AutoClean(projectID string, req CleanRequest) (TimelineView, e
 	// Filler cuts are derived from the pre-clean text, so every run starts
 	// from a clean slate. Otherwise changing the word list would keep old
 	// ranges while the cue text already changed (and could never be undone).
+	// Rehydrate only cues consumed in full by the prior automatic pass. A
+	// partial split never carries this snapshot, so a manual delete stays cut.
+	seen := make(map[string]bool, len(t.Cues))
+	for _, c := range t.Cues {
+		seen[c.ID] = true
+	}
+	restored := false
+	for _, r := range t.Removed {
+		c := r.WholeFillerCue
+		if r.Reason != ReasonFiller || c == nil || c.ID == "" || seen[c.ID] ||
+			(c.AssetID != "" && c.AssetID != t.PrimaryAssetID) {
+			continue
+		}
+		t.Cues = append(t.Cues, *c)
+		seen[c.ID], restored = true, true
+	}
+	if restored {
+		sort.SliceStable(t.Cues, func(i, j int) bool { return t.Cues[i].StartMs < t.Cues[j].StartMs })
+	}
 	t.Removed = withoutReason(t.Removed, ReasonFiller)
 	t.Cues = regroupCuesForCleaning(t.Cues)
 	if t.CleanOptions.RemoveFillers {
@@ -789,29 +808,52 @@ func (m *Manager) RemoveCueText(projectID, cueID string, startRune, endRune int)
 // ExportSRT writes the retained, output-timed subtitles into the project's
 // exports directory and returns the content plus project-relative path.
 func (m *Manager) ExportSRT(projectID string) (string, string, error) {
+	return m.ExportSRTAt(projectID, nil)
+}
+
+// ExportSRTAt binds a browser request to the snapshot the user just reviewed.
+// Older RPC clients may omit the expected revision.
+func (m *Manager) ExportSRTAt(projectID string, expected *int) (string, string, error) {
 	t, err := m.GetTimeline(projectID)
 	if err != nil {
 		return "", "", err
 	}
-	view := View(t)
-	content := FormatSRT(OutputSRTCues(view.OutputCues))
-	dir, err := m.projectDir(projectID)
+	if expected != nil && t.Revision != *expected {
+		return "", "", Errf(CodeInvalid, "时间线已变化，请重新载入后再导出。")
+	}
+	content := FormatSRT(OutputSRTCues(BuildOutputCues(t)))
+	if strings.TrimSpace(content) == "" {
+		return "", "", Errf(CodeEmptyCut, "剪后没有可导出的字幕。")
+	}
+	dir, err := m.exportDir(projectID, true)
 	if err != nil {
 		return "", "", err
 	}
-	exports := filepath.Join(dir, "exports")
-	if err := os.MkdirAll(exports, 0o755); err != nil {
-		return "", "", Errf(CodeIO, "创建导出目录失败：%v", err)
-	}
-	name := "timeline.srt"
+	stem := "timeline"
 	if t.PrimaryAssetID != "" {
 		if _, asset, err := m.assetPath(projectID, t.PrimaryAssetID); err == nil {
-			stem := strings.TrimSuffix(asset.Filename, filepath.Ext(asset.Filename))
-			name = sanitizeFileStem(stem) + ".cut.srt"
+			stem = sanitizeFileStem(strings.TrimSuffix(asset.Filename, filepath.Ext(asset.Filename)))
 		}
 	}
-	if err := os.WriteFile(filepath.Join(exports, name), []byte(content), 0o644); err != nil {
-		return "", "", Errf(CodeIO, "写入 SRT 失败：%v", err)
+	// Reserve a distinct filename even if two windows export within one second.
+	stem = strings.TrimLeft(stem, ".")
+	if stem == "" || len(stem) > 170 {
+		stem = "timeline"
+	}
+	pattern := fmt.Sprintf("%s-v%d-%s.cut.srt", strings.ReplaceAll(stem, "*", "-"), t.Revision, "*")
+	file, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", "", Errf(CodeIO, "无法在项目中创建新字幕文件。")
+	}
+	name := filepath.Base(file.Name())
+	_, writeErr := file.WriteString(content)
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(file.Name())
+		return "", "", Errf(CodeIO, "字幕写入失败，请检查目录空间和权限。")
+	}
+	if err := m.rememberDelivery(t, "srt", name, OutputDuration(&t), false); err != nil {
+		return "", "", err
 	}
 	return content, "exports/" + name, nil
 }

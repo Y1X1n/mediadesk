@@ -42,6 +42,9 @@ func (r Range) Length() int64 { return r.EndMs - r.StartMs }
 type Removal struct {
 	Range
 	Reason string `json:"reason"`
+	// A completely removed filler has no surviving piece to carry its text.
+	// Optional in existing timeline JSON; not a separate subtitle or clip.
+	WholeFillerCue *Cue `json:"wholeFillerCue,omitempty"`
 }
 
 // Clip is one kept interval of a source asset on a track.

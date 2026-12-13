@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -12,6 +13,7 @@ import (
 )
 
 type Creator struct {
+	Hidden       bool     `json:"hidden,omitempty"`
 	ID           string   `json:"id"`
 	Platform     string   `json:"platform"`
 	UID          *string  `json:"uid"`
@@ -30,6 +32,7 @@ type Creator struct {
 }
 
 type CreatorWork struct {
+	Hidden         bool     `json:"hidden,omitempty"`
 	ID             string   `json:"id"`
 	CreatorID      string   `json:"creatorId"`
 	PlatformItemID *string  `json:"platformItemId"`
@@ -104,6 +107,19 @@ func (s *Server) handleCreatorsList(w http.ResponseWriter, args []json.RawMessag
 		}
 		out = append(out, c)
 	}
+	if err := rows.Err(); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	rows.Close()
+	hidden, err := s.hiddenCreators()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	for i := range out {
+		out[i].Hidden = hidden[out[i].ID]
+	}
 	writeOK(w, out)
 }
 
@@ -152,40 +168,18 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
 		return
 	}
-	rows, err := s.Store.DB.Query(
-		`SELECT id, creator_id, platform_item_id, title, url, cover_url, published_at, duration_sec,
-		 views, likes, collects, shares, comments, transcript, created_at, updated_at
-		 FROM creator_works WHERE creator_id = ? ORDER BY published_at DESC`, id)
+	allWorks, err := s.listCreatorWorks(id)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	defer rows.Close()
-	works := []CreatorWork{}
-	for rows.Next() {
-		var work CreatorWork
-		var itemID, url, cover, published, transcript sql.NullString
-		var duration, views, likes, collects, shares, comments sql.NullInt64
-		if err := rows.Scan(&work.ID, &work.CreatorID, &itemID, &work.Title, &url, &cover,
-			&published, &duration, &views, &likes, &collects, &shares, &comments, &transcript,
-			&work.CreatedAt, &work.UpdatedAt); err != nil {
-			s.writeErr(w, "ERR_DB", err.Error())
-			return
-		}
-		work.PlatformItemID = scanNullableString(itemID)
-		work.URL = scanNullableString(url)
-		work.CoverURL = scanNullableString(cover)
-		work.PublishedAt = scanNullableString(published)
-		work.DurationSec = scanNullableInt(duration)
-		work.Views = scanNullableInt(views)
-		work.Likes = scanNullableInt(likes)
-		work.Collects = scanNullableInt(collects)
-		work.Shares = scanNullableInt(shares)
-		work.Comments = scanNullableInt(comments)
-		work.Transcript = scanNullableString(transcript)
-		works = append(works, work)
+	hidden, err := s.hiddenCreators()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
 	}
-
+	creator.Hidden = hidden[id]
+	works := visibleCreatorWorks(allWorks)
 	computeCreatorOutliers(works)
 
 	type valuedEntry struct {
@@ -214,49 +208,14 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 			if entry.value < *threshold {
 				continue
 			}
-			ratio := 0.0
-			if *median > 0 {
-				ratio = float64(entry.value) / float64(*median)
-				ratio = float64(int(ratio*10)) / 10
-				if float64(int(ratio*10))/10 != ratio {
-					// one-decimal rounding
-					ratio = float64(int(ratio*10+0.5)) / 10
-				}
-			}
+			ratio := round1(float64(entry.value) / float64(*median))
 			hits = append(hits, map[string]any{
 				"workId": entry.work.ID, "title": entry.work.Title,
 				"value": entry.value, "ratio": ratio,
 			})
 		}
 	}
-	var sumLikes, sumComments int64
-	for _, work := range works {
-		if work.Likes != nil {
-			sumLikes += *work.Likes
-		}
-		if work.Comments != nil {
-			sumComments += *work.Comments
-		}
-	}
-	var commentLikeRatio any
-	if sumLikes > 0 {
-		ratio := float64(sumComments) / float64(sumLikes) * 100
-		commentLikeRatio = float64(int(ratio*10+0.5)) / 10
-	} else {
-		commentLikeRatio = nil
-	}
-	last30 := 0
-	nowMs := time.Now().UnixMilli()
-	for _, work := range works {
-		if work.PublishedAt == nil {
-			continue
-		}
-		if t, err := time.Parse(time.RFC3339Nano, *work.PublishedAt); err == nil {
-			if nowMs-t.UnixMilli() <= 30*86400000 {
-				last30++
-			}
-		}
-	}
+	last30, commentLikeRatio := creatorRecencyAndRatio(works, time.Now())
 	sortedWorks := append([]CreatorWork{}, works...)
 	sort.SliceStable(sortedWorks, func(i, j int) bool {
 		var a, b string
@@ -281,10 +240,10 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 	}
 	writeOK(w, map[string]any{
 		"creator": creator,
-		"works":   works,
+		"works":   append(works, hiddenWorks(allWorks)...),
 		"overview": map[string]any{
 			"metric": metric, "sampleSize": len(valued), "median": median,
-			"hitThreshold": threshold, "hits": hits,
+			"hitThreshold": threshold, "hits": hits, "hitCount": len(hits),
 			"commentLikeRatio": commentLikeRatio, "last30Count": last30, "series": series,
 		},
 	})
@@ -316,6 +275,10 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 		return c, err == nil
 	}
 	if existing, found := findExisting(); found {
+		if obj["createOnly"] == true {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "此主页已建档，请在跟踪或已隐藏名单中查看。")
+			return
+		}
 		_, err := s.Store.DB.Exec(
 			`UPDATE tracked_creators SET name = ?, profile_url = ?, avatar_url = ?, bio = ?,
 			 tags_json = ?, followers = ?, total_likes = ?, total_works = ?, updated_at = ? WHERE id = ?`,
@@ -325,7 +288,11 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 			s.writeErr(w, "ERR_DB", err.Error())
 			return
 		}
-		creator, _ := s.getCreator(existing.ID)
+		creator, err := s.getCreator(existing.ID)
+		if err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
+		}
 		writeOK(w, creator)
 		return
 	}
@@ -339,7 +306,11 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	creator, _ := s.getCreator(id)
+	creator, err := s.getCreator(id)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
 	writeOK(w, creator)
 }
 
@@ -348,7 +319,27 @@ func (s *Server) handleCreatorsDelete(w http.ResponseWriter, args []json.RawMess
 	if id == "" {
 		id = argString(args, 0)
 	}
-	if _, err := s.Store.DB.Exec(`DELETE FROM tracked_creators WHERE id = ?`, id); err != nil {
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`DELETE FROM settings WHERE key=? OR key IN (SELECT ?||id FROM creator_works WHERE creator_id=?)`, creatorHiddenKey+id, workHiddenKey, id)
+	if err == nil {
+		var result sql.Result
+		result, err = tx.Exec(`DELETE FROM tracked_creators WHERE id=?`, id)
+		if err == nil {
+			if n, _ := result.RowsAffected(); n == 0 {
+				s.writeErr(w, "ERR_NOT_FOUND", "博主已被移除。")
+				return
+			}
+		}
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -367,12 +358,16 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 		return
 	}
 	if strings.TrimSpace(text) == "" {
-		s.writeErr(w, "ERR_UNSUPPORTED", "文件选择对话框将在发布里程碑接入；当前可用前端文件读取后传入文本。")
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请选择包含作品标题的 CSV 文件。")
 		return
 	}
 	headers, rows, err := parseCSVText(text)
 	if err != nil {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		return
+	}
+	if len(rows) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请在表头下添加作品。")
 		return
 	}
 	if headerIndex(headers, "title", "标题") < 0 {
@@ -382,7 +377,7 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 	idx := func(aliases ...string) int { return headerIndex(headers, aliases...) }
 	iTitle := idx("title", "标题")
 	iID := idx("id", "itemid", "platformitemid", "bvid", "作品id")
-	iURL := idx("url", "链接")
+	iURL := idx("url", "链接", "作品链接", "作品地址")
 	iCover := idx("cover", "coverurl", "封面")
 	iPublished := idx("publishedat", "published_at", "发布时间")
 	iDuration := idx("duration", "durationsec", "时长")
@@ -399,39 +394,99 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 		}
 		return &s
 	}
-	inserted, failed := 0, 0
-	now := store.NowISO()
-	for _, row := range rows {
-		title := cell(row, iTitle)
-		if title == "" {
-			failed++
-			continue
+	// Use the platform identifier or the exact source URL if one is present.
+	// With neither, accept only an exact duplicate of the whole normalized row.
+	// A title alone cannot identify a work (e.g. recurring series).
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer tx.Rollback()
+	existing, err := readCreatorWorks(tx, id)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	seen := make(map[string]bool, len(existing))
+	duplicate := func(work CreatorWork) bool {
+		keys := []string{}
+		if work.PlatformItemID != nil && *work.PlatformItemID != "" {
+			keys = append(keys, "id:"+*work.PlatformItemID)
 		}
-		itemID := strPtr(cell(row, iID))
-		if itemID != nil {
-			var count int
-			_ = s.Store.DB.QueryRow(
-				`SELECT COUNT(*) FROM creator_works WHERE creator_id = ? AND platform_item_id = ?`,
-				id, *itemID).Scan(&count)
-			if count > 0 {
-				continue
+		if work.URL != nil && *work.URL != "" {
+			keys = append(keys, "url:"+*work.URL)
+		}
+		if len(keys) == 0 {
+			keys = append(keys, "row:"+mustJSON([]any{work.Title, work.PublishedAt, work.CoverURL, work.DurationSec, work.Views, work.Likes, work.Collects, work.Shares, work.Comments, work.Transcript}))
+		}
+		for _, key := range keys {
+			if seen[key] {
+				return true
 			}
 		}
-		_, err := s.Store.DB.Exec(
-			`INSERT INTO creator_works (id, creator_id, platform_item_id, title, url, cover_url, published_at, duration_sec, views, likes, collects, shares, comments, transcript, breakdown_json, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-			newUUID(), id, itemID, title, strPtr(cell(row, iURL)), strPtr(cell(row, iCover)),
-			strPtr(cell(row, iPublished)), parseMetricValue(cell(row, iDuration)),
-			parseMetricValue(cell(row, iViews)), parseMetricValue(cell(row, iLikes)),
-			parseMetricValue(cell(row, iCollects)), parseMetricValue(cell(row, iShares)),
-			parseMetricValue(cell(row, iComments)), strPtr(cell(row, iTranscript)), now, now)
-		if err != nil {
-			failed++
+		for _, key := range keys {
+			seen[key] = true
+		}
+		return false
+	}
+	for _, work := range existing {
+		duplicate(work)
+	}
+	inserted, skipped, failed := 0, 0, 0
+	issues := []string{}
+	fail := func(n int, reason string) {
+		failed++
+		if len(issues) < 5 {
+			issues = append(issues, fmt.Sprintf("第 %d 条：%s", n+1, reason))
+		}
+	}
+	now := store.NowISO()
+	for index, row := range rows {
+		title := strings.TrimSpace(cell(row, iTitle))
+		if title == "" {
+			fail(index, "缺少标题")
 			continue
+		}
+		invalid := ""
+		number := func(col int) *int64 {
+			value := strings.TrimSpace(cell(row, col))
+			switch value {
+			case "", "-", "—", "--", "未知", "N/A":
+				return nil
+			}
+			v := parseMetricValue(value)
+			if v == nil || *v < 0 || *v > 9007199254740991 {
+				invalid = headers[col] + " 不是有效的非负数字"
+				return nil
+			}
+			return v
+		}
+		work := CreatorWork{Title: title, PlatformItemID: strPtr(cell(row, iID)), URL: strPtr(cell(row, iURL)), CoverURL: strPtr(cell(row, iCover)), PublishedAt: strPtr(cell(row, iPublished)), Transcript: strPtr(cell(row, iTranscript)), DurationSec: number(iDuration), Views: number(iViews), Likes: number(iLikes), Collects: number(iCollects), Shares: number(iShares), Comments: number(iComments)}
+		if invalid != "" {
+			fail(index, invalid)
+			continue
+		}
+		if duplicate(work) {
+			skipped++
+			continue
+		}
+		_, err = tx.Exec(
+			`INSERT INTO creator_works (id, creator_id, platform_item_id, title, url, cover_url, published_at, duration_sec, views, likes, collects, shares, comments, transcript, breakdown_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+			newUUID(), id, work.PlatformItemID, work.Title, work.URL, work.CoverURL, work.PublishedAt, work.DurationSec, work.Views, work.Likes, work.Collects, work.Shares, work.Comments, work.Transcript, now, now)
+		if err != nil {
+			s.writeErr(w, "ERR_DB", "导入失败，本次未写入："+err.Error())
+			return
 		}
 		inserted++
 	}
-	writeOK(w, map[string]any{"rows": len(rows), "inserted": inserted, "failed": failed})
+	if err = tx.Commit(); err != nil {
+		s.writeErr(w, "ERR_DB", "导入失败："+err.Error())
+		return
+	}
+	writeOK(w, map[string]any{"rows": len(rows), "inserted": inserted, "failed": failed, "skipped": skipped, "issues": issues})
+
 }
 
 // parseWorkPublished parses the published-at shapes collectors store.

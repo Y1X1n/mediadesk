@@ -39,6 +39,10 @@ func (s *Server) handleTopicsCollections(w http.ResponseWriter) {
 		}
 		out = append(out, c)
 	}
+	if err := rows.Err(); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
 	writeOK(w, out)
 }
 
@@ -106,25 +110,82 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 	case "pending":
 		topicConds = append(topicConds, "deconstruct_json IS NULL", "comment_analysis_json IS NULL")
 	}
+	// Scope before ranking and LIMIT: a grouped or searched reference may be
+	// older than the newest 2,000 rows. Keep the legacy filter contract above.
+	params := []any{}
+	obj := argObject(args, 0)
+	if group := strField(obj, "collectionId"); group != "" {
+		topicConds = append(topicConds, `EXISTS (SELECT 1 FROM topic_collection_items i
+            WHERE i.collection_id = ? AND i.reference_id = references_items.id)`)
+		params = append(params, group)
+	}
+	if keyword := strings.TrimSpace(strField(obj, "keyword")); keyword != "" {
+		topicConds = append(topicConds, `(instr(lower(title), lower(?)) > 0 OR instr(lower(author), lower(?)) > 0)`)
+		params = append(params, keyword, keyword)
+	}
+	if raw, present := obj["referenceIds"]; present {
+		ids, ok := raw.([]any)
+		if !ok || len(ids) > 10 {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "恢复单次批次最多查询 10 条选题。")
+			return
+		}
+		if len(ids) == 0 {
+			writeOK(w, []topicItem{})
+			return
+		}
+		marks := []string{}
+		for _, value := range ids {
+			id, ok := value.(string)
+			if !ok || strings.TrimSpace(id) == "" {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "选题 ID 不能为空。")
+				return
+			}
+			marks = append(marks, "?")
+			params = append(params, id)
+		}
+		topicConds = append(topicConds, "id IN ("+strings.Join(marks, ",")+")")
+	}
+	// The page badges refer to deep reports, not the older deconstruct field.
+	// Reject malformed legacy JSON just as parseJSONOrNull does on read.
+	const comments = `(CASE WHEN json_valid(comment_analysis_json) THEN json_type(comment_analysis_json) <> 'null' ELSE 0 END)`
+	const deep = `(CASE WHEN json_valid(deep_breakdown_json) THEN json_type(deep_breakdown_json) <> 'null' ELSE 0 END)`
+	switch strField(obj, "analysis") {
+	case "comments":
+		topicConds = append(topicConds, comments, "NOT "+deep)
+	case "breakdown":
+		topicConds = append(topicConds, "NOT "+comments, deep)
+	case "both":
+		topicConds = append(topicConds, comments, deep)
+	case "pending":
+		topicConds = append(topicConds, "NOT "+comments, "NOT "+deep)
+	}
 	orderBy := ""
-	if obj := argObject(args, 0); obj != nil && strField(obj, "sort") == "topicscore" {
+	if strField(obj, "sort") == "topicscore" {
 		orderBy = referenceSortOrder("topicscore")
 	}
-	refs, err := s.queryReferencesWhere(strings.Join(topicConds, " AND "), nil, 2000, 0, orderBy)
+	refs, err := s.queryReferencesWhere(strings.Join(topicConds, " AND "), params, 2000, 0, orderBy)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
 	collectionMap := map[string][]string{}
-	crows, _ := s.Store.DB.Query(`SELECT collection_id, reference_id FROM topic_collection_items`)
-	if crows != nil {
-		for crows.Next() {
-			var cid, rid string
-			if crows.Scan(&cid, &rid) == nil {
-				collectionMap[rid] = append(collectionMap[rid], cid)
-			}
+	crows, err := s.Store.DB.Query(`SELECT collection_id, reference_id FROM topic_collection_items`)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	defer crows.Close()
+	for crows.Next() {
+		var cid, rid string
+		if err := crows.Scan(&cid, &rid); err != nil {
+			s.writeErr(w, "ERR_DB", err.Error())
+			return
 		}
-		crows.Close()
+		collectionMap[rid] = append(collectionMap[rid], cid)
+	}
+	if err := crows.Err(); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
 	}
 	out := []topicItem{}
 	for _, r := range refs {

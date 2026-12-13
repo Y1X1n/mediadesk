@@ -517,8 +517,22 @@ func (s *Server) handleResolverResolveWithCDP(w http.ResponseWriter, args []json
 	defer cancel()
 
 	parsed := ai.ParseShare(rawInput)
+	// Fail closed when the caller explicitly selected the direct route, even
+	// if classification differs between the frontend and Go.
+	mode := strField(obj, "sourceLayer")
+	if len(args) > 2 {
+		if err := json.Unmarshal(args[2], &mode); err != nil {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "解析模式无效。")
+			return
+		}
+	}
+	if mode != "" && (mode != "douyin_public" || parsed["platform"] != "douyin") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "抖音直连仅接受一条抖音作品链接。")
+		return
+	}
 	targetURL, _ := parsed["url"].(string)
-	if targetURL == "" {
+	// Douyin must never open a profile, run page scripts or fall back to a provider.
+	if targetURL == "" || parsed["platform"] == "douyin" {
 		result, err := s.AI.ResolveShare(ctx, rawInput, extractTranscript)
 		if err != nil {
 			s.writeErr(w, "ERR_PROVIDER_REQUEST", err.Error())

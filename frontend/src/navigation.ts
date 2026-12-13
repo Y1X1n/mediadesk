@@ -19,7 +19,7 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
     label: '数据中心',
     entries: [
       { key: 'home', label: '数据总览', icon: 'grid' },
-      { key: 'discover', label: '超爆选题', icon: 'radar' },
+      { key: 'discover', label: '超爆选题', icon: 'pulse' },
       { key: 'news', label: '热门资讯', icon: 'file' },
       { key: 'selfmedia', label: '账号数据', icon: 'chart' },
     ],
@@ -39,46 +39,46 @@ export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
       { key: 'workspace', label: '项目工作台', icon: 'folder' },
       { key: 'topics', label: '我的选题', icon: 'star' },
       { key: 'shortcopy', label: '短视频文案', icon: 'pen' },
-      { key: 'frameworks', label: '文案框架库', icon: 'star' },
-      { key: 'research', label: '资料搜索', icon: 'radar' },
-      { key: 'cards', label: '贴图制作', icon: 'grid' },
+      { key: 'frameworks', label: '文案框架库', icon: 'library' },
+      { key: 'research', label: '资料搜索', icon: 'search' },
+      { key: 'cards', label: '贴图制作', icon: 'copy' },
     ],
   },
   {
     key: 'publish',
     label: '制作与发布',
     entries: [
-      { key: 'media', label: '剪辑与素材', icon: 'film' },
+      { key: 'media', label: '剪辑与素材', icon: 'scissors' },
       { key: 'publish', label: '发布与复盘', icon: 'share' },
     ],
   },
 ];
 
-const PAGE_META: Record<string, { label: string; group: string }> = {
-  home: { label: '数据总览', group: '数据中心' },
-  selfmedia: { label: '账号数据', group: '数据中心' },
+export const SYSTEM_NAV: NavGroup = {
+  key: 'system',
+  label: '账号与设置',
+  entries: [
+    { key: 'accounts', label: '账号与人设', icon: 'profile' },
+    { key: 'settings', label: '设置', icon: 'settings' },
+  ],
+};
+
+export const NAV_PAGES = [...NAV_GROUPS, SYSTEM_NAV].flatMap((group) =>
+  group.entries.map((item) => ({ ...item, group: group.label })),
+);
+
+const CONTEXT_PAGES: Record<string, { label: string; group: string }> = {
   works: { label: '作品明细', group: '数据中心' },
-  radar: { label: '选题与拆解', group: '拆解中心' },
-  workspace: { label: '项目工作台', group: '文案中心' },
   studio: { label: '创作室', group: '文案中心' },
-  media: { label: '剪辑与素材', group: '制作与发布' },
-  publish: { label: '发布与复盘', group: '制作与发布' },
-  discover: { label: '超爆选题', group: '数据中心' },
-  news: { label: '热门资讯', group: '数据中心' },
-  creators: { label: '跟踪对标博主', group: '拆解中心' },
   breakdown: { label: '视频深度拆解', group: '拆解中心' },
-  topics: { label: '我的选题', group: '文案中心' },
-  shortcopy: { label: '短视频文案', group: '文案中心' },
-  frameworks: { label: '文案框架库', group: '文案中心' },
-  research: { label: '资料搜索', group: '文案中心' },
   wechat: { label: '公众号文案', group: '文案中心' },
-  cards: { label: '贴图制作', group: '文案中心' },
-  accounts: { label: '账号与人设', group: '底座' },
-  settings: { label: '设置', group: '底座' },
 };
 
 export function pageMeta(key: string): { label: string; group: string } {
-  return PAGE_META[key] ?? { label: key, group: '工作空间' };
+  return (
+    NAV_PAGES.find((entry) => entry.key === key) ??
+    CONTEXT_PAGES[key] ?? { label: key, group: '工作空间' }
+  );
 }
 
 export function breadcrumb(key: string): string {

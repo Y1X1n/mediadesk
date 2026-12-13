@@ -1,0 +1,75 @@
+.research-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 24px 24px;
+  overflow-y: auto;
+}
+.research-canvas .bento-card {
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container: research / inline-size;
+}
+.research-canvas h2 { margin: 0; }
+.research-canvas .card-head-row,
+.research-actions,
+.research-results-head,
+.research-hint,
+.research-recent-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.research-results-head,
+.research-recent-row { justify-content: space-between; }
+.research-results-head { font-size: 14px; }
+.research-results-head .select { width: auto; }
+.research-canvas .search-options .form-grid { margin: 12px 0; }
+.research-canvas :is(.research-item-main, .field, .input) { min-width: 0; }
+.research-canvas .research-item-main { flex: 1 1 160px; }
+.research-canvas .research-item-main p { margin: 4px 0 0; line-height: 1.6; }
+.research-canvas .radar-search-item { cursor: default; }
+.research-canvas .radar-search-item input { cursor: pointer; margin: 2px 0; }
+.research-canvas .radar-search-item input:disabled { cursor: default; }
+.research-canvas .radar-search-results { max-height: min(480px, 54vh); }
+.research-canvas :is(.workflow-note, .research-preview) { margin: 10px 0; }
+.research-canvas .workflow-note { line-height: 1.65; }
+.research-canvas .research-preview strong,
+.research-saved-content strong { font-size: 15px; overflow-wrap: anywhere; }
+.research-canvas pre,
+.research-saved-content pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: min(58vh, 480px);
+  overflow-y: auto;
+  background: var(--md-surface-2);
+  border-radius: var(--md-radius-md);
+  padding: 14px;
+  margin: 10px 0 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.research-recent-row {
+  padding: 11px 4px;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--md-line);
+}
+.research-recent-row:hover { color: var(--md-spark-deep); background: var(--md-surface-2); }
+.research-canvas :is(button, input, select, summary, pre):focus-visible,
+.research-saved-content pre:focus-visible { outline: 2px solid var(--md-spark); outline-offset: 2px; }
+@container research (width < 520px) {
+  .research-canvas .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .research-canvas .radar-search-item { flex-wrap: wrap; }
+  .research-canvas .radar-search-item button { margin-left: 26px; }
+  .research-canvas .research-controls .input { flex-basis: 100%; }
+}
+@media (max-width: 560px) {
+  .research-canvas { padding-inline: 14px; }
+  .research-canvas .bento-card { padding: 14px; }
+}

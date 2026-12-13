@@ -1,5 +1,6 @@
+import '../styles/workflows.css';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { HotspotSourceDto, NewsFeedDto, NewsItemDto } from '../shared/types';
 import { formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
@@ -15,10 +16,17 @@ export function HotNewsPage(): ReactNode {
   const { refreshProjects, openStudio } = useApp();
   const toast = useToast();
   const [feeds, setFeeds] = useState<NewsFeedDto[]>([]);
-  const [items, setItems] = useState<NewsItemDto[]>([]);
+  const [results, setResults] = useState<{ scope: string; items: NewsItemDto[] }>({ scope: '', items: [] });
   const [category, setCategory] = useState('all');
   const [bookmarked, setBookmarked] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [revision, reload] = useReducer((value: number) => value + 1, 0);
+  const [openingCopy, setOpeningCopy] = useState('');
+  const copying = useRef(false);
+  const [createdCopies, setCreatedCopies] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [showFeeds, setShowFeeds] = useState(false);
   const [showHot, setShowHot] = useState(false);
   const [showHotspot, setShowHotspot] = useState(false);
@@ -26,6 +34,7 @@ export function HotNewsPage(): ReactNode {
   const [hotspotItems, setHotspotItems] = useState<NewsItemDto[]>([]);
   const [feedName, setFeedName] = useState('');
   const [feedUrl, setFeedUrl] = useState('');
+  const [feedError, setFeedError] = useState('');
   const [hotQuery, setHotQuery] = useState('');
   const [briefText, setBriefText] = useState<string | null>(null);
   const [briefBusy, setBriefBusy] = useState(false);
@@ -34,27 +43,39 @@ export function HotNewsPage(): ReactNode {
     Array<{ title: string; url: string; snippet: string; siteName: string | null }>
   >([]);
 
-  const load = useCallback(async () => {
-    try {
-      const [feedList, itemList] = await Promise.all([
-        unwrap(window.mediadesk.news.feeds()),
-        unwrap(
-          window.mediadesk.news.items({
+  const keyword = search.trim();
+  const scope = JSON.stringify([category, bookmarked, keyword]);
+
+  // A mutation invalidates the current view; it never reloads a captured, older filter.
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setLoadError('');
+    const read = async (): Promise<void> => {
+      try {
+        const [feedList, items] = await Promise.all([
+          unwrap(window.mediadesk.news.feeds()),
+          unwrap(window.mediadesk.news.items({
             ...(category === 'all' ? {} : { category }),
             ...(bookmarked ? { bookmarkedOnly: true } : {}),
-          }),
-        ),
-      ]);
-      setFeeds(feedList);
-      setItems(itemList);
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    }
-  }, [category, bookmarked, toast]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+            ...(keyword ? { keyword } : {}),
+          })),
+        ]);
+        if (!current) return;
+        setFeeds(feedList);
+        setResults({ scope, items });
+      } catch (error) {
+        if (current) setLoadError(errorMessage(error));
+      } finally {
+        if (current) setLoading(false);
+      }
+    };
+    const timer = window.setTimeout(() => void read(), keyword ? 140 : 0);
+    return () => {
+      current = false;
+      window.clearTimeout(timer);
+    };
+  }, [category, bookmarked, keyword, scope, revision]);
 
   useEffect(() => {
     void (async () => {
@@ -95,11 +116,12 @@ export function HotNewsPage(): ReactNode {
     }
   };
 
-  const refresh = async (): Promise<void> => {
+  const refresh = async (feedId?: string): Promise<void> => {
+    if (busy) return;
     setBusy('refresh');
     try {
-      const result = await unwrap(window.mediadesk.news.refresh());
-      await load();
+      const result = await unwrap(window.mediadesk.news.refresh(feedId ? [feedId] : undefined));
+      reload();
       toast.notify(
         `刷新完成：${result.fetchedFeeds} 源成功，新增 ${result.newItems} 条${result.failed.length > 0 ? `，${result.failed.length} 源失败` : ''}。`,
         result.failed.length === 0 ? 'success' : 'info',
@@ -114,7 +136,7 @@ export function HotNewsPage(): ReactNode {
   const toggleBookmark = async (item: NewsItemDto): Promise<void> => {
     try {
       await unwrap(window.mediadesk.news.toggleBookmark(item.id));
-      await load();
+      reload();
     } catch (error) {
       toast.notify(errorMessage(error), 'error');
     }
@@ -130,25 +152,49 @@ export function HotNewsPage(): ReactNode {
   };
 
   const sendToCopy = async (item: NewsItemDto): Promise<void> => {
+    if (copying.current) return;
+    copying.current = true;
+    setOpeningCopy(item.id);
+    let projectId = createdCopies[item.id];
     try {
-      const result = await unwrap(window.mediadesk.news.sendToShortCopy(item.id));
+      if (!projectId) {
+        const result = await unwrap(window.mediadesk.news.sendToShortCopy(item.id));
+        projectId = result.projectId;
+        // Failure to reload the project list must not create a second draft on retry.
+        setCreatedCopies((current) => ({ ...current, [item.id]: result.projectId }));
+      }
       await refreshProjects();
-      openStudio(result.projectId);
+      openStudio(projectId);
       toast.notify('已创建文案项目并打开创作室。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      toast.notify(projectId
+        ? '文案项目已创建，但暂未打开。点击「打开文案」重试，或在工作台查看。'
+        : errorMessage(error), 'error');
+    } finally {
+      copying.current = false;
+      setOpeningCopy('');
     }
   };
 
+  const closeFeeds = (): void => {
+    setShowFeeds(false);
+    setFeedError('');
+  };
+
   const addFeed = async (): Promise<void> => {
+    if (busy || !feedName.trim() || !feedUrl.trim()) return;
+    setBusy('add');
+    setFeedError('');
     try {
       await unwrap(window.mediadesk.news.upsertFeed({ name: feedName, url: feedUrl }));
       setFeedName('');
       setFeedUrl('');
-      await load();
-      toast.notify('订阅源已添加。', 'success');
+      reload();
+      toast.notify('订阅源已添加，刷新后可查看资讯。', 'success');
     } catch (error) {
-      toast.notify(errorMessage(error), 'error');
+      setFeedError(errorMessage(error));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -192,7 +238,7 @@ export function HotNewsPage(): ReactNode {
         window.mediadesk.hotspot.refresh(keys ? { keys } : undefined),
       );
       await loadHotspot();
-      await load();
+      reload();
       toast.notify(
         `热点刷新完成：${result.fetchedSources} 源成功，新增 ${result.newItems} 条${result.failed.length > 0 ? `，${result.failed.length} 源失败` : ''}。`,
         result.failed.length === 0 ? 'success' : 'info',
@@ -215,6 +261,10 @@ export function HotNewsPage(): ReactNode {
     }
   };
 
+  const filteredItems = results.scope === scope && !loadError ? results.items : [];
+  const failedFeeds = feeds.filter((feed) => feed.enabled && !feed.category.startsWith('hotspot-') && feed.lastError);
+  const filtered = category !== 'all' || bookmarked || search.trim().length > 0;
+  const clearFilters = (): void => { setCategory('all'); setBookmarked(false); setSearch(''); };
   const categories = [
     'all',
     ...new Set(
@@ -273,7 +323,7 @@ export function HotNewsPage(): ReactNode {
               variant="primary"
               size="sm"
               data-testid="news-refresh"
-              disabled={busy === 'refresh'}
+              disabled={busy !== null}
               onClick={() => void refresh()}
             >
               {busy === 'refresh' ? '刷新中…' : '刷新订阅'}
@@ -288,7 +338,7 @@ export function HotNewsPage(): ReactNode {
               key={entry}
               type="button"
               className={`chip${category === entry ? ' is-on' : ''}`}
-              onClick={() => setCategory(entry)}
+              aria-pressed={category === entry} onClick={() => setCategory(entry)}
             >
               {entry === 'all' ? '全部' : entry}
             </button>
@@ -296,27 +346,44 @@ export function HotNewsPage(): ReactNode {
           <button
             type="button"
             className={`chip${bookmarked ? ' is-on' : ''}`}
-            onClick={() => setBookmarked((v) => !v)}
+            aria-pressed={bookmarked} onClick={() => setBookmarked((v) => !v)}
           >
             收藏
           </button>
+          <input className="input" type="search" aria-label="搜索资讯标题、来源或摘要" placeholder="搜索标题、来源、摘要" value={search} onChange={(e) => setSearch(e.target.value)} style={{maxWidth:250}} />
+          {filtered && <Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button>}
+          <span className="text-xs muted" role="status">
+            {loading ? '载入中…' : loadError ? '载入失败' :
+              filteredItems.length === 200 ? '最近 200 条，可继续筛选' : `共 ${filteredItems.length} 条`}
+          </span>
         </div>
-        {items.length === 0 ? (
-          <EmptyState
-            icon="file"
-            title="还没有资讯"
-            description="内置 5 路公开 AI/科技订阅源，点「刷新订阅」真实抓取；也可添加自定义 RSS/Atom。"
+        {loadError ? <div className="workflow-note is-warning" role="alert">{loadError}
+          <Button size="sm" onClick={reload}>重试</Button></div> : null}
+        {failedFeeds.length > 0 && !loadError ? (
+          <div className="workflow-note is-warning" role="status" data-testid="news-source-warning">
+            {failedFeeds.length} 个订阅源刷新失败，已保留之前的资讯。
+            <Button size="sm" onClick={() => setShowFeeds(true)}>查看并重试</Button>
+          </div>
+        ) : null}
+        {filteredItems.length === 0 ? (loading || loadError ? null :
+          <EmptyState icon="file"
+            title={filtered ? '没有匹配的资讯' : '还没有资讯'}
+            description={filtered ? '换个关键词或恢复全部资讯。' : '从 RSS 或 Atom 订阅整理资讯，收藏感兴趣的内容。'}
+            action={filtered ? <Button onClick={clearFilters}>查看全部资讯</Button>
+              : <Button variant="secondary" onClick={() => setShowFeeds(true)}>管理订阅源</Button>}
           />
         ) : (
           <div className="news-timeline" data-testid="news-list">
-            {items.map((item) => (
+            {filteredItems.map((item) => (
               <div key={item.id} className="news-row">
                 <div className="news-date">
                   <span className="news-day tabular-nums">{item.publishedAt.slice(8, 10)}</span>
                   <span className="news-month">{item.publishedAt.slice(5, 7)}月</span>
                 </div>
                 <div className="news-main">
-                  <div className="material-title">{item.title}</div>
+                  <div className="material-title">
+                    {/^https?:\/\//i.test(item.url) ? <a href={item.url} target="_blank" rel="noreferrer">{item.title} ↗</a> : item.title}
+                  </div>
                   <div className="material-meta">
                     <span className="badge is-accent">{item.sourceName}</span>
                     {item.firstSeenAt !== null &&
@@ -338,6 +405,7 @@ export function HotNewsPage(): ReactNode {
                     type="button"
                     className={`icon-btn${item.isBookmarked ? ' is-active' : ''}`}
                     style={{ width: 26, height: 26 }}
+                    aria-pressed={item.isBookmarked} aria-label={`收藏资讯：${item.title}`}
                     onClick={() => void toggleBookmark(item)}
                   >
                     <Icon name="star" size={13} />
@@ -345,8 +413,8 @@ export function HotNewsPage(): ReactNode {
                   <Button variant="ghost" size="sm" onClick={() => void sendToTopic(item)}>
                     加入选题
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void sendToCopy(item)}>
-                    去写稿
+                  <Button variant="ghost" size="sm" disabled={!!openingCopy} onClick={() => void sendToCopy(item)}>
+                    {openingCopy === item.id ? '打开中…' : createdCopies[item.id] ? '打开文案' : '去写稿'}
                   </Button>
                 </div>
               </div>
@@ -368,7 +436,7 @@ export function HotNewsPage(): ReactNode {
                 variant="primary"
                 data-testid="news-brief-push"
                 disabled={briefBusy}
-                onClick={() => void generateBrief(true)}
+                onClick={() => { if (window.confirm('将今日简报发送到已配置的飞书会话？')) void generateBrief(true); }}
               >
                 推送到飞书
               </Button>
@@ -388,13 +456,13 @@ export function HotNewsPage(): ReactNode {
       {showFeeds ? (
         <Modal
           title="RSS / Atom 订阅管理"
-          onClose={() => setShowFeeds(false)}
+          onClose={closeFeeds}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setShowFeeds(false)}>
+              <Button variant="ghost" onClick={closeFeeds}>
                 关闭
               </Button>
-              <Button variant="primary" onClick={() => void addFeed()}>
+              <Button variant="primary" disabled={busy !== null || !feedName.trim() || !feedUrl.trim()} onClick={() => void addFeed()}>
                 添加订阅源
               </Button>
             </>
@@ -405,39 +473,50 @@ export function HotNewsPage(): ReactNode {
               <label className="field-label">名称</label>
               <input
                 className="input"
-                value={feedName}
-                onChange={(e) => setFeedName(e.target.value)}
+                aria-label="订阅源名称" value={feedName}
+                disabled={busy === 'add'}
+                onChange={(e) => { setFeedName(e.target.value); setFeedError(''); }}
               />
             </div>
             <div className="field">
               <label className="field-label">URL</label>
               <input
                 className="input"
-                value={feedUrl}
-                onChange={(e) => setFeedUrl(e.target.value)}
+                aria-label="订阅源 URL" value={feedUrl}
+                disabled={busy === 'add'}
+                onChange={(e) => { setFeedUrl(e.target.value); setFeedError(''); }}
               />
             </div>
           </div>
+          {feedError ? <div className="workflow-note is-warning" role="alert">{feedError}</div> : null}
           <div className="activity-list">
             {feeds
               .filter((feed) => !feed.category.startsWith('hotspot-'))
               .map((feed) => (
               <div key={feed.id} className="activity-row is-static">
-                <span className="activity-main">
-                  <span className="activity-title">{feed.name}</span>
+                <span className="activity-main" style={{ flex: 1, overflowWrap: 'anywhere' }}>
+                  <span className="activity-title" title={feed.name}>{feed.name}</span>
                   <span className="activity-meta">
-                    {feed.category} · {feed.lastError ?? '未刷新'} ·{' '}
-                    {feed.lastFetchedAt === null ? '从未抓取' : formatDateTime(feed.lastFetchedAt)}
+                    {feed.category} · {feed.lastError || (feed.lastFetchedAt ? '已刷新' : '未刷新')} ·{' '}
+                    {feed.lastFetchedAt === null ? '从未抓取' : `上次成功：${formatDateTime(feed.lastFetchedAt)}`}
                   </span>
                 </span>
+                {feed.enabled ? (
+                  <Button size="sm" variant={feed.lastError ? 'secondary' : 'ghost'} disabled={busy !== null}
+                    aria-label={`${feed.lastError ? '重试' : '刷新'}订阅源：${feed.name}`} onClick={() => void refresh(feed.id)}>
+                    {feed.lastError ? '重试' : '刷新'}
+                  </Button>
+                ) : null}
                 <Button
                   variant="ghost"
                   size="sm"
+                  disabled={busy !== null}
                   onClick={() => {
                     void (async () => {
                       try {
+                        if (!window.confirm(`确定移除订阅源「${feed.name}」？`)) return;
                         await unwrap(window.mediadesk.news.deleteFeed(feed.id));
-                        await load();
+                        reload();
                       } catch (error) {
                         toast.notify(errorMessage(error), 'error');
                       }
@@ -465,11 +544,11 @@ export function HotNewsPage(): ReactNode {
           <div className="row">
             <input
               className="input"
-              value={hotQuery}
+              aria-label="热点关键词" value={hotQuery}
               placeholder="如：AI 视频 工具 新发布"
               onChange={(e) => setHotQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') void searchHot();
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat && !busy) void searchHot();
               }}
             />
             <Button variant="primary" disabled={busy === 'hot'} onClick={() => void searchHot()}>

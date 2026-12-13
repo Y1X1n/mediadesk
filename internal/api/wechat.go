@@ -176,7 +176,7 @@ func (s *Server) wechatCredentials() (appID, appSecret string, ok bool) {
 }
 
 func maskAppID(appID string) string {
-	if len(appID) <= 6 {
+	if len(appID) <= 10 {
 		return "****"
 	}
 	return appID[:6] + "****" + appID[len(appID)-4:]
@@ -195,47 +195,49 @@ func (s *Server) handleWechatInfo(w http.ResponseWriter) {
 }
 
 func (s *Server) handleSaveWechatConfig(w http.ResponseWriter, args []json.RawMessage) {
-	obj := argObject(args, 0)
-	appID := strings.TrimSpace(strField(obj, "appId"))
-	appSecret := strField(obj, "appSecret")
-	value, _ := json.Marshal(map[string]string{"appId": appID, "appSecret": appSecret})
-	if err := s.Secrets.Set("wechat-app", map[string]any{"type": "api_key", "key": string(value)}); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
+	wechatConfigMu.Lock()
+	defer wechatConfigMu.Unlock()
+	appID, appSecret, err := s.parseWechatConfig(argObject(args, 0))
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		return
+	}
+	if err := s.saveWechatPair(appID, appSecret); err != nil {
+		s.writeErr(w, "ERR_IO", "本机配置写入失败。")
 		return
 	}
 	s.handleWechatInfo(w)
 }
 
-func (s *Server) renderWechatArticle(input map[string]any) (map[string]any, projectRow, error) {
+func (s *Server) renderWechatArticle(input map[string]any) (map[string]any, projectRow, string, error) {
 	projectID := strField(input, "projectId")
 	project, err := s.getProject(projectID)
 	if err != nil {
-		return nil, project, fmt.Errorf("项目不存在")
+		return nil, project, "", fmt.Errorf("项目不存在")
 	}
 	markdown := strField(input, "markdown")
-	if markdown == "" {
-		content, _, err := s.readScriptContent(project.FolderRelPath)
+	if markdown == "" || input["expectedScript"] != nil {
+		markdown, err = s.publishSource(project, input["expectedScript"])
 		if err != nil {
-			return nil, project, err
+			return nil, project, "", err
 		}
-		markdown = content
 	}
 	theme := wechatThemeByID(strFieldDef(input, "themeId", "ink"))
 	title := strField(input, "title")
-	if title == "" {
-		for _, line := range strings.Split(markdown, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "# ") {
-				title = strings.TrimSpace(trimmed[2:])
-				break
-			}
+	// Replace only a leading manuscript heading. Keep later section headings and
+	// never change script.md when editing the publication title.
+	content := strings.TrimLeft(markdown, " \t\r\n")
+	if first, rest, _ := strings.Cut(content, "\n"); strings.HasPrefix(first, "# ") {
+		if title == "" {
+			title = strings.TrimSpace(first[2:])
 		}
+		content = rest
 	}
 	if title == "" {
 		title = project.Title
 	}
 	digest := strField(input, "digest")
-	plain := stripMarkdownText(markdown)
+	plain := strings.TrimSpace(title + " " + stripMarkdownText(content))
 	if digest == "" {
 		runes := []rune(plain)
 		if len(runes) > 100 {
@@ -244,13 +246,14 @@ func (s *Server) renderWechatArticle(input map[string]any) (map[string]any, proj
 			digest = plain
 		}
 	}
-	body := renderWechatBody(markdown, theme)
+	heading := fmt.Sprintf(`<h1 style="font-size:%s;color:%s;margin:24px 0 10px;line-height:1.4;">%s</h1><div style="width:46px;height:3px;border-radius:2px;background:%s;margin:0 0 14px;"></div>`, theme.TitleSize, theme.Text, escapeHTMLText(title), theme.Accent)
+	body := heading + renderWechatBody(content, theme)
 	html := fmt.Sprintf(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>%s</title></head><body style="margin:0;background:%s;font-family:%s;color:%s;"><section style="max-width:677px;margin:0 auto;padding:24px 20px 40px;font-size:%s;">%s</section></body></html>`,
 		escapeHTMLText(title), theme.Background, theme.FontFamily, theme.Text, theme.BodySize, body)
 	return map[string]any{
 		"title": title, "digest": digest, "html": sanitizeHTML(html),
 		"htmlBody": sanitizeHTML(body), "themeId": theme.ID, "plainText": plain,
-	}, project, nil
+	}, project, markdown, nil
 }
 
 func (s *Server) handlePublishThemes(w http.ResponseWriter) {
@@ -258,7 +261,7 @@ func (s *Server) handlePublishThemes(w http.ResponseWriter) {
 }
 
 func (s *Server) handleWechatRender(w http.ResponseWriter, args []json.RawMessage) {
-	result, _, err := s.renderWechatArticle(argObject(args, 0))
+	result, _, _, err := s.renderWechatArticle(argObject(args, 0))
 	if err != nil {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
@@ -271,9 +274,68 @@ func timestampName() string {
 	return fmt.Sprintf("%04d%02d%02d_%02d%02d%02d", now.Year(), int(now.Month()), now.Day(), now.Hour(), now.Minute(), now.Second())
 }
 
+// Every record owns a distinct directory. Report success only after the ZIP
+// central directory and file are closed, including on a same-second retry.
+func writePublishBundle(projectDir, platform string, files map[string][]byte) (string, error) {
+	base := filepath.Join(projectDir, "exports")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp(base, platform+"_"+timestampName()+"_")
+	if err != nil {
+		return "", err
+	}
+	out, err := os.OpenFile(dir+".zip", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		_ = os.Remove(dir)
+		return "", err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			_ = os.Remove(dir + ".zip")
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	zw := zip.NewWriter(out)
+	for name, data := range files {
+		rel := filepath.FromSlash(name)
+		if !filepath.IsLocal(rel) {
+			err = fmt.Errorf("导出文件名无效")
+			break
+		}
+		dest := filepath.Join(dir, rel)
+		if err = os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			break
+		}
+		if err = os.WriteFile(dest, data, 0o644); err != nil {
+			break
+		}
+		entry, createErr := zw.Create(name)
+		if createErr != nil {
+			err = createErr
+			break
+		}
+		if _, err = entry.Write(data); err != nil {
+			break
+		}
+	}
+	if closeErr := zw.Close(); err == nil {
+		err = closeErr
+	}
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", err
+	}
+	ok = true
+	return "exports/" + filepath.Base(dir), nil
+}
+
 func (s *Server) handleWechatExportHtml(w http.ResponseWriter, args []json.RawMessage) {
 	input := argObject(args, 0)
-	result, project, err := s.renderWechatArticle(input)
+	result, project, markdown, err := s.renderWechatArticle(input)
 	if err != nil {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
@@ -283,18 +345,8 @@ func (s *Server) handleWechatExportHtml(w http.ResponseWriter, args []json.RawMe
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	exportRel := "exports/wechat_" + timestampName()
-	exportDir := filepath.Join(dir, filepath.FromSlash(exportRel))
-	if err := os.MkdirAll(exportDir, 0o755); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
 	htmlText, _ := result["html"].(string)
-	// bundle local markdown images into the zip with rewritten references
-	markdown := strField(input, "markdown")
-	if markdown == "" {
-		markdown, _, _ = s.readScriptContent(project.FolderRelPath)
-	}
+	// Use the same source for the preview and its bundled images.
 	images := map[string][]byte{}
 	for _, m := range regexp.MustCompile(`!\[[^\]]*\]\(([^)]+)\)`).FindAllStringSubmatch(markdown, -1) {
 		if len(m) < 2 {
@@ -310,86 +362,51 @@ func (s *Server) handleWechatExportHtml(w http.ResponseWriter, args []json.RawMe
 		}
 		if data, err := os.ReadFile(candidate); err == nil {
 			base := filepath.Base(candidate)
-			images[base] = data
+			images["images/"+base] = data
 			htmlText = strings.ReplaceAll(htmlText, escapeHTMLText(src), "images/"+base)
 		}
 	}
-	htmlRelPath := exportRel + "/index.html"
-	if err := os.WriteFile(filepath.Join(exportDir, "index.html"), []byte(htmlText), 0o644); err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
-	zipRelPath := exportRel + ".zip"
-	zipPath := filepath.Join(dir, filepath.FromSlash(zipRelPath))
-	zipFile, err := os.Create(zipPath)
+	images["index.html"] = []byte(htmlText)
+	images["article.json"], _ = json.MarshalIndent(map[string]any{
+		"title": result["title"], "digest": result["digest"], "themeId": result["themeId"],
+	}, "", "  ")
+	exportRel, err := writePublishBundle(dir, "wechat", images)
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	zw := zip.NewWriter(zipFile)
-	hw, _ := zw.Create("index.html")
-	_, _ = hw.Write([]byte(htmlText))
-	for name, data := range images {
-		fw, _ := zw.Create("images/" + name)
-		_, _ = fw.Write(data)
-	}
-	_ = zw.Close()
-	_ = zipFile.Close()
+	htmlRelPath := exportRel + "/index.html"
+	zipRelPath := exportRel + ".zip"
 	writeOK(w, map[string]any{
 		"htmlRelPath": htmlRelPath, "zipRelPath": zipRelPath, "title": result["title"],
 	})
 }
 
-func (s *Server) wechatAccessToken(appID, appSecret string, cache *wechatTokenCache) (string, error) {
-	if cache != nil {
-		if token, ok := cache.get(); ok {
-			return token, nil
-		}
+var globalWechatTokenCache = &wechatTokenCache{}
+
+func (s *Server) selectedWechatCover(project projectRow, id string) (string, error) {
+	asset, err := s.getAsset(id)
+	if err != nil || asset.ProjectID != project.ID || (asset.Kind != "cover" && asset.Kind != "image") || !filepath.IsLocal(asset.RelPath) {
+		return "", fmt.Errorf("请先选择当前项目中的有效封面图")
 	}
-	url := fmt.Sprintf("%s/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s", wechatAPIBase, appID, appSecret)
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(url)
+	path, err := s.assetAbsolutePath(asset)
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
-	var parsed struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int    `json:"expires_in"`
-		ErrCode     int    `json:"errcode"`
-		ErrMsg      string `json:"errmsg"`
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return "", fmt.Errorf("封面文件不可用，请重新选择")
 	}
-	data, _ := io.ReadAll(resp.Body)
-	if json.Unmarshal(data, &parsed) != nil || parsed.AccessToken == "" {
-		return "", fmt.Errorf("获取微信 access_token 失败: %s", string(data))
-	}
-	if cache != nil {
-		cache.set(parsed.AccessToken, time.Duration(parsed.ExpiresIn)*time.Second)
-	}
-	return parsed.AccessToken, nil
+	return path, nil
 }
-
-type wechatTokenCache struct {
-	token     string
-	expiresAt time.Time
-}
-
-func (c *wechatTokenCache) get() (string, bool) {
-	if c.token != "" && time.Now().Before(c.expiresAt) {
-		return c.token, true
-	}
-	return "", false
-}
-func (c *wechatTokenCache) set(token string, ttl time.Duration) {
-	c.token = token
-	c.expiresAt = time.Now().Add(ttl - 5*time.Minute)
-}
-
-var globalWechatTokenCache = &wechatTokenCache{}
 
 func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMessage) {
 	input := argObject(args, 0)
-	result, project, err := s.renderWechatArticle(input)
+	result, project, markdown, err := s.renderWechatArticle(input)
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		return
+	}
+	coverPath, err := s.selectedWechatCover(project, strField(input, "coverAssetId"))
 	if err != nil {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
 		return
@@ -431,24 +448,8 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 		}
 		return parsed.URL, nil
 	}
-	// cover: first image asset in project, else first markdown image file
 	dir, _ := s.projectDir(project.FolderRelPath)
-	coverPath := ""
-	if rows, err := s.Store.DB.Query(
-		`SELECT rel_path FROM media_assets WHERE project_id = ? AND kind IN ('image','cover') ORDER BY created_at LIMIT 1`, project.ID); err == nil {
-		if rows.Next() {
-			var rel string
-			if rows.Scan(&rel) == nil {
-				coverPath = filepath.Join(dir, filepath.FromSlash(rel))
-			}
-		}
-		rows.Close()
-	}
 	htmlText, _ := result["html"].(string)
-	markdown := strField(input, "markdown")
-	if markdown == "" {
-		markdown, _, _ = s.readScriptContent(project.FolderRelPath)
-	}
 	for _, m := range regexp.MustCompile(`!\[[^\]]*\]\(([^)]+)\)`).FindAllStringSubmatch(markdown, -1) {
 		if len(m) < 2 {
 			continue
@@ -464,14 +465,7 @@ func (s *Server) handleWechatPushDraft(w http.ResponseWriter, args []json.RawMes
 		remote, err := uploadImage(candidate)
 		if err == nil {
 			htmlText = strings.ReplaceAll(htmlText, escapeHTMLText(src), remote)
-			if coverPath == "" {
-				coverPath = candidate
-			}
 		}
-	}
-	if coverPath == "" {
-		s.writeErr(w, "ERR_INVALID_ARGUMENT", "公众号草稿需要一张封面图，请先在素材中添加图片或在正文中引用本地图片。")
-		return
 	}
 	thumbMediaID, err := func() (string, error) {
 		data, err := os.ReadFile(coverPath)

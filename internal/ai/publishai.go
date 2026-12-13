@@ -35,41 +35,58 @@ func (s *Service) SuggestTitles(ctx context.Context, projectID string) (map[stri
 
 // AnalyzePublishReview produces a structured review for a publish record.
 func (s *Service) AnalyzePublishReview(ctx context.Context, recordID string) (map[string]any, error) {
-	var projectID, platform, publishedURL, metricsRaw, reviewNotes, projectTitle string
-	var accountName sql.NullString
+	var projectID, platform, publishedURL, metricsRaw, reviewNotes, projectTitle, status string
+	var accountName, accountID sql.NullString
 	err := s.Store.DB.QueryRow(
-		`SELECT pr.project_id, pr.platform, COALESCE(pr.published_url,''), pr.metrics_json, pr.review_notes, p.title, acct.name
+		`SELECT pr.project_id, pr.platform, COALESCE(pr.published_url,''), pr.metrics_json, pr.review_notes, p.title, acct.name, acct.id, pr.status
 		 FROM publish_records pr
 		 LEFT JOIN projects p ON p.id = pr.project_id
 		 LEFT JOIN accounts acct ON acct.id = p.account_id
 		 WHERE pr.id = ?`, recordID).
-		Scan(&projectID, &platform, &publishedURL, &metricsRaw, &reviewNotes, &projectTitle, &accountName)
+		Scan(&projectID, &platform, &publishedURL, &metricsRaw, &reviewNotes, &projectTitle, &accountName, &accountID, &status)
 	if err != nil {
 		return nil, fmt.Errorf("发布记录不存在")
 	}
-	script, _, _ := s.readScript(projectID)
+	script, _, err := s.readScript(projectID)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取当前稿件，请检查后重试")
+	}
 	var historyLines []string
-	hrows, _ := s.Store.DB.Query(
+	hrows, err := s.Store.DB.Query(
 		`SELECT p.title, pr.metrics_json, pr.review_notes FROM publish_records pr
 		 JOIN projects p ON p.id = pr.project_id
-		 WHERE pr.platform = ? AND pr.id <> ? ORDER BY pr.updated_at DESC LIMIT 10`, platform, recordID)
-	if hrows != nil {
-		for hrows.Next() {
-			var t, m, n string
-			if hrows.Scan(&t, &m, &n) == nil {
-				historyLines = append(historyLines, fmt.Sprintf("- %s：%s%s", t, m, suffixNotes(n)))
-			}
+		 WHERE pr.platform = ? AND pr.id <> ? AND pr.status = 'published'
+		   AND (pr.project_id = ? OR p.account_id = ?)
+		 ORDER BY pr.updated_at DESC LIMIT 10`, platform, recordID, projectID, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("未能读取同账号历史，请重试")
+	}
+	for hrows.Next() {
+		var title, metrics, notes string
+		if err := hrows.Scan(&title, &metrics, &notes); err != nil {
+			hrows.Close()
+			return nil, fmt.Errorf("未能读取历史记录，请重试")
 		}
-		hrows.Close()
+		historyLines = append(historyLines, fmt.Sprintf("- %s：%s%s", title, metrics, suffixNotes(notes)))
+	}
+	hrows.Close()
+	if err := hrows.Err(); err != nil {
+		return nil, fmt.Errorf("未能读取完整历史，请重试")
+	}
+	state := "已登记发布"
+	if status != "published" {
+		state = "未标记发布。录入指标仅供参考，不可推断已上线或真实传播效果。"
 	}
 	userPrompt := strings.Join([]string{
 		"项目：" + projectTitle,
 		"账号：" + nullStr(accountName),
 		"平台：" + platform,
+		"记录状态：" + state,
 		"当前数据：" + metricsRaw,
+		"本条备注：" + firstNonEmpty(truncateRunes(reviewNotes, 1000), "未填写"),
 		"发布链接：" + firstNonEmpty(publishedURL, "未填写"),
 		"脚本节选：\n" + truncateRunes(script, 3000),
-		"同平台历史：\n" + firstNonEmpty(strings.Join(historyLines, "\n"), "暂无同平台历史记录。"),
+		"当前账号同平台已发布历史：\n" + firstNonEmpty(strings.Join(historyLines, "\n"), "没有匹配的历史记录。"),
 	}, "\n")
 	obj, _, err := s.CompleteJSON(ctx, "utility",
 		"你是内容数据复盘教练。根据真实发布数据与脚本结构，给出可执行洞察与可沉淀规律。严格输出 JSON（不要 Markdown 代码围栏）：{\"summary\":\"一句话总评\",\"insights\":[\"洞察1\",\"洞察2\"],\"rules\":[\"2-3 条可复用到下一条内容的具体规律\"]}。只基于给定数据，不编造。中文回答。",
@@ -85,7 +102,15 @@ func (s *Service) AnalyzePublishReview(ctx context.Context, recordID string) (ma
 	if len(insights) == 0 {
 		return nil, fmt.Errorf("复盘结果缺少洞察，请重试")
 	}
-	rules := strSliceAny(obj, "rules")
+	var rules []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(strings.Join(strSliceAny(obj, "rules"), "\n"), "\n") {
+		rule := strings.TrimSpace(line)
+		if rule != "" && !seen[rule] {
+			rules = append(rules, rule)
+			seen[rule] = true
+		}
+	}
 	if len(rules) == 0 {
 		return nil, fmt.Errorf("复盘结果缺少可复用规律，请重试")
 	}

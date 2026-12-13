@@ -1,7 +1,6 @@
 package api
 
 import (
-	"archive/zip"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -49,6 +48,20 @@ func truncateRunes(s string, max int) string {
 	return s
 }
 
+func (s *Server) publishSource(project projectRow, expected any) (string, error) {
+	content, _, err := s.readScriptContent(project.FolderRelPath)
+	if err != nil {
+		return "", err
+	}
+	if expected != nil && expected != content {
+		return "", fmt.Errorf("已保存的正文发生变化，请先刷新预览或重新生成导出包")
+	}
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("请先保存正文，再准备发布")
+	}
+	return content, nil
+}
+
 func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	projectID := strField(obj, "projectId")
@@ -74,7 +87,15 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
-	content, _, _ := s.readScriptContent(project.FolderRelPath)
+	expected := obj["expectedScript"]
+	if len(args) > 2 {
+		expected = argString(args, 2)
+	}
+	content, err := s.publishSource(project, expected)
+	if err != nil {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", err.Error())
+		return
+	}
 	plain := stripMarkdownText(content)
 	summary := truncateRunes(plain, platform.SummaryLimit)
 	adaptation := map[string]any{
@@ -84,12 +105,6 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 	}
 	dir, err := s.projectDir(project.FolderRelPath)
 	if err != nil {
-		s.writeErr(w, "ERR_IO", err.Error())
-		return
-	}
-	exportRel := fmt.Sprintf("exports/%s_%s", platform.ID, timestampName())
-	exportDir := filepath.Join(dir, filepath.FromSlash(exportRel))
-	if err := os.MkdirAll(exportDir, 0o755); err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
@@ -111,10 +126,6 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 	}
 	manifestFiles := []map[string]any{}
 	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(exportDir, name), data, 0o644); err != nil {
-			s.writeErr(w, "ERR_IO", err.Error())
-			return
-		}
 		sum := sha256.Sum256(data)
 		manifestFiles = append(manifestFiles, map[string]any{
 			"name": name, "bytes": len(data), "sha256": hex.EncodeToString(sum[:]),
@@ -139,22 +150,13 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 		"checksum": hex.EncodeToString(checksumSum[:]),
 	}
 	manifestJSON, _ := json.MarshalIndent(manifest, "", "  ")
-	_ = os.WriteFile(filepath.Join(exportDir, "manifest.json"), append(manifestJSON, '\n'), 0o644)
-	zipRelPath := exportRel + ".zip"
-	zipFile, err := os.Create(filepath.Join(dir, filepath.FromSlash(zipRelPath)))
+	files["manifest.json"] = append(manifestJSON, '\n')
+	exportRel, err := writePublishBundle(dir, platform.ID, files)
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	zw := zip.NewWriter(zipFile)
-	for name, data := range files {
-		fw, _ := zw.Create(name)
-		_, _ = fw.Write(data)
-	}
-	mfw, _ := zw.Create("manifest.json")
-	_, _ = mfw.Write(append(manifestJSON, '\n'))
-	_ = zw.Close()
-	_ = zipFile.Close()
+	zipRelPath := exportRel + ".zip"
 
 	recordID := newUUID()
 	now := store.NowISO()
@@ -162,6 +164,8 @@ func (s *Server) handlePublishExportPlatform(w http.ResponseWriter, args []json.
 		`INSERT INTO publish_records (id, project_id, platform, status, export_rel_path, external_id, published_url, published_at, metrics_json, review_notes, created_at, updated_at)
 		 VALUES (?, ?, ?, 'exported', ?, NULL, NULL, NULL, '{}', '', ?, ?)`,
 		recordID, projectID, platform.ID, exportRel, now, now); err != nil {
+		_ = os.Remove(filepath.Join(dir, filepath.FromSlash(zipRelPath)))
+		_ = os.RemoveAll(filepath.Join(dir, filepath.FromSlash(exportRel)))
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -196,7 +200,7 @@ func (s *Server) handlePublishPrepareVideo(w http.ResponseWriter, args []json.Ra
 		var duration sql.NullInt64
 		if rows.Scan(&id, &filename, &duration) == nil {
 			videos = append(videos, map[string]any{
-				"assetId": id, "filename": filename, "durationMs": duration,
+				"assetId": id, "filename": filename, "durationMs": scanNullableInt(duration),
 			})
 		}
 	}
@@ -222,6 +226,7 @@ type PublishRecord struct {
 	ReviewNotes   string          `json:"reviewNotes"`
 	CreatedAt     string          `json:"createdAt"`
 	UpdatedAt     string          `json:"updatedAt"`
+	ReviewVersion string          `json:"reviewVersion,omitempty"`
 }
 
 func scanPublishRecord(row interface{ Scan(dest ...any) error }) (PublishRecord, error) {
@@ -241,6 +246,12 @@ func scanPublishRecord(row interface{ Scan(dest ...any) error }) (PublishRecord,
 		metricsRaw = "{}"
 	}
 	r.Metrics = json.RawMessage(metricsRaw)
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return r, err
+	}
+	sum := sha256.Sum256(raw)
+	r.ReviewVersion = hex.EncodeToString(sum[:])
 	return r, nil
 }
 
@@ -248,12 +259,14 @@ const publishRecordSelect = `pr.id, pr.project_id, p.title, pr.platform, pr.stat
 	pr.external_id, pr.published_url, pr.published_at, pr.metrics_json, pr.review_notes, pr.created_at, pr.updated_at`
 
 func (s *Server) getPublishRecord(id string) (PublishRecord, error) {
-	return scanPublishRecord(s.Store.DB.QueryRow(
-		`SELECT `+publishRecordSelect+` FROM publish_records pr LEFT JOIN projects p ON p.id = pr.project_id WHERE pr.id = ?`, id))
+	return reviewRecord(s.Store.DB, id)
 }
 
 func (s *Server) handlePublishRecords(w http.ResponseWriter, args []json.RawMessage) {
 	projectID := strField(argObject(args, 0), "projectId")
+	if projectID == "" {
+		projectID = argString(args, 0)
+	}
 	var rows *sql.Rows
 	var err error
 	if projectID != "" {
@@ -277,6 +290,10 @@ func (s *Server) handlePublishRecords(w http.ResponseWriter, args []json.RawMess
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
 	writeOK(w, out)
 }
 
@@ -295,16 +312,36 @@ func (s *Server) handlePublishCreateRecord(w http.ResponseWriter, args []json.Ra
 	}
 	now := store.NowISO()
 	id := newUUID()
+	// The same manual entry may be retried after a lost response. Scope its
+	// retry key to this project; a deliberate new entry gets a new key.
+	if requestID := strField(obj, "requestId"); requestID != "" {
+		raw, err := hex.DecodeString(requestID)
+		if err != nil || len(raw) != 16 {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "登记标识无效，请重新打开登记窗口。")
+			return
+		}
+		sum := sha256.Sum256([]byte(projectID + ":" + requestID))
+		id = fmt.Sprintf("%x-%x-%x-%x-%x", sum[:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
+	}
 	if _, err := s.Store.DB.Exec(
 		`INSERT INTO publish_records (id, project_id, platform, status, export_rel_path, external_id, published_url, published_at, metrics_json, review_notes, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		id, projectID, strField(obj, "platform"), status,
 		optStringPtr(obj, "publishedUrl"), optStringPtr(obj, "publishedAt"), metrics,
 		strField(obj, "reviewNotes"), now, now); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	record, _ := s.getPublishRecord(id)
+	record, err := s.getPublishRecord(id)
+	matches := func(actual *string, key string) bool {
+		want := strField(obj, key)
+		return actual == nil && want == "" || actual != nil && *actual == want
+	}
+	if err != nil || record.ProjectID != projectID || record.Platform != strField(obj, "platform") ||
+		record.Status != status || !matches(record.PublishedAt, "publishedAt") || !matches(record.PublishedURL, "publishedUrl") {
+		s.writeErr(w, "ERR_CONFLICT", "这次登记可能已保存，请关闭并刷新数据核对。")
+		return
+	}
 	writeOK(w, record)
 }
 
@@ -318,9 +355,19 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 			src = p
 		}
 	}
-	current, err := s.getPublishRecord(id)
+	tx, err := s.Store.DB.Begin()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", "无法读取发布记录，请重试。")
+		return
+	}
+	defer tx.Rollback()
+	current, err := reviewRecord(tx, id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
+		return
+	}
+	if expected, ok := src["expectedReviewVersion"]; ok && expected != current.ReviewVersion {
+		s.writeErr(w, "ERR_CONFLICT", "记录已被修改，未覆盖新数据。请核对并刷新后重试。")
 		return
 	}
 	status := current.Status
@@ -352,13 +399,17 @@ func (s *Server) handlePublishUpdateRecord(w http.ResponseWriter, args []json.Ra
 	if v, ok := src["reviewNotes"].(string); ok {
 		notes = v
 	}
-	if _, err := s.Store.DB.Exec(
+	if _, err := tx.Exec(
 		`UPDATE publish_records SET status = ?, published_url = ?, published_at = ?, metrics_json = ?, review_notes = ?, updated_at = ? WHERE id = ?`,
 		status, publishedURL, publishedAt, metrics, notes, store.NowISO(), id); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	record, _ := s.getPublishRecord(id)
+	record, err := reviewRecord(tx, id)
+	if err != nil || tx.Commit() != nil {
+		s.writeErr(w, "ERR_DB", "未能确认保存结果，请刷新核对。")
+		return
+	}
 	writeOK(w, record)
 }
 
@@ -375,6 +426,11 @@ func (s *Server) handlePublishConfirm(w http.ResponseWriter, args []json.RawMess
 	current, err := s.getPublishRecord(id)
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "发布记录不存在。")
+		return
+	}
+	// Older clients confused agreement with review rules with publishing.
+	if _, rules := src["rules"]; rules || (len(args) > 1 && strings.HasPrefix(strings.TrimSpace(string(args[1])), "[")) {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "复盘规律不能更改发布状态，请在复盘页确认追加笔记。")
 		return
 	}
 	// confirm = mark published with the supplied url/metrics/notes when present
