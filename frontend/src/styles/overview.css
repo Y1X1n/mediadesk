@@ -1,4 +1,4 @@
-/* Dashboard: indicators, analysis and actions are backed by separate Go domains. */
+/* Research overview page: tokens only — no hardcoded colors. */
 .overview-page {
   display: flex;
   flex-direction: column;
@@ -9,97 +9,20 @@
 .overview-content {
   max-width: 1540px;
   margin-inline: auto;
-}
-.overview-metrics {
-  display: grid;
-  grid-template-columns: 1.16fr repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-.overview-metric {
-  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  overflow: hidden;
-  min-width: 0;
-  text-align: left;
-  background: white;
-  padding: 16px 18px;
-  border: 1px solid var(--md-line);
-  border-radius: var(--md-radius-lg);
-  box-shadow: var(--md-shadow-card);
-}
-.overview-metric:hover,
-.platform-card:hover {
-  border-color: #99b09d;
-  box-shadow: var(--md-shadow-hover);
-}
-.overview-metric strong {
-  font-size: clamp(23px, 2.15vw, 34px);
-  font-family: var(--font-sans);
-  font-weight: 650;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
-}
-.metric-label,
-.metric-link {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--md-muted);
-  font-size: 12px;
-}
-.metric-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--md-sub);
-}
-.metric-link {
-  gap: 3px;
-}
-.metric-link svg {
-  opacity: 0.75;
-}
-.overview-metric > * {
-  position: relative;
-  z-index: 1;
-}
-.overview-metric:first-child {
-  background: var(--md-primary);
-  color: var(--md-lime);
-  border-color: var(--md-primary);
-}
-.overview-metric:first-child :is(.metric-label, .metric-link) {
-  color: #f1f7ed;
-}
-.overview-metric:first-child::after {
-  content: '';
-  width: 164px;
-  height: 164px;
-  position: absolute;
-  right: -66px;
-  bottom: -63px;
-  border-radius: 50%;
-  background: repeating-radial-gradient(
-    circle closest-side,
-    #ceef8300 0 6px,
-    #ceef8335 6.5px 7.5px
-  );
+  gap: var(--md-space-4);
 }
 .overview-analysis {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 16px;
+  gap: var(--md-space-4);
 }
 .overview-analysis > * {
   min-width: 0;
 }
 .overview-content .card-title {
-  font-size: 16px;
+  font-size: var(--md-text-h2);
   font-weight: 650;
   letter-spacing: -0.01em;
   margin: 0;
@@ -197,16 +120,16 @@
   height: 34px;
   flex: none;
   border-radius: 9px;
-  background: #ffdfc8;
-  color: #874327;
+  background: var(--md-spark-soft);
+  color: var(--md-spark-deep);
 }
 .picks-start button:nth-child(2) > span:first-child {
-  background: #e4dbfa;
-  color: #5a4196;
+  background: var(--md-surface-soft);
+  color: var(--md-ink-2);
 }
 .picks-start button:nth-child(3) > span:first-child {
-  background: #d5eae2;
-  color: #2b6454;
+  background: var(--md-surface);
+  color: var(--md-sub);
 }
 .picks-start button strong {
   font-size: 13px;
@@ -221,8 +144,9 @@
 .overview-channels-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
-  margin: 19px 0 10px;
+  margin-top: 4px;
 }
 .overview-channels-head > span {
   color: var(--md-muted);
@@ -234,7 +158,7 @@
 .overview-note {
   font-size: 12px;
   color: var(--md-muted);
-  margin-top: 10px;
+  margin-top: -4px;
 }
 .overview-content .platform-matrix {
   display: grid;
@@ -246,6 +170,13 @@
   border-radius: var(--md-radius-lg);
   gap: 8px;
   overflow-wrap: anywhere;
+  background: var(--md-card-bg);
+  border: 1px solid var(--md-line);
+  box-shadow: var(--md-shadow-card);
+}
+.platform-card:hover {
+  border-color: var(--md-line-strong);
+  box-shadow: var(--md-shadow-hover);
 }
 .platform-card-head {
   flex-wrap: wrap;
@@ -265,24 +196,29 @@
   width: 27px;
   border-radius: 8px;
   font: 650 13px/1 var(--md-font-sans);
-  background: #202625;
-  color: white;
+  background: var(--md-ink-2);
+  color: var(--md-on-accent);
 }
-.platform-card:nth-child(1) .platform-mark {
-  background: #08814a;
+.platform-card[data-platform='wechat'] .platform-mark {
+  background: var(--md-plat-wechat);
 }
-.platform-card:nth-child(2) .platform-mark {
-  background: #da274a;
+.platform-card[data-platform='xiaohongshu'] .platform-mark {
+  background: var(--md-plat-xhs);
 }
-.platform-card:nth-child(4) .platform-mark {
-  background: #c06010;
+.platform-card[data-platform='douyin'] .platform-mark {
+  background: var(--md-plat-douyin);
 }
-.platform-card:nth-child(5) .platform-mark {
-  background: #0c7eaa;
+.platform-card[data-platform='channels'] .platform-mark {
+  background: var(--md-plat-channels);
 }
-.platform-card:nth-child(6) .platform-mark {
-  background: #df293a;
-  font-size: 11px;
+.platform-card[data-platform='bilibili'] .platform-mark {
+  background: var(--md-plat-bili);
+}
+.platform-card[data-platform='youtube'] .platform-mark {
+  background: var(--md-plat-yt);
+}
+.platform-card[data-platform='x'] .platform-mark {
+  background: var(--md-plat-github);
 }
 .platform-card .badge {
   font-size: 11px;
@@ -319,24 +255,20 @@
   gap: 10px;
   min-height: 72px;
   padding: 12px 6px;
-  background: #e5eee4;
-  border: 1px solid #dae5d9;
+  background: var(--md-surface-2);
+  border: 1px solid var(--md-line);
   color: var(--md-primary);
   font-size: 14px;
   font-weight: 600;
   border-radius: var(--md-radius-lg);
 }
 .platform-more:hover {
-  background: #dae9d8;
+  background: var(--md-surface-soft);
 }
 .overview-content .bento-bottom .empty-state {
   padding: 22px 12px;
 }
 @container workspace (max-width:1040px) {
-  .overview-content .overview-metric {
-    padding: 14px 12px;
-  }
-  .overview-metrics,
   .overview-content .platform-matrix {
     gap: 9px;
   }
@@ -357,15 +289,6 @@
 @container workspace (max-width:835px) {
   .overview-analysis {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .overview-metrics {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .overview-metric {
-    grid-column: span 2;
-  }
-  .overview-metric:nth-child(-n + 2) {
-    grid-column: span 3;
   }
   .overview-picks .card-body {
     flex: auto;
@@ -397,17 +320,6 @@
     gap: 4px;
     font-size: 12px;
   }
-  .overview-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .overview-metric,
-  .overview-metric:nth-child(-n + 2) {
-    grid-column: span 1;
-    gap: 5px;
-  }
-  .overview-metric:first-child {
-    grid-column: 1/-1;
-  }
   .overview-analysis .trend-card,
   .overview-picks {
     padding: 14px;
@@ -425,7 +337,7 @@
     min-height: 150px;
   }
   .overview-channels-head {
-    margin-top: 14px;
+    margin-top: 2px;
   }
   .overview-channels-head .btn {
     padding-inline: 3px;

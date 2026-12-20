@@ -1,0 +1,16 @@
+.pine .audit-card {padding:15px;border:1px solid var(--line,#d7e5df);background:#f7fbf9;border-radius:12px;line-height:1.75;overflow-wrap:anywhere}
+.pine .audit-card summary{cursor:pointer;font-weight:600;padding:9px 0;color:#096958}
+.pine .audit-card p,.pine .audit-card h4{margin:7px 0}
+.pine .audit-card blockquote,.pine .study-quote{margin:8px 0 14px;padding:9px 13px;border-left:3px solid #278974;background:#e9f4ef;white-space:pre-wrap}
+.pine .review-body,.pine .revision-pair p {white-space:pre-wrap;font:17px/1.95 "Songti SC",serif;overflow-wrap:anywhere}
+.pine .revision-pair{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.pine .revision-pair section{background:#f9f8f4;border-radius:12px;padding:16px}
+.pine .revision-pair section:last-child {background:#f1f8f5}
+.pine .revision-pair h3 {margin-bottom:12px}
+.pine dialog:has(.revision-view){width:min(1120px,96vw)}
+.pine .study-cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(390px,100%),1fr))}
+.pine .study-cards details{padding:16px;border:1px solid #dce5df;border-radius:12px;background:white;align-self:start}
+.pine .study-cards summary{cursor:pointer;font-weight:600;font-size:16px}
+.pine .study-cards .prose{line-height:1.9;white-space:pre-wrap;margin:12px 0}
+.pine .study-note{padding:12px 0;border-top:1px solid #e0e8e3;line-height:1.75}
+@media(max-width:720px){.pine .progress .actor{max-width:120px;overflow:hidden}.pine .progress .step i{width:10px}}

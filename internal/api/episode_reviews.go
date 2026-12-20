@@ -14,7 +14,7 @@ import (
 	"mediadesk-go/internal/store"
 )
 
-// ---------- episode reviews (upstream maitian/review.ts 的 Go 移植，数据源映射到 Go v5 表) ----------
+// ---------- episode reviews (Go port of the legacy review format, mapped to Go v5 tables) ----------
 
 type ReviewSnapshotRow struct {
 	Platform       string  `json:"platform"`
@@ -55,8 +55,8 @@ type EpisodeReviewSummary struct {
 	Diagnosis          *ReviewDiagnosis      `json:"diagnosis,omitempty"`
 }
 
-// ReviewDiagnosis is distilled from the short-video-ads-master playbook:
-// lifecycle stage (learning/growth/decay) + creative bottlenecks + advice.
+// ReviewDiagnosis combines lifecycle stage (learning/growth/decay) with
+// creative bottlenecks and advice.
 type ReviewDiagnosis struct {
 	Stage       string   `json:"stage"`
 	StageLabel  string   `json:"stageLabel"`
@@ -625,8 +625,8 @@ func workVelocityDecay(all []loadedReviewRow) (float64, bool) {
 	return (lateRate / float64(lateWorks)) / (earlyRate / float64(earlyWorks)), true
 }
 
-// diagnoseReview distills the short-video-ads-master playbook into a
-// deterministic stage + bottleneck diagnosis for one review generation.
+// diagnoseReview produces a deterministic stage + bottleneck diagnosis for one
+// review generation.
 func diagnoseReview(current []ReviewSnapshotRow, all []loadedReviewRow, milestoneDay int, summary EpisodeReviewSummary) *ReviewDiagnosis {
 	diag := &ReviewDiagnosis{Bottlenecks: []string{}, Advice: []string{}}
 	ratio, hasDecay := workVelocityDecay(all)

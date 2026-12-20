@@ -12,7 +12,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  border-inline-start: 3px solid #ba7035;
+  border-inline-start: 3px solid var(--md-p-ba7035);
 }
 [data-testid='page-cards'] .card-output summary,
 [data-testid='page-cards'] .card-ai summary,

@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { unwrap } from '../../lib/api';
 import type {
+  CleanOptionsDto,
   MediaAssetDto,
+  RenderSettingsDto,
+  SubtitleStyleDto,
   TimelinePresetsDto,
   TranscriptCueDto,
-  CleanOptionsDto,
-  SubtitleStyleDto,
-  RenderSettingsDto,
 } from '../../shared/types';
+import { Icon } from '../Icons';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
-import { Icon } from '../Icons';
-import { DeliveryShelf } from './DeliveryShelf';
-import { unwrap } from '../../lib/api';
+import './chatcut.css';
+import { ChatCutDeliveryPanel } from '../../features/media/ChatCutDeliveryPanel';
 import { CutPreview } from './CutPreview';
 import { formatClock, running, useTimeline } from './useTimeline';
-import './chatcut.css';
 
 interface Props {
   projectId: string;
@@ -770,123 +770,7 @@ export function ChatCutPanel({
               </div>
             )}
             {pane === 'export' && (
-              <div className="cc-fields">
-                <h3>
-                  成片导出 <small>MP4 · H.264 / AAC</small>
-                </h3>
-                {job && (
-                  <div className="cc-job">
-                    <div role="status">
-                      {JOB_LABELS[job.status]}
-                      {activeRender ? ' · ' + progress + '%' : ''}
-                      {op.pollError ? '，正在重连…' : ''}
-                    </div>
-                    {activeRender && <progress max={100} value={progress} aria-label="渲染进度" />}
-                    {activeRender && (
-                      <Button
-                        size="sm"
-                        disabled={!!busy || job.status === 'cancelling'}
-                        onClick={() => void op.cancel()}
-                      >
-                        取消渲染
-                      </Button>
-                    )}
-                    {job.status === 'failed' && job.error && <p role="alert">{job.error}</p>}
-                  </div>
-                )}
-                <DeliveryShelf
-                  key={projectId}
-                  projectId={projectId}
-                  refreshKey={JSON.stringify([t.revision, job?.id, job?.status, op.srt?.relPath])}
-                  unsaved={op.dirty || conflict}
-                />
-                {!renderReady && (
-                  <p role="status">
-                    {source.kind !== 'video'
-                      ? '纯音频暂不支持 MP4 合成，可导出字幕。'
-                      : canRender === false
-                        ? '未检测到 FFmpeg，请重新检测工具或先导出字幕。'
-                        : '还没有可渲染的有效片段。'}
-                  </p>
-                )}
-                <fieldset disabled={disabled}>
-                  <div className="cc-pair">
-                    <label>
-                      画面尺寸
-                      <select
-                        className="select"
-                        aria-label="画面尺寸"
-                        value={resolution}
-                        onChange={(e) => {
-                          const [width, height] = e.target.value.split('x').map(Number);
-                          setRender({ width, height });
-                        }}
-                      >
-                        {!RESOLUTIONS.includes(resolution) && (
-                          <option value={resolution}>{resolution}</option>
-                        )}
-                        {RESOLUTIONS.map((x) => (
-                          <option key={x} value={x}>
-                            {x.replace('x', ' × ')}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      编码速度
-                      <select
-                        aria-label="编码速度"
-                        className="select"
-                        value={render.preset}
-                        onChange={(e) => setRender({ preset: e.target.value })}
-                      >
-                        {[...new Set([...SPEEDS, render.preset])].map((p) => (
-                          <option key={p} value={p}>
-                            {p}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <label>
-                    文件名
-                    <input
-                      className="input"
-                      placeholder="chatcut"
-                      value={outputName}
-                      onChange={(e) => setName(e.target.value)}
-                    />
-                  </label>
-                  <label className="cc-check">
-                    <input
-                      type="checkbox"
-                      disabled={!hasSrt}
-                      checked={render.burnSubtitles && hasSrt}
-                      onChange={(e) => setRender({ burnSubtitles: e.target.checked })}
-                    />
-                    烧录字幕{!hasSrt ? '（暂无可用字幕）' : ''}
-                  </label>
-                  <Button
-                    variant="primary"
-                    data-testid="chatcut-render"
-                    disabled={!renderReady}
-                    onClick={() => op.render(outputName)}
-                  >
-                    {job?.status === 'failed' ? '重试渲染' : '开始渲染'}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    data-testid="chatcut-srt"
-                    disabled={!hasSrt}
-                    onClick={op.exportSrt}
-                  >
-                    导出剪后 SRT
-                  </Button>
-                  <p>
-                    导出前自动保存。每次生成独立文件，保留最近 20 条记录。更早的文件仍在项目的 exports 目录。
-                  </p>
-                </fieldset>
-              </div>
+              <ChatCutDeliveryPanel model={{ job, JOB_LABELS, activeRender, progress, op, busy, projectId, t, conflict, renderReady, source, canRender, disabled, resolution, setRender, RESOLUTIONS, render, SPEEDS, outputName, setName, hasSrt }} />
             )}
           </aside>
         </div>

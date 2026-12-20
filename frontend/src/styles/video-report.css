@@ -66,13 +66,13 @@
   container-type: inline-size;
   min-width: 0;
   padding: 0;
-  background-image: linear-gradient(#0003, #0003);
-  box-shadow: inset 1px 0 #ffffff50;
+  background-image: linear-gradient(var(--md-p-0003), var(--md-p-0003));
+  box-shadow: inset 1px 0 var(--md-p-ffffff50);
 }
 .breakdown-report .stage-segment:first-child { border-radius: 6px 0 0 6px; }
 .breakdown-report .stage-segment:last-child { border-radius: 0 6px 6px 0; }
 .breakdown-report .stage-segment:hover { filter: brightness(0.9); }
-.breakdown-report .stage-segment[aria-pressed=true] { box-shadow: inset 0 0 0 3px #ffffffbd; }
+.breakdown-report .stage-segment[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--md-p-ffffffbd); }
 .breakdown-report .stage-segment:focus-visible { position: relative; z-index: 1; }
 .report-product .input { min-width: 0; flex: 1 1 255px; }
 .report-draft-info {

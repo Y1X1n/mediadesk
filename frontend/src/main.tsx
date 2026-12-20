@@ -10,6 +10,8 @@ import './styles/overview.css';
 import './styles/frameworks.css';
 import './styles/writer.css';
 import './styles/studio.css';
+import './styles/editorial.css';
+import './styles/foundation/layout-system.css';
 
 const container = document.getElementById('root');
 if (container === null) {

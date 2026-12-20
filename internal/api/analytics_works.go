@@ -24,30 +24,13 @@ func (s *Server) handleAnalyticsListWorks(w http.ResponseWriter, args []json.Raw
 	if v, ok := obj["offset"].(float64); ok && v > 0 {
 		offset = int(v)
 	}
-	keyword := strings.ToLower(strings.TrimSpace(strField(obj, "keyword")))
-	works, err := s.Analytics.ListChannelWorks(channelID, 10000)
+	keyword := strings.TrimSpace(strField(obj, "keyword"))
+	works, err := s.Analytics.SearchChannelWorks(channelID, keyword, limit, offset)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	filtered := []any{}
-	for _, work := range works {
-		if keyword != "" && !strings.Contains(strings.ToLower(work.Title), keyword) {
-			continue
-		}
-		filtered = append(filtered, work)
-	}
-	if offset > 0 {
-		if offset >= len(filtered) {
-			filtered = []any{}
-		} else {
-			filtered = filtered[offset:]
-		}
-	}
-	if len(filtered) > limit {
-		filtered = filtered[:limit]
-	}
-	writeOK(w, filtered)
+	writeOK(w, works)
 }
 
 func (s *Server) handleAnalyticsWorkSnapshots(w http.ResponseWriter, args []json.RawMessage) {

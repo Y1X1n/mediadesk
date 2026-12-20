@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/corpus"
 	"mediadesk-go/internal/store"
 )
 
@@ -29,6 +30,8 @@ type Creator struct {
 	LastSyncedAt *string  `json:"lastSyncedAt"`
 	CreatedAt    string   `json:"createdAt"`
 	UpdatedAt    string   `json:"updatedAt"`
+	Category     string   `json:"category"`
+	Starred      bool     `json:"starred"`
 }
 
 type CreatorWork struct {
@@ -52,17 +55,20 @@ type CreatorWork struct {
 	UpdatedAt      string   `json:"updatedAt"`
 }
 
-const creatorColumns = `id, platform, uid, name, profile_url, avatar_url, ip_location, bio, tags_json, followers, total_likes, total_works, last_synced_at, created_at, updated_at`
+const creatorColumns = `id, platform, uid, name, profile_url, avatar_url, ip_location, bio, tags_json, followers, total_likes, total_works, last_synced_at, created_at, updated_at, category, starred`
 
 func scanCreator(row interface{ Scan(dest ...any) error }) (Creator, error) {
 	var c Creator
 	var uid, profileURL, avatarURL, ipLocation, tagsJSON, lastSynced sql.NullString
 	var followers, totalLikes, totalWorks sql.NullInt64
+	var starred int
 	err := row.Scan(&c.ID, &c.Platform, &uid, &c.Name, &profileURL, &avatarURL, &ipLocation,
-		&c.Bio, &tagsJSON, &followers, &totalLikes, &totalWorks, &lastSynced, &c.CreatedAt, &c.UpdatedAt)
+		&c.Bio, &tagsJSON, &followers, &totalLikes, &totalWorks, &lastSynced, &c.CreatedAt, &c.UpdatedAt,
+		&c.Category, &starred)
 	if err != nil {
 		return c, err
 	}
+	c.Starred = starred != 0
 	c.UID = scanNullableString(uid)
 	c.ProfileURL = scanNullableString(profileURL)
 	c.AvatarURL = scanNullableString(avatarURL)
@@ -84,15 +90,27 @@ func (s *Server) getCreator(id string) (Creator, error) {
 }
 
 func (s *Server) handleCreatorsList(w http.ResponseWriter, args []json.RawMessage) {
-	platform := strField(argObject(args, 0), "platform")
-	query := `SELECT ` + creatorColumns + ` FROM tracked_creators`
-	var rows *sql.Rows
-	var err error
+	obj := argObject(args, 0)
+	platform := strField(obj, "platform")
+	query := `SELECT ` + creatorColumns + ` FROM tracked_creators WHERE 1=1`
+	var params []any
 	if platform != "" {
-		rows, err = s.Store.DB.Query(query+` WHERE platform = ? ORDER BY created_at`, platform)
-	} else {
-		rows, err = s.Store.DB.Query(query + ` ORDER BY created_at`)
+		query += ` AND platform = ?`
+		params = append(params, platform)
 	}
+	if keyword := strings.TrimSpace(strField(obj, "keyword")); keyword != "" {
+		query += ` AND name LIKE ?`
+		params = append(params, "%"+keyword+"%")
+	}
+	if category := strings.TrimSpace(strField(obj, "category")); category != "" {
+		query += ` AND category = ?`
+		params = append(params, category)
+	}
+	if v, ok := obj["starredOnly"].(bool); ok && v {
+		query += ` AND starred = 1`
+	}
+	query += ` ORDER BY starred DESC, created_at`
+	rows, err := s.Store.DB.Query(query, params...)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -121,6 +139,68 @@ func (s *Server) handleCreatorsList(w http.ResponseWriter, args []json.RawMessag
 		out[i].Hidden = hidden[out[i].ID]
 	}
 	writeOK(w, out)
+}
+
+func (s *Server) handleCreatorsSetMeta(w http.ResponseWriter, args []json.RawMessage) {
+	obj := argObject(args, 0)
+	id := strField(obj, "id")
+	if id == "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请指定博主 id。")
+		return
+	}
+	sets := []string{}
+	var params []any
+	if v, ok := obj["category"].(string); ok {
+		sets = append(sets, "category = ?")
+		params = append(params, strings.TrimSpace(v))
+	}
+	if v, ok := obj["starred"].(bool); ok {
+		starred := 0
+		if v {
+			starred = 1
+		}
+		sets = append(sets, "starred = ?")
+		params = append(params, starred)
+	}
+	if v, ok := obj["profileUrl"].(string); ok {
+		link := strings.TrimSpace(v)
+		if link == "" {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "主页链接不能为空。")
+			return
+		}
+		var platform string
+		if err := s.Store.DB.QueryRow(`SELECT platform FROM tracked_creators WHERE id = ?`, id).Scan(&platform); err != nil {
+			s.writeErr(w, "ERR_NOT_FOUND", "博主不存在，请刷新后重试。")
+			return
+		}
+		if platform == "douyin" && !douyinProfileRe.MatchString(link) {
+			s.writeErr(w, "ERR_INVALID_ARGUMENT", "抖音主页链接应形如 https://www.douyin.com/user/…")
+			return
+		}
+		sets = append(sets, "profile_url = ?")
+		params = append(params, link)
+	}
+	if len(sets) == 0 {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请提供 category、starred 或 profileUrl。")
+		return
+	}
+	sets = append(sets, "updated_at = ?")
+	params = append(params, store.NowISO(), id)
+	res, err := s.Store.DB.Exec(`UPDATE tracked_creators SET `+strings.Join(sets, ", ")+` WHERE id = ?`, params...)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在，请刷新后重试。")
+		return
+	}
+	c, err := s.getCreator(id)
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	writeOK(w, c)
 }
 
 func metricOf(work CreatorWork, metric string) *int64 {
@@ -239,8 +319,9 @@ func (s *Server) handleCreatorsDetail(w http.ResponseWriter, args []json.RawMess
 		series = append(series, map[string]any{"date": date, "value": metricOf(work, metric)})
 	}
 	writeOK(w, map[string]any{
-		"creator": creator,
-		"works":   append(works, hiddenWorks(allWorks)...),
+		"creator":    creator,
+		"workAccess": s.creatorWorkAccess(creator),
+		"works":      append(works, hiddenWorks(allWorks)...),
 		"overview": map[string]any{
 			"metric": metric, "sampleSize": len(valued), "median": median,
 			"hitThreshold": threshold, "hits": hits, "hitCount": len(hits),
@@ -255,6 +336,10 @@ func (s *Server) handleCreatorsAddManual(w http.ResponseWriter, args []json.RawM
 	platform := strField(obj, "platform")
 	if name == "" || platform == "" {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "博主名称与平台必填。")
+		return
+	}
+	if !corpus.IsPlatform(platform) {
+		s.writeErr(w, "ERR_UNSUPPORTED", "新增对标账号只支持抖音、视频号、TikTok 和 X。旧平台作品仍可查看。")
 		return
 	}
 	now := store.NowISO()
@@ -353,8 +438,22 @@ func (s *Server) handleCreatorsImportWorksCsv(w http.ResponseWriter, args []json
 	if id == "" {
 		id = argString(args, 0)
 	}
-	if _, err := s.getCreator(id); err != nil {
+	creator, err := s.getCreator(id)
+	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "博主不存在。")
+		return
+	}
+	if !corpus.IsPlatform(creator.Platform) {
+		s.writeErr(w, "ERR_UNSUPPORTED", "该平台只保留历史记录，不能导入新作品。")
+		return
+	}
+	hidden, err := s.hiddenCreators()
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if hidden[id] {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请先恢复该账号，再导入作品。")
 		return
 	}
 	if strings.TrimSpace(text) == "" {

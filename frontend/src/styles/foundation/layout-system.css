@@ -1,0 +1,315 @@
+/* Unified layout system: one page frame, rhythm and zone hierarchy for every surface.
+   Tokens only — no hardcoded colors, no page-specific overrides. */
+:root {
+  --sys-page-x: 24px;
+  --sys-page-b: 24px;
+  --sys-gap: 16px;
+  --sys-gap-sm: 12px;
+  --sys-radius: 14px;
+  --sys-pad: 16px;
+  --sys-control-h: 34px;
+  --sys-row-h: 44px;
+}
+
+/* ---------- Page frame ---------- */
+.md-page-head {
+  padding: 16px var(--sys-page-x) 12px;
+  gap: 10px 16px;
+}
+.md-title {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.md-subtitle {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--md-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.md-page-actions {
+  gap: 8px;
+}
+
+.main-body :is(.page-canvas, .overview-canvas, .tasks-canvas, .radar-canvas, .sys-scroll, .research-canvas) {
+  padding: 0 var(--sys-page-x) var(--sys-page-b);
+  scrollbar-gutter: stable;
+}
+
+/* ---------- Scrollbars (visible, quiet) ---------- */
+.main-body *::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+.main-body *::-webkit-scrollbar-thumb {
+  background: var(--md-line-strong);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+.main-body *::-webkit-scrollbar-thumb:hover {
+  background: var(--md-muted);
+  background-clip: content-box;
+  border: 3px solid transparent;
+}
+.main-body *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- Unified panel ---------- */
+.sys-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sys-gap);
+  min-width: 0;
+}
+.sys-panel {
+  background: var(--md-card-bg);
+  border: 1px solid var(--md-line);
+  border-radius: var(--sys-radius);
+  box-shadow: var(--md-shadow-card);
+  min-width: 0;
+  overflow: hidden;
+}
+.sys-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sys-gap-sm);
+  min-height: 46px;
+  padding: 10px var(--sys-pad);
+  border-bottom: 1px solid var(--md-hairline);
+  flex-wrap: wrap;
+}
+.sys-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--md-ink);
+  white-space: nowrap;
+}
+.sys-panel-meta {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--md-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sys-panel-body {
+  padding: var(--sys-pad);
+  min-width: 0;
+}
+.sys-panel-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Unified toolbar strip ---------- */
+.sys-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 36px;
+  min-width: 0;
+}
+.sys-toolbar > .search-field,
+.sys-toolbar > .input {
+  flex: 1 1 220px;
+  max-width: 340px;
+  min-width: 160px;
+}
+.sys-toolbar .select {
+  width: auto;
+  min-width: 108px;
+  height: 34px;
+  font-size: 12.5px;
+}
+.sys-toolbar .input {
+  height: 34px;
+  font-size: 12.5px;
+}
+.sys-toolbar-spacer {
+  flex: 1 1 auto;
+}
+
+/* ---------- Segmented tabs ---------- */
+.sys-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--md-surface-2);
+  border: 1px solid var(--md-line);
+}
+.sys-tabs > button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--md-sub);
+  white-space: nowrap;
+}
+.sys-tabs > button:hover {
+  color: var(--md-ink);
+}
+.sys-tabs > button[aria-pressed='true'],
+.sys-tabs > button.is-active {
+  background: var(--md-surface);
+  color: var(--md-ink);
+  font-weight: 600;
+  box-shadow: var(--md-shadow-card);
+}
+
+/* ---------- Unified empty state ---------- */
+.sys-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--md-muted);
+  font-size: 12.5px;
+}
+.sys-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--md-ink);
+}
+
+/* ---------- Compact KPI tiles ---------- */
+.stat-grid {
+  gap: var(--sys-gap-sm);
+}
+.stat-tile {
+  padding: 12px 14px;
+  gap: 4px;
+  border-radius: 12px;
+}
+.stat-tile-value {
+  font-size: 24px;
+}
+.stat-tile-icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* ---------- Consistent card surfaces ---------- */
+.bento-card,
+.research-panel {
+  border-radius: var(--sys-radius);
+  padding: var(--sys-pad);
+}
+.research-panel {
+  gap: 10px;
+}
+
+/* ---------- Channel cards (我的账号): actions read as one inline row ---------- */
+[data-testid='page-selfmedia'] .channel-card .work-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+[data-testid='page-selfmedia'] .channel-card .work-tools .chip {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+[data-testid='page-selfmedia'] .channel-card .channel-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+  row-gap: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--md-hairline);
+}
+
+/* ---------- Creators (达人库): list panel + detail surface ---------- */
+[data-testid='page-creators'] .page-canvas {
+  gap: var(--sys-gap);
+  overflow: hidden;
+}
+[data-testid='page-creators'] .creator-list {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--sys-radius);
+  background: var(--md-card-bg);
+  box-shadow: var(--md-shadow-card);
+}
+[data-testid='page-creators'] .creator-list .creator-filters {
+  margin-block: 0;
+}
+[data-testid='page-creators'] .creator-detail {
+  padding-left: 0;
+  gap: var(--sys-gap);
+}
+[data-testid='page-creators'] .creator-rank-panel > summary {
+  cursor: pointer;
+  padding: 8px 10px;
+  border: 1px solid var(--md-line);
+  border-radius: 10px;
+  background: var(--md-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--md-ink);
+}
+[data-testid='page-creators'] .creator-rank-panel[open] > summary {
+  margin-bottom: 8px;
+}
+[data-testid='page-creators'] .creator-rank-panel .bar-list {
+  padding: 0 10px 4px;
+}
+
+/* ---------- Discover (作品发现): list first, analytics folded ---------- */
+[data-testid='page-discover'] .discover-signals-fold > summary {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--md-line);
+  border-radius: 10px;
+  background: var(--md-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--md-ink);
+}
+[data-testid='page-discover'] .discover-signals-fold[open] > summary {
+  background: var(--md-spark-soft);
+  border-color: var(--md-spark-border);
+}
+[data-testid='page-discover'] .discover-signals-fold .discover-signals {
+  margin-bottom: 12px;
+}
+[data-testid='page-discover'] .discover-source-tabs {
+  margin: 0 0 10px;
+}
+
+/* ---------- Assets (素材与文案): tabs are the page switch, no duplicate KPI tiles ---------- */
+[data-testid='page-assets'] .assets-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+[data-testid='page-assets'] .assets-tab-bar {
+  margin: 4px 0 14px;
+}

@@ -10,9 +10,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
+	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/store"
 )
 
@@ -31,7 +31,7 @@ var hotspotSources = []hotspotSource{
 	{Key: "bilibili", Name: "B站热门", URL: "https://api.bilibili.com/x/web-interface/popular?ps=30&pn=1", Adapter: "bilibili_popular"},
 	{Key: "bilibili_search", Name: "B站热搜", URL: "https://s.search.bilibili.com/main/hotword", Adapter: "bilibili_search"},
 	{Key: "weibo", Name: "微博热搜", URL: "https://weibo.com/ajax/side/hotSearch", Adapter: "weibo", Referer: "https://weibo.com/"},
-	{Key: "baidu", Name: "百度热搜", URL: "https://top.baidu.com/api/board?platform=wise&tab=realtime", Adapter: "baidu", Referer: "https://top.baidu.com/board?tab=realtime"},
+	{Key: "baidu", Name: "百度热搜", URL: "https://top.baidu.com/api/board?platform=wise&tab=realtime", Adapter: "baidu", TimeoutSec: 36, Referer: "https://top.baidu.com/board?tab=realtime"},
 	{Key: "toutiao", Name: "今日头条热榜", URL: "https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", Adapter: "toutiao", Referer: "https://www.toutiao.com/"},
 	{Key: "kr36", Name: "36氪快讯", URL: "https://gateway.36kr.com/api/mis/nav/newsflash/flow", Adapter: "kr36"},
 	{Key: "thepaper", Name: "澎湃热榜", URL: "https://cache.thepaper.cn/contentapi/wwwIndex/rightSidebar", Adapter: "thepaper", Referer: "https://www.thepaper.cn/"},
@@ -39,7 +39,7 @@ var hotspotSources = []hotspotSource{
 	{Key: "ithome", Name: "IT之家资讯", URL: "https://www.ithome.com/rss/", Adapter: "rss"},
 	{Key: "sspai", Name: "少数派", URL: "https://sspai.com/feed", Adapter: "rss"},
 	{Key: "github", Name: "GitHub Trending", URL: "https://github.com/trending?since=daily", Adapter: "github_html", TimeoutSec: 10},
-	{Key: "hackernews", Name: "Hacker News", URL: "https://hacker-news.firebaseio.com/v0/topstories.json", Adapter: "hackernews", TimeoutSec: 10},
+	{Key: "hackernews", Name: "Hacker News", URL: "https://hacker-news.firebaseio.com/v0/topstories.json", Adapter: "hackernews", TimeoutSec: 24},
 }
 
 type hotspotEntry struct {
@@ -106,7 +106,12 @@ func nullStrVal(v sql.NullString) any {
 func (s *Server) handleHotspotSetEnabled(w http.ResponseWriter, args []json.RawMessage) {
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
-	enabled := obj["enabled"] == true
+	enabled, valid := obj["enabled"].(bool)
+	f, err := s.getNewsFeed(id)
+	if !valid || err != nil || !strings.HasPrefix(f.Category, "hotspot-") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请指定要启用或停用的榜单来源。")
+		return
+	}
 	enabledInt := 0
 	if enabled {
 		enabledInt = 1
@@ -129,138 +134,16 @@ func (s *Server) handleHotspotItems(w http.ResponseWriter, args []json.RawMessag
 			limit = 500
 		}
 	}
-	items, err := s.listNewsItems(map[string]any{"limit": float64(1000)})
+	filter := map[string]any{"hotspotOnly": true, "keyword": keyword, "limit": float64(limit)}
+	if sourceKey != "" {
+		filter["category"] = "hotspot-" + sourceKey
+	}
+	items, err := s.listNewsItems(filter)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
-	out := []NewsItem{}
-	for _, item := range items {
-		if !strings.HasPrefix(item.Category, "hotspot-") {
-			continue
-		}
-		if sourceKey != "" && item.Category != "hotspot-"+sourceKey {
-			continue
-		}
-		if keyword != "" && !strings.Contains(strings.ToLower(item.Title+" "+item.Summary), keyword) {
-			continue
-		}
-		out = append(out, item)
-		if len(out) >= limit {
-			break
-		}
-	}
-	writeOK(w, out)
-}
-
-func (s *Server) handleHotspotRefresh(w http.ResponseWriter, args []json.RawMessage) {
-	if err := s.ensureHotspotSources(); err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	obj := argObject(args, 0)
-	var onlyKeys map[string]bool
-	if raw, ok := obj["keys"].([]any); ok && len(raw) > 0 {
-		onlyKeys = map[string]bool{}
-		for _, v := range raw {
-			if str, ok := v.(string); ok {
-				onlyKeys[str] = true
-			}
-		}
-	}
-	// load enabled feeds for hotspot categories
-	rows, err := s.Store.DB.Query(
-		`SELECT id, name, url, category FROM news_feeds WHERE category LIKE 'hotspot-%' AND enabled = 1`)
-	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	type feedBrief struct{ id, name, url, category string }
-	feeds := []feedBrief{}
-	for rows.Next() {
-		var f feedBrief
-		if rows.Scan(&f.id, &f.name, &f.url, &f.category) == nil {
-			key := strings.TrimPrefix(f.category, "hotspot-")
-			if onlyKeys == nil || onlyKeys[key] {
-				feeds = append(feeds, f)
-			}
-		}
-	}
-	rows.Close()
-
-	type outcome struct {
-		feed     feedBrief
-		inserted int
-		errMsg   string
-	}
-	results := make(chan outcome, len(feeds))
-	sem := make(chan struct{}, 5)
-	var wg sync.WaitGroup
-	for _, feed := range feeds {
-		wg.Add(1)
-		go func(feed feedBrief) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			inserted, errMsg := s.refreshOneHotspotSource(feed.id, feed.name, feed.url, strings.TrimPrefix(feed.category, "hotspot-"))
-			results <- outcome{feed: feed, inserted: inserted, errMsg: errMsg}
-		}(feed)
-	}
-	wg.Wait()
-	close(results)
-	fetched := 0
-	newItems := 0
-	failed := []map[string]any{}
-	now := store.NowISO()
-	for r := range results {
-		if r.errMsg != "" {
-			_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, r.errMsg, r.feed.id)
-			failed = append(failed, map[string]any{"feedId": r.feed.id, "name": r.feed.name, "error": r.errMsg})
-			continue
-		}
-		_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_fetched_at = ?, last_error = '' WHERE id = ?`, now, r.feed.id)
-		fetched++
-		newItems += r.inserted
-	}
-	writeOK(w, map[string]any{"fetchedSources": fetched, "newItems": newItems, "failed": failed})
-}
-
-func (s *Server) refreshOneHotspotSource(feedID, name, feedURL, key string) (int, string) {
-	src := hotspotSourceByKey(key, feedURL)
-	timeout := 8 * time.Second
-	if src.TimeoutSec > 0 {
-		timeout = time.Duration(src.TimeoutSec) * time.Second
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	entries, err := fetchHotspotEntries(ctx, src)
-	if err != nil {
-		return 0, err.Error()
-	}
-	if len(entries) == 0 {
-		return 0, "未解析到条目（源返回空）"
-	}
-	now := store.NowISO()
-	category := "hotspot-" + key
-	added := 0
-	for _, entry := range entries {
-		if entry.Title == "" || entry.URL == "" {
-			continue
-		}
-		res, err := s.Store.DB.Exec(
-			`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
-			newUUID(), feedID, entry.Title, entry.URL, name, entry.Summary, category, now, now, now, now)
-		if err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				added++
-			} else {
-				_, _ = s.Store.DB.Exec(
-					`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
-			}
-		}
-	}
-	return added, ""
+	writeOK(w, items)
 }
 
 func hotspotSourceByKey(key, feedURL string) hotspotSource {
@@ -311,20 +194,7 @@ func fetchHotspotBytes(ctx context.Context, src hotspotSource, _ string) ([]byte
 		req.Header.Set("x-requested-with", "XMLHttpRequest")
 		req.Header.Set("accept", "application/json, text/plain, */*")
 	}
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return data, nil
+	return collectors.GetPublicFeed(req)
 }
 
 func fetchKr36(ctx context.Context, src hotspotSource) ([]hotspotEntry, error) {
@@ -338,15 +208,18 @@ func fetchKr36(ctx context.Context, src hotspotSource) ([]hotspotEntry, error) {
 	}
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("user-agent", hotspotUserAgent)
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: time.Duration(max(src.TimeoutSec, 15)) * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 5<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (5<<20)+1))
+	if err != nil || len(data) > 5<<20 {
+		return nil, fmt.Errorf("incomplete response")
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, collectors.FeedStatusError(resp.StatusCode)
 	}
 	return parseHotspotJSON("kr36", data)
 }
@@ -365,40 +238,6 @@ func fetchHotspotRSS(ctx context.Context, src hotspotSource) ([]hotspotEntry, er
 		out = append(out, hotspotEntry{Title: e.Title, URL: e.URL, Summary: e.Summary})
 	}
 	return out, nil
-}
-
-func fetchHackerNews(ctx context.Context, src hotspotSource) ([]hotspotEntry, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, src.URL, nil)
-	req.Header.Set("user-agent", hotspotUserAgent)
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
-	var ids []int64
-	if json.Unmarshal(data, &ids) != nil {
-		return nil, fmt.Errorf("HN 列表解析失败")
-	}
-	entries := []hotspotEntry{}
-	for i, id := range ids {
-		if i >= 30 {
-			break
-		}
-		itemURL := fmt.Sprintf("https://hacker-news.firebaseio.com/v0/item/%d.json", id)
-		itemReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, itemURL, nil)
-		itemResp, err := client.Do(itemReq)
-		if err != nil {
-			continue
-		}
-		itemData, _ := io.ReadAll(io.LimitReader(itemResp.Body, 1<<20))
-		itemResp.Body.Close()
-		if entry, ok := parseHackerNewsItem(itemData, i+1); ok {
-			entries = append(entries, entry)
-		}
-	}
-	return entries, nil
 }
 
 func parseHackerNewsItem(data []byte, rank int) (hotspotEntry, bool) {

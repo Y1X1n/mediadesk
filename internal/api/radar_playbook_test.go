@@ -17,6 +17,18 @@ func TestLintSpokenStyle(t *testing.T) {
 	if clean := lintSpokenStyle("手机卡了？先清缓存。\n三步就能搞定，真的快。"); len(clean) != 0 {
 		t.Fatalf("clean spoken text flagged: %v", clean)
 	}
+	telegraphic := lintSpokenStyle("进门。先闻。没味。过了。看沙发。摸缝。干净。记一分。")
+	if !strings.Contains(strings.Join(telegraphic, " "), "电报体") {
+		t.Fatalf("telegraphic script not flagged: %v", telegraphic)
+	}
+	mismatch := lintSpokenStyle("(0-3s) 你好。\n(3-6s) 再见。")
+	if !strings.Contains(strings.Join(mismatch, " "), "时长与字数不匹配") {
+		t.Fatalf("duration/char mismatch not flagged: %v", mismatch)
+	}
+	natural := "我一进门先不聊别的，先低下头闻一下，嗯，这个味儿对了。你看这包厢，我第一眼看的是沙发缝，手伸进去摸一把，行，没东西；再把麦克风海绵捏一下，干爽，没有那种闷久了的潮味。说白了不是我挑毛病，是客人手一摸、嘴一碰就知道你到底用没用心。"
+	if ws := lintSpokenStyle(natural); len(ws) != 0 {
+		t.Fatalf("natural spoken script flagged: %v", ws)
+	}
 }
 
 func TestBaselineFormulaTextModes(t *testing.T) {
@@ -24,11 +36,9 @@ func TestBaselineFormulaTextModes(t *testing.T) {
 	if !strings.Contains(seed, "种草路径") || !strings.Contains(seed, "视觉钩子六型") {
 		t.Fatalf("seed baseline incomplete:\n%s", seed)
 	}
-	qc := baselineFormulaText("qianchuan")
-	if !strings.Contains(qc, "千川路径") || !strings.Contains(qc, "不用问句开头") {
-		// qianchuan path line mentions 硬 CTA; hook rule lives in prompt builder, baseline mentions path
-		if !strings.Contains(qc, "硬 CTA") {
-			t.Fatalf("qianchuan baseline incomplete:\n%s", qc)
-		}
+	direct := baselineFormulaText("direct")
+	if !strings.Contains(direct, "强钩子路径") || !strings.Contains(direct, "不用问句开头") ||
+		!strings.Contains(direct, "明确行动点") {
+		t.Fatalf("direct baseline incomplete:\n%s", direct)
 	}
 }

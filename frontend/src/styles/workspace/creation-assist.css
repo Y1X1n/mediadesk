@@ -1,0 +1,125 @@
+/* ===== 创作增强（Phase 2） ===== */
+.variant-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.variant-preview {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  padding: 14px;
+  min-height: 260px;
+  max-height: 46vh;
+  overflow-y: auto;
+  font-size: var(--text-sm);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.deai-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.deai-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+}
+
+.deai-compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+
+.deai-pre {
+  margin: 0;
+  padding: 12px;
+  background: var(--bg-app);
+  border-radius: var(--radius-sm);
+  max-height: 260px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+  line-height: 1.8;
+}
+
+.prep-pre {
+  margin: 0;
+  padding: 14px;
+  background: var(--bg-app);
+  border-radius: var(--radius-sm);
+  max-height: 46vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 2;
+}
+
+.shot-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+}
+
+.shot-table th,
+.shot-table td {
+  border: 1px solid var(--border-subtle);
+  padding: 7px 8px;
+  text-align: left;
+  vertical-align: top;
+  line-height: 1.6;
+}
+
+.shot-table th {
+  background: var(--bg-app);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.prompter-overlay {
+   margin:0; padding:0; border:0; width:100%; height:100%; max-width:none; max-height:none;
+   position: fixed;
+  inset: 0;
+  background: var(--bg-surface);
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+}
+
+.prompter-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.prompter-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 36px 12vw;
+  line-height: 1.9;
+  color: var(--text-primary);
+}
+
+.prompter-body p {
+  margin: 0 0 0.9em;
+  font-weight: 500;
+}

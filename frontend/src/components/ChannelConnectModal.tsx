@@ -165,6 +165,10 @@ export function ChannelConnectModal({
 
   const saveManual = async (): Promise<void> => {
     if (blocked) return;
+    if (scanAccount?.authMode === 'douyin_open') {
+      setNotice('开放平台账号不支持手动修改归属。');
+      return;
+    }
     if (!handleName.trim()) {
       setNotice('请填写账号名称。');
       return;
@@ -266,6 +270,10 @@ export function ChannelConnectModal({
         setScanAccount(target);
         setHandleName(target.handleName);
         onSaved();
+      }
+      if (target.authMode === 'douyin_open') {
+        setNotice('已授权的抖音账号请在情报中心同步。');
+        return;
       }
       await unwrap(window.mediadesk.portal.collect(target.id, false, 'open'));
       toast.notify('请在官方窗口登录并核对账号。本机尚未验证登录结果。', 'info');

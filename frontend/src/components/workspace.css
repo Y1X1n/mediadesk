@@ -1,0 +1,148 @@
+.desk-frame {
+  overflow: hidden;
+  position: relative;
+  height: 100dvh;
+  --md-canvas: var(--bg);
+  --md-board-bg: var(--soft);
+  --md-surface: var(--card);
+  --md-surface-2: var(--board-m1);
+  --md-surface-soft: var(--board-m2);
+  --md-warm-paper: var(--board-m1);
+  --md-card-bg: var(--paper);
+  --md-line: var(--line);
+  --md-line-strong: var(--edge);
+  --md-hairline: var(--line);
+  --md-ink: var(--ink);
+  --md-ink-2: var(--body);
+  --md-sub: var(--ink-2);
+  --md-muted: var(--ink-2);
+  --md-placeholder: var(--ink-3);
+  --md-focus: var(--accent);
+  --md-primary: var(--accent);
+  --md-primary-hi: var(--accent-hi);
+  --md-primary-hover: var(--accent-dim);
+  --md-on-accent: var(--on-accent);
+  --md-spark: var(--accent);
+  --md-sidebar-active-bg: linear-gradient(165deg,var(--accent-hi),var(--accent));
+  --md-sidebar-active-ink: var(--on-accent);
+  --accent-hover: var(--accent-dim);
+  --md-spark-deep: var(--accent-dim);
+  --md-spark-soft: var(--pale);
+  --md-spark-border: var(--edge);
+  --md-accent-glow: var(--accent-glow);
+  --md-shadow-card: var(--shadow);
+  --md-shadow-btn: var(--lift);
+  --md-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  --bg-app: var(--bg);
+  --bg-surface: var(--card);
+  --bg-subtle: var(--board-m1);
+  --bg-active: var(--pale);
+  --border-subtle: var(--line);
+  --border-default: var(--line);
+  --border-strong: var(--edge);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-2);
+  --text-muted: var(--ink-3);
+}
+.desk-frame > main, .workspace-tool {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.desk-frame > main { isolation: isolate; }
+.desk-frame .pine:not([hidden]) { display: contents; }
+.desk-frame .pine[hidden] { display: none; }
+.pine .tool-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  padding: 7px 6px;
+  border-radius: 7px;
+}
+.workspace-tool {
+  container: workspace / inline-size;
+  overflow: hidden;
+  --sys-page-x: 32px;
+  --sys-page-b: 28px;
+}
+.tool-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px var(--sys-page-x) 0;
+  position: relative;
+  z-index: 10;
+}
+.workspace-tool .md-page-head { min-height: 88px; padding-block: 20px; }
+.workspace-tool .md-title {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 1.32;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.workspace-tool .md-page-actions { flex-wrap: wrap; }
+.workspace-tool .md-page-actions .btn { min-height: 35px; border-radius: 8px; }
+.workspace-tool [data-testid='page-creators'] .page-canvas {
+  padding-inline: var(--sys-page-x) !important;
+  gap: 18px;
+}
+.workspace-tool .creator-back { display: none; }
+.workspace-tool .creator-detail > * { flex-shrink: 0; }
+.workspace-tool .creator-list > * { flex-shrink: 0; }
+.workspace-tool .creator-head-card { flex-wrap: wrap; }
+.workspace-tool .creator-head-main { min-width: min(230px,100%); }
+.workspace-tool .creator-item-main { overflow-wrap: anywhere; }
+.workspace-tool .creator-scope {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink-2);
+  padding: 12px 16px;
+}
+.creator-scope b { color: var(--accent); font-weight: 600; }
+.creator-scope span { overflow-wrap: anywhere; }
+@media (max-width: 1240px) {
+  .workspace-tool { --sys-page-x: 22px; }
+}
+@media (max-width: 740px) {
+  .desk-frame { height: 100dvh; }
+  .workspace-tool { --sys-page-x: 14px; }
+  .workspace-tool .md-page-head { min-height: 0; padding-block: 14px; }
+  .workspace-tool .md-title { font-size: 25px; }
+  .workspace-tool .md-page-actions { gap: 6px; }
+}
+@container workspace (max-width: 900px) {
+  .workspace-tool [data-testid='page-creators'] .page-canvas {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .workspace-tool [data-testid='page-creators'] .creator-list {
+    width: 100%;
+    max-height: none;
+    flex: 1;
+    padding: 12px;
+  }
+  .workspace-tool [data-testid='page-creators'] .creator-back {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+  .workspace-tool [data-testid='page-creators'][data-detail='true'] .creator-list,
+  .workspace-tool [data-testid='page-creators'][data-detail='false'] :is(.creator-back,.creator-detail) {
+    display: none;
+  }
+  .workspace-tool [data-testid='page-creators'] .creator-detail {
+    flex: none;
+    overflow: visible;
+  }
+}

@@ -15,8 +15,8 @@ func dashboardFixture(t *testing.T) *Server {
 	t.Cleanup(func() { st.Close() })
 	now := store.NowISO()
 	if _, err := st.DB.Exec(`INSERT INTO news_items(id,title,url,source_name,summary,published_at,fetched_at,first_seen_at)
-    VALUES ('garden','合成花园','https://example.invalid/garden','样本','春天',?,?,?),
-        ('lake','合成花园','https://example.invalid/lake','样本','春天',?,?,?)`, now, now, now, now, now, now); err != nil {
+    VALUES ('garden','合成花园','https://www.douyin.com/video/1001','样本','春天',?,?,?),
+        ('lake','合成花园','https://www.tiktok.com/@fixture/video/1002','样本','春天',?,?,?)`, now, now, now, now, now, now); err != nil {
 		t.Fatal(err)
 	}
 	return &Server{Store: st, Version: "test"}
@@ -120,7 +120,7 @@ func TestDashboardRollsBackFirstImportAndCollection(t *testing.T) {
 func TestDashboardLegacyLinksAndRealDatabaseFailures(t *testing.T) {
 	s := dashboardFixture(t)
 	handler := s.Handler()
-	old := mustData(t, call(t, handler, "radar.importText", map[string]any{"title": "合成花园", "url": "https://example.invalid/garden", "text": "春天"}))
+	old := mustData(t, call(t, handler, "radar.importText", map[string]any{"title": "合成花园", "url": "https://www.douyin.com/video/1001", "text": "春天"}))
 	link, err := s.useTodayPick("hotspot", "garden", true)
 	if err != nil || link.Imported || link.ReferenceID != old["id"] {
 		t.Fatalf("legacy link lost: %+v, %v", link, err)
@@ -131,6 +131,9 @@ func TestDashboardLegacyLinksAndRealDatabaseFailures(t *testing.T) {
 	picks := mustData(t, call(t, handler, "topics.todayPicks"))
 	if len(picks["lowFanRefs"].([]any)) != 0 {
 		t.Fatal("hidden material suggested again")
+	}
+	if _, err := s.useTodayPick("hotspot", "lake", true); err != nil {
+		t.Fatal(err)
 	}
 	for _, table := range []string{"news_items", "tracked_creators", "topic_collection_items", "publish_records", "channel_daily_snapshots"} {
 		if _, err := s.Store.DB.Exec("ALTER TABLE " + table + " RENAME TO disabled_test_table"); err != nil {

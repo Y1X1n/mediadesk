@@ -5,15 +5,15 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/corpus"
 )
 
 var platformLabels = map[string]string{
-	"douyin": "抖音", "channels": "视频号", "xiaohongshu": "小红书",
+	"douyin": "抖音", "channels": "视频号", "tiktok": "TikTok", "xiaohongshu": "小红书",
 	"bilibili": "B站", "youtube": "YouTube", "x": "X",
 }
 
@@ -27,35 +27,33 @@ func (s *Service) runDueCollections(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if !corpus.IsPlatform(due.Platform) {
+			continue
+		}
 		url := PlatformURLs[due.Platform]
 		if url == "" {
+			continue
+		}
+		// Background collection only rides on the already-open portal Chrome
+		// window (same persistent login profile); it never launches a new
+		// browser or headless profile on its own.
+		driver := s.portalDriverIfLive(due.Platform)
+		if driver == nil {
 			continue
 		}
 		key := s.lockKeyFor(due.Platform, due.ChannelAccountID)
 		if !s.tryLock(key) {
 			continue
 		}
-		profileKey := CollectionKey(s.Store.WorkspaceRoot, due.Platform, due.ChannelAccountID)
-		driver := NewChromeCdpDriver(ChromeCdpOptions{
-			ProfileDir: filepath.Join(s.UserData, "chrome-profiles", profileKey),
-			Port:       ChromePortForKey(profileKey),
-			Headless:   true,
-		})
 		func() {
 			defer s.unlock(key)
-			defer func() {
-				_ = driver.CloseTarget(ctx)
-				if driver.WasLaunchedByUs() {
-					_ = driver.CloseBrowser(ctx)
-				}
-			}()
 			if err := driver.OpenTarget(ctx, url); err != nil {
 				log.Printf("调度采集打开页面失败 %s %s: %v", due.Platform, due.HandleName, err)
 				s.Analytics.RecordChannelCollectionError(due.ChannelAccountID, err)
 				return
 			}
-			if !driver.HasCookiesForDomains(ctx, PortalDomains[due.Platform]) {
-				log.Printf("调度采集跳过：账号未在本机登录 platform=%s handle=%s", due.Platform, due.HandleName)
+			if !HasPlatformSession(due.Platform, s.PlatformLoginCookies(ctx, due.Platform)) {
+				log.Printf("调度采集跳过：未登录 %s %s", due.Platform, due.HandleName)
 				return
 			}
 			target := Target{Kind: "channel", ID: due.ChannelAccountID, Platform: due.Platform, Mode: due.Platform, URL: url}
@@ -201,4 +199,38 @@ func (s *Service) runDueNotifications(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// readCollectSchedule reads the 系统 → 自动调度 settings saved by the API.
+// Absent settings keep the historical behaviour: every 5 minutes.
+func (s *Service) readCollectSchedule() (mode string, minutes int, times []string) {
+	// Manual-only unless the user turned auto scheduling on in 系统 → 自动调度.
+	mode, minutes = "off", 0
+	if s.Store == nil {
+		return
+	}
+	var raw struct {
+		Collect struct {
+			Mode    string   `json:"mode"`
+			Minutes int      `json:"minutes"`
+			Times   []string `json:"times"`
+		} `json:"collect"`
+	}
+	ok, err := s.Store.GetSetting("system.schedules", &raw)
+	if err != nil || !ok {
+		return
+	}
+	switch raw.Collect.Mode {
+	case "off":
+		return "off", 0, nil
+	case "daily":
+		if len(raw.Collect.Times) > 0 {
+			return "daily", 0, raw.Collect.Times
+		}
+	case "interval":
+		if raw.Collect.Minutes >= 1 && raw.Collect.Minutes <= 1440 {
+			minutes = raw.Collect.Minutes
+		}
+	}
+	return
 }

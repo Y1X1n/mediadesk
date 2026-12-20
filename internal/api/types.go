@@ -34,6 +34,7 @@ type Channel struct {
 	TotalLikes     *int64  `json:"totalLikes"`
 	Diagnosis      any     `json:"diagnosis"`
 	LastSyncedAt   *string `json:"lastSyncedAt"`
+	WorksCount     int     `json:"worksCount"`
 	CreatedAt      string  `json:"createdAt"`
 	UpdatedAt      string  `json:"updatedAt"`
 }

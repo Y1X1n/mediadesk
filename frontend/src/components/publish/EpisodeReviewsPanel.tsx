@@ -95,7 +95,7 @@ export function EpisodeReviewsPanel(): ReactNode {
 
   return (
     <>
-              <div style={{ padding: '0 12px 10px', borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+              <div style={{ padding: '0 12px 10px', borderBottom: '1px solid var(--md-line)' }}>
                 <div className="text-xs secondary" style={{ marginBottom: 6 }}>
                   同龄复盘（按作品快照天数汇总，与上一期同天对比）
                 </div>

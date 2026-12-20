@@ -12,7 +12,13 @@ import (
 
 func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) {
 	filter := argObject(args, 0)
-	conds := []string{}
+	exposure := liveReferenceFilter
+	scope := "live"
+	if filter["archived"] == true {
+		exposure = retiredReferenceFilter
+		scope = "archived"
+	}
+	conds := []string{exposure}
 	params := []any{}
 	if keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword"))); keyword != "" {
 		cond, kwParams := keywordCondition(keyword)
@@ -42,6 +48,7 @@ func (s *Server) handleRadarList(w http.ResponseWriter, args []json.RawMessage) 
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
+	s.attachDuplicateMarks(out, scope)
 	writeOK(w, out)
 }
 

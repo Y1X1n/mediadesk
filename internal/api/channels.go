@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/openchannel"
 	"mediadesk-go/internal/store"
 )
 
@@ -65,7 +66,24 @@ func (s *Server) listChannels() ([]Channel, error) {
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	if workRows, werr := s.Store.DB.Query(`SELECT channel_account_id, COUNT(*) FROM channel_works WHERE active = 1 GROUP BY channel_account_id`); werr == nil {
+		for workRows.Next() {
+			var id string
+			var n int
+			if workRows.Scan(&id, &n) == nil {
+				counts[id] = n
+			}
+		}
+		workRows.Close()
+	}
+	for i := range out {
+		out[i].WorksCount = counts[out[i].ID]
+	}
+	return out, nil
 }
 
 func scanSnapshot(row interface{ Scan(dest ...any) error }) (Snapshot, error) {
@@ -90,8 +108,16 @@ func (s *Server) handleUpsertChannel(w http.ResponseWriter, args []json.RawMessa
 	obj := argObject(args, 0)
 	id := strField(obj, "id")
 	now := store.NowISO()
+	if strField(obj, "authMode") == openchannel.Mode || strings.HasPrefix(id, "douyin-open-") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "已授权的开放平台账号请从每日研究更新")
+		return
+	}
 	if id != "" {
-		if _, err := s.getChannel(id); err == nil {
+		if c, err := s.getChannel(id); err == nil {
+			if c.AuthMode == openchannel.Mode {
+				s.writeErr(w, "ERR_INVALID_ARGUMENT", "已绑定开放平台，不能用普通渠道覆盖")
+				return
+			}
 			sets := []string{}
 			params := []any{}
 			for key, col := range map[string]string{

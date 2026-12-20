@@ -1,0 +1,45 @@
+.manuscript-outline, .manuscript-note {
+  flex: none;
+  max-height: 58%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--md-line);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--md-sub);
+}
+.manuscript-outline > details > summary {
+  color: var(--md-ink);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.manuscript-outline > details > summary span {
+  float: right;
+  font-size: 12px;
+  padding: 2px 7px;
+  color: var(--md-spark-deep);
+  background: var(--md-spark-soft);
+  border-radius: var(--md-radius-pill);
+}
+.manuscript-outline p { margin: 8px 0 0; }
+.manuscript-outline ol {
+  list-style: decimal;
+  margin: 0;
+  padding-left: 1.35em;
+}
+.manuscript-outline li { margin-top: 12px; }
+.manuscript-outline li::marker { color: var(--md-spark-deep); font-weight: 650; }
+.manuscript-outline strong { color: var(--md-ink); }
+.manuscript-outline .director-evidence { margin-top: 4px; font-size: 12px; }
+.manuscript-outline .director-evidence small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.manuscript-outline .director-source {
+  margin: 5px 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--md-spark-border);
+}
+@container workspace (max-width:845px) {
+  .manuscript-outline, .manuscript-note { max-height: 28vh; padding: 10px 14px; }
+}

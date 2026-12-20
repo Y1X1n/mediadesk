@@ -208,7 +208,7 @@ func (s *Service) DeepBreakdown(ctx context.Context, referenceID string) (map[st
 	}
 	obj, _, err := s.CompleteJSON(ctx, "chat",
 		"你是资深内容策略师。只输出 JSON 对象：{\"summary\":\"一句话总评\",\"structure\":[{\"label\":\"段落\",\"summary\":\"作用\",\"technique\":\"手法\"}],\"insights\":[\"洞察\"],\"risks\":[\"风险\"],\"reusePlan\":[\"复用计划\"]}。只基于原文，不要编造。",
-		fmt.Sprintf("标题：%s\n正文：\n%s", ref.Title, truncateRunes(sourceText, 8000)), 4000)
+		fmt.Sprintf("标题：%s\n正文：\n%s", ref.Title, truncateRunes(sourceText, 8000)), 8000)
 	if err != nil {
 		return nil, err
 	}

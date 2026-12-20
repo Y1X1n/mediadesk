@@ -30,9 +30,7 @@ type ProviderConfig struct {
 	Source string
 	// Headers are user-declared extra request headers (credential-bearing
 	// names are filtered at merge time).
-	Headers map[string]string
-	// NoKeyAllowed marks local/keyless providers (e.g. Ollama): resolution
-	// and tests may proceed without any stored credential.
+	Headers      map[string]string
 	NoKeyAllowed bool
 }
 
@@ -150,7 +148,7 @@ func (s *Service) allProviders() []ProviderConfig {
 
 func (s *Service) rawMergedProviders() []ProviderConfig {
 	out := BuiltinProviders()
-	known := map[string]bool{}
+	known := map[string]bool{retiredProviderID: true}
 	for _, p := range out {
 		known[p.ID] = true
 	}

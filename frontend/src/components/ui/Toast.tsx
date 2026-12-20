@@ -9,7 +9,7 @@ interface ToastItem {
   message: string;
 }
 
-interface ToastApi {
+export interface ToastApi {
   notify: (message: string, kind?: ToastKind) => void;
 }
 

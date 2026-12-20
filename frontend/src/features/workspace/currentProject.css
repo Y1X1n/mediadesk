@@ -1,0 +1,97 @@
+.current-project {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  margin: 0 24px 18px;
+  padding: 18px 22px;
+  background: var(--md-surface, white);
+  color: var(--md-ink);
+  border: 1px solid var(--md-line);
+  border-radius: 14px;
+}
+.current-project-body {
+  flex: 1 1 310px;
+  min-width: 0;
+}
+.current-project-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12px;
+  color: var(--md-sub);
+}
+.current-project-label span:not(:empty) {
+  color: var(--md-spark-deep);
+  background: var(--md-spark-soft);
+  padding: 2px 8px;
+  border-radius: 100px;
+  font-weight: 600;
+}
+.current-project-body strong {
+  display: block;
+  font-size: 18px;
+  line-height: 1.45;
+  margin-top: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.current-project-body p {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--md-sub);
+  margin: 4px 0 0;
+}
+@container workspace (max-width: 620px) {
+  .current-project {
+    padding: 12px 14px;
+    margin: 0 12px 12px;
+    gap: 10px;
+  }
+  .current-project-body strong {
+    font-size: 16px;
+  }
+}
+.project-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.project-actions button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px;
+  font-size: 12px;
+  color: var(--md-sub);
+  border-radius: 8px;
+  min-width: 64px;
+}
+.project-actions button:hover,
+.project-actions button:focus-visible {
+  background: var(--md-spark-soft);
+  color: var(--md-primary);
+}
+.project-actions svg {
+  color: var(--md-primary);
+}
+.workspace-page .current-project {
+  gap: 10px 20px;
+  border-left: 4px solid var(--md-primary);
+}
+@container workspace (max-width:990px) {
+  .project-actions {
+    width: 100%;
+    order: 3;
+    border-top: 1px solid var(--md-line);
+    padding-top: 8px;
+  }
+  .project-actions button {
+    flex-direction: row;
+    padding: 6px 9px;
+  }
+}

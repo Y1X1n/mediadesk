@@ -44,6 +44,7 @@ async function main() {
   });
   const t = (id) => page.getByTestId(id);
   const go = async (key) => {
+    if (!await t('nav-' + key).isVisible()) await t('auxiliary-nav').locator('summary').click();
     await t('nav-' + key).click();
     await t('page-' + key).waitFor();
   };
@@ -97,7 +98,7 @@ async function main() {
       'UPDATE channel_daily_snapshots SET new_followers=-new_followers WHERE channel_account_id=?',
     ).run(channel.id);
     const title = '合成资讯：城市花园的春天',
-      url = 'https://news.invalid/127';
+      url = 'https://x.com/fixture/status/127';
     db.prepare(
       'INSERT INTO news_items (id,title,url,source_name,summary,category,published_at,fetched_at,first_seen_at,last_seen_at,appear_count) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
     ).run(
@@ -115,7 +116,8 @@ async function main() {
     );
     const low = await api('radar.importText', {
       title: '合成低粉爆款',
-      text: '样本正文不连接任何外部平台。',
+      url: 'https://www.tiktok.com/@fixture/video/1002',
+      text: '这里使用不联网的合成作品记录。',
     });
     db.prepare('UPDATE references_items SET views=40000, fans=100 WHERE id=?').run(low.id);
     db.prepare(
@@ -146,6 +148,7 @@ async function main() {
     ).run(freshProject.id, now, now);
     await page.goto(base);
     await t('page-home').waitFor();
+    await go('home');
     const picks = t('today-picks'),
       trend = page.getByLabel('趋势指标');
     await picks.getByText(title, { exact: false }).first().waitFor();
@@ -287,6 +290,8 @@ async function main() {
     };
     await page.route('**/api/call', sessionError);
     await page.reload();
+    await go('home');
+
     await page.getByText(/暂时无法确认官方后台登录状态/).waitFor();
     portalFault = false;
     await button('重查登录状态').click();
@@ -299,7 +304,7 @@ async function main() {
     await back();
     await act(lowPick, '打开项目：关联项目').click();
     await author.waitFor();
-    await t('page-shortcopy').getByRole('heading', { name: '关联项目', exact: true }).waitFor();
+    await t('page-studio').getByRole('heading', { name: '关联项目', exact: true }).waitFor();
     await author.fill('合成：关联项目未保存文字。');
     await back();
     await t('recent-publish-pub').click();
@@ -395,6 +400,7 @@ async function launch() {
   await new Promise((r) => portProbe.close(r));
   base = 'http://127.0.0.1:' + port;
   const env = { ...process.env };
+  await require('./director/workspace.cjs').prepareProfile(path.join(tmp, 'profile'));
   for (const name of Object.keys(env))
     if (/^MEDIADESK_|^OPENAI_|^DEEPSEEK_/i.test(name)) delete env[name];
   const child = spawn(exe, ['--serve', '127.0.0.1:' + port], {

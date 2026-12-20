@@ -321,6 +321,7 @@ func (d *ChromeCdpDriver) OpenTarget(ctx context.Context, url string) error {
 	if hasSession {
 		sessionID := d.sessionID
 		_, _ = d.send(ctx, "Page.navigate", map[string]any{"url": url}, sessionID, 30*time.Second)
+		time.Sleep(350 * time.Millisecond)
 		_ = d.waitForLoad(ctx)
 		_, _ = d.send(ctx, "Page.bringToFront", map[string]any{}, sessionID, 10*time.Second)
 		return nil
@@ -353,12 +354,29 @@ func (d *ChromeCdpDriver) OpenTarget(ctx context.Context, url string) error {
 	return nil
 }
 
+// Reload reloads the attached tab and waits for the new document to load.
+func (d *ChromeCdpDriver) Reload(ctx context.Context) error {
+	d.mu.Lock()
+	sessionID := d.sessionID
+	d.mu.Unlock()
+	if sessionID == "" {
+		return fmt.Errorf("Chrome 采集标签页尚未打开")
+	}
+	if _, err := d.send(ctx, "Page.reload", map[string]any{}, sessionID, 20*time.Second); err != nil {
+		return err
+	}
+	time.Sleep(350 * time.Millisecond)
+	return d.waitForLoad(ctx)
+}
+
 func (d *ChromeCdpDriver) waitForLoad(ctx context.Context) error {
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
-		var state string
-		if err := d.Evaluate(ctx, "document.readyState", &state); err == nil {
-			if state == "complete" || state == "interactive" {
+		var state, href string
+		if err := d.Evaluate(ctx, "document.readyState", &state); err == nil && (state == "complete" || state == "interactive") {
+			// A freshly created target can report a ready about:blank document
+			// before the requested navigation commits; wait for a real URL.
+			if err := d.Evaluate(ctx, "location.href", &href); err == nil && href != "" && href != "about:blank" {
 				return nil
 			}
 		}
@@ -451,6 +469,44 @@ func (d *ChromeCdpDriver) HasCookiesForDomains(ctx context.Context, domains []st
 		}
 	}
 	return false
+}
+
+// CookiesForDomains returns name→value for every cookie the browser holds on
+// domains (values stay in-process and are only handed to local callers).
+func (d *ChromeCdpDriver) CookiesForDomains(ctx context.Context, domains []string) map[string]string {
+	out := map[string]string{}
+	d.mu.Lock()
+	sessionID := d.sessionID
+	d.mu.Unlock()
+	if sessionID == "" {
+		return out
+	}
+	result, err := d.send(ctx, "Storage.getCookies", map[string]any{}, sessionID, 15*time.Second)
+	if err != nil {
+		return out
+	}
+	raw, _ := json.Marshal(result["cookies"])
+	var cookies []struct {
+		Name   string `json:"name"`
+		Value  string `json:"value"`
+		Domain string `json:"domain"`
+	}
+	if json.Unmarshal(raw, &cookies) != nil {
+		return out
+	}
+	for _, cookie := range cookies {
+		if cookie.Name == "" || cookie.Value == "" {
+			continue
+		}
+		domain := strings.TrimPrefix(cookie.Domain, ".")
+		for _, want := range domains {
+			if domain == want || strings.HasSuffix(domain, "."+want) {
+				out[cookie.Name] = cookie.Value
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (d *ChromeCdpDriver) CloseTarget(ctx context.Context) error {

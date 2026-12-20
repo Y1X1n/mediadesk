@@ -20,9 +20,10 @@ type todayLink struct {
 }
 
 type todaySource struct {
-	source, key, title, author, text, platform, category string
-	url, published                                       *string
-	views, likes                                         *int64
+	source, key, title, author, text, platform, category     string
+	url, published                                           *string
+	views, likes, comments, shares, collects, fans, duration *int64
+	cover                                                    *string
 }
 
 type todayReader interface {
@@ -33,27 +34,31 @@ func readTodaySource(q todayReader, kind, id string) (todaySource, error) {
 	var p todaySource
 	switch kind {
 	case "hotspot":
-		item, err := scanNewsItem(q.QueryRow(`SELECT `+newsItemColumns+` FROM news_items WHERE id=?`, id))
+		item, err := readEditorialNews(q, id)
 		if err != nil {
 			return p, err
 		}
-		if strings.TrimSpace(item.URL) == "" {
-			return p, sql.ErrNoRows
-		}
 		// Same identity as news.sendToTopic, even if the headline was later edited.
 		p = todaySource{source: "news", key: item.URL, url: &item.URL, title: item.Title, author: item.SourceName,
-			text: item.Summary, platform: "web", category: item.Category, published: &item.PublishedAt}
+			text: item.Summary, platform: item.EditorialPlatform, category: item.Category, published: &item.PublishedAt}
 	case "work":
 		p.source, p.key, p.category = "manual", "tracked-work:"+id, "博主新作"
-		if err := q.QueryRow(`SELECT w.title, w.url, w.views, w.likes, w.published_at, coalesce(w.transcript,''), c.name, c.platform
-            FROM creator_works w JOIN tracked_creators c ON c.id=w.creator_id WHERE w.id=?`, id).
-			Scan(&p.title, &p.url, &p.views, &p.likes, &p.published, &p.text, &p.author, &p.platform); err != nil {
+		if err := q.QueryRow(`SELECT w.title, w.url, w.views, w.likes, w.published_at, coalesce(w.transcript,''), c.name, c.platform,
+			w.comments,w.shares,w.collects,c.followers,w.cover_url,w.duration_sec
+            FROM creator_works w JOIN tracked_creators c ON c.id=w.creator_id WHERE w.id=?
+			AND c.id IN (SELECT id FROM tracked_creators WHERE `+store.CreatorCanCollect+`)
+			AND NOT EXISTS (SELECT 1 FROM settings WHERE key=? || w.id)`, id, workHiddenKey).
+			Scan(&p.title, &p.url, &p.views, &p.likes, &p.published, &p.text, &p.author, &p.platform,
+				&p.comments, &p.shares, &p.collects, &p.fans, &p.cover, &p.duration); err != nil {
 			return p, err
+		}
+		if !todayWorkPlatform(p.platform, p.url) {
+			return p, errTodayPlatform
 		}
 	default:
 		return p, sql.ErrNoRows
 	}
-	if strings.TrimSpace(p.text) == "" {
+	if kind != "work" && strings.TrimSpace(p.text) == "" {
 		p.text = p.title
 	}
 	return p, nil
@@ -72,6 +77,9 @@ func (p todaySource) find(q todayReader) (string, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
+	if err == nil {
+		err = checkTodayReference(q, id)
+	}
 	return id, err
 }
 
@@ -88,10 +96,15 @@ func todayLinks(q todayReader, news []NewsItem, refs []Reference, works []todayO
 		ref := id
 		if kind != "reference" {
 			p, err := readTodaySource(q, kind, id)
+			if unavailableTodaySource(err) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}
-			if ref, err = p.find(q); err != nil {
+			if ref, err = p.find(q); unavailableTodaySource(err) {
+				return nil
+			} else if err != nil {
 				return err
 			}
 		}
@@ -131,15 +144,22 @@ func (s *Server) handleUseTodayPick(w http.ResponseWriter, args []json.RawMessag
 		return
 	}
 	result, err := s.useTodayPick(kind, id, pool)
-	if errors.Is(err, sql.ErrNoRows) {
-		s.writeErr(w, "ERR_NOT_FOUND", "候选已变更或移除，请刷新后重试。")
-		return
-	}
 	if err != nil {
-		s.writeErr(w, "ERR_DB", "未能保存选题，请刷新后重试。")
+		s.writeTodayActionError(w, err)
 		return
 	}
 	writeOK(w, result)
+}
+
+func (s *Server) writeTodayActionError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		s.writeErr(w, "ERR_NOT_FOUND", "候选已变更或移除，请刷新后重试。")
+	case errors.Is(err, errTodayPlatform):
+		s.writeErr(w, "ERR_UNSUPPORTED", errTodayPlatform.Error())
+	default:
+		s.writeErr(w, "ERR_DB", "未能保存选题，请刷新后重试。")
+	}
 }
 
 // One transaction covers both creating the reference and adding it to the pool.
@@ -151,11 +171,17 @@ func (s *Server) useTodayPick(kind, id string, pool bool) (todayLink, error) {
 		return link, err
 	}
 	defer tx.Rollback()
+	return saveTodayPick(tx, kind, id, pool)
+}
+
+func saveTodayPick(tx *sql.Tx, kind, id string, pool bool) (todayLink, error) {
+	var link todayLink
 	now := store.NowISO()
 	if kind == "reference" {
-		if err := tx.QueryRow("SELECT id FROM references_items WHERE id=?", id).Scan(&link.ReferenceID); err != nil {
+		if err := checkTodayReference(tx, id); err != nil {
 			return link, err
 		}
+		link.ReferenceID = id
 	} else {
 		p, err := readTodaySource(tx, kind, id)
 		if err != nil {
@@ -167,9 +193,11 @@ func (s *Server) useTodayPick(kind, id string, pool bool) (todayLink, error) {
 		if link.ReferenceID == "" {
 			link.ReferenceID = newUUID()
 			if _, err := tx.Exec(`INSERT INTO references_items (id,source,source_item_id,url,title,author,published_at,
-                observed_at,views,likes,content_text,platform,category,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, link.ReferenceID, p.source, p.key, p.url, p.title, p.author, p.published,
-				now, p.views, p.likes, p.text, p.platform, p.category, now, now); err != nil {
+                observed_at,views,likes,content_text,platform,category,created_at,updated_at,
+				comments,shares,collects,fans,cover_url,duration_sec)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, link.ReferenceID, p.source, p.key, p.url, p.title, p.author, p.published,
+				now, p.views, p.likes, p.text, p.platform, p.category, now, now,
+				p.comments, p.shares, p.collects, p.fans, p.cover, p.duration); err != nil {
 				return link, err
 			}
 			link.Imported = true
@@ -193,9 +221,11 @@ func (s *Server) useTodayPick(kind, id string, pool bool) (todayLink, error) {
 		}
 		link.Added = n > 0
 	}
-	if link.InPool, err = todayInPool(tx, link.ReferenceID); err != nil {
+	inPool, err := todayInPool(tx, link.ReferenceID)
+	if err != nil {
 		return link, err
 	}
+	link.InPool = inPool
 	if pool && !link.InPool {
 		return link, sql.ErrNoRows
 	}

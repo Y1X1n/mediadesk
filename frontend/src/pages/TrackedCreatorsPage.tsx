@@ -1,27 +1,54 @@
-import '../styles/workflows.css';
-import '../styles/creators.css';
-import { CreatorComparison } from '../components/CreatorComparison';
-import { CollectionDialog } from '../components/CollectionDialog';
+import { useDesk } from '../features/editorial/shared';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CreatorDto, CreatorOverviewDto, CreatorWorkDto } from '../shared/types';
-import { CHANNEL_PLATFORM_LABELS, formatDateTime } from '../shared/types';
+import { CollectionDialog } from '../components/CollectionDialog';
+import { CreatorComparison } from '../components/CreatorComparison';
+import { Icon } from '../components/Icons';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
-import { EmptyState } from '../components/ui/EmptyState';
 import { Modal } from '../components/ui/Modal';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
+import type { CreatorDetailDto, CreatorDto, WorkflowNodeDto } from '../shared/types';
+import { CHANNEL_PLATFORM_LABELS } from '../shared/types';
+import { useApp } from '../state/AppContext';
+import '../styles/creators.css';
+import '../styles/workflows.css';
+import { TrackedCreatorDetails } from '../features/library/TrackedCreatorDetails';
+import { BarList } from '../components/charts/BarList';
+import '../styles/dashboard-kit.css';
 
 function num(value: number | null): string {
   return value === null ? '—' : value.toLocaleString('zh-CN');
 }
 
 const metrics = { views: '播放', likes: '点赞', collects: '收藏', comments: '评论' };
-type Metric = keyof typeof metrics;
-const PLATFORMS = ['douyin', 'xiaohongshu', 'bilibili', 'youtube'];
+export type Metric = keyof typeof metrics;
 
 export function TrackedCreatorsPage(): ReactNode {
+  const { openRadarReference } = useApp();
+  const [guide, setGuide] = useState<WorkflowNodeDto[]>([]);
+  useEffect(() => {
+    let live = true;
+    void unwrap(window.mediadesk.workflow.get())
+      .then((d) => {
+        if (!live) return;
+        const want = ['source', 'sync', 'transcript', 'deconstruct'];
+        setGuide(d.nodes.filter((n) => want.includes(n.id)));
+      })
+      .catch(() => {
+        if (live) setGuide([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const activeCreatorPage = useRef(false);
+  useEffect(() => {
+    activeCreatorPage.current = true;
+    return () => { activeCreatorPage.current = false; };
+  }, []);
+
   const toast = useToast();
   const importInput = useRef<HTMLInputElement>(null);
   const [reloadDetail, setReloadDetail] = useState(0);
@@ -30,19 +57,16 @@ export function TrackedCreatorsPage(): ReactNode {
   const [collect, setCollect] = useState<{ id: string; name: string } | null>(null);
   const [creators, setCreators] = useState<CreatorDto[]>([]);
   const [platform, setPlatform] = useState('all');
+  const [supportedPlatforms, setSupportedPlatforms] = useState<string[]>([]);
+  const [capabilityError, setCapabilityError] = useState('');
+  const [showDetail, setShowDetail] = useState(false);
   const [currentId, setCurrent] = useState<string | null>(null);
-  const [loaded, setDetail] = useState<{
-    creator: CreatorDto;
-    works: CreatorWorkDto[];
-    overview: CreatorOverviewDto;
-  } | null>(null);
+  const [loaded, setDetail] = useState<CreatorDetailDto | null>(null);
   const [tab, setTab] = useState<'works' | 'overview'>('works');
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const [metric, setMetric] = useState<Metric>('views');
   const [busy, setBusy] = useState<string | null>(null);
-  const [showUrl, setShowUrl] = useState(false);
   const [showManual, setShowManual] = useState(false);
-  const [urlInput, setUrlInput] = useState('');
   const [manualProfile, setManualProfile] = useState('');
   const [manualName, setManualName] = useState('');
   const [manualPlatform, setManualPlatform] = useState('douyin');
@@ -51,7 +75,15 @@ export function TrackedCreatorsPage(): ReactNode {
   const [comparison, setComparison] = useState<string[] | null>(null);
   const [listError, setListError] = useState('');
   const [loadingList, setLoadingList] = useState(true);
+  const { t, reload:refreshResearch } = useDesk();
+  const [scopeId, setScopeId] = useState('');
+  const scoped = Boolean(scopeId && scopeId === t?.profile.id);
+  const inScope = (c: (typeof creators)[number]) =>
+    t?.profile.accounts.includes('creator:' + c.id) && t.profile.platforms.includes(c.platform);
   const [creatorQuery, setCreatorQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [starredOnly, setStarredOnly] = useState(false);
+  const [categories, setCategories] = useState<string[]>([]);
   const [hiddenList, setHiddenList] = useState(false);
   const [workQuery, setWorkQuery] = useState('');
   const [hiddenWorks, setHiddenWorks] = useState(false);
@@ -66,15 +98,28 @@ export function TrackedCreatorsPage(): ReactNode {
     setLoadingList(true);
     setListError('');
     try {
-      const list = await unwrap(window.mediadesk.creators.list());
+      const [capabilities, result] = await Promise.allSettled([
+        unwrap(window.mediadesk.creators.capabilities()),
+        unwrap(window.mediadesk.creators.list({
+          ...(categoryFilter ? { category: categoryFilter } : {}),
+          ...(starredOnly ? { starredOnly: true } : {}),
+        })),
+      ]);
       if (sequence.current !== token) return;
+      setSupportedPlatforms(capabilities.status === 'fulfilled' ? capabilities.value : []);
+      setCapabilityError(capabilities.status === 'rejected' ? '无法确认当前可添加的平台。' : '');
+      if (result.status === 'rejected') throw result.reason;
+      const list = result.value;
       setCreators(list);
+      void refreshResearch();
+      setCategories((prev) => [...new Set([...prev, ...list.map((c) => c.category).filter(Boolean)])]);
       setCompareIds((ids) => ids.filter((id) => list.some((c) => c.id === id && !c.hidden)));
       if (focus) {
         setCreatorQuery('');
         setPlatform('all');
         setHiddenList(!!list.find((c) => c.id === focus)?.hidden);
         setCurrent(focus);
+        setShowDetail(true);
         setTab('works');
         setReloadDetail((v) => v + 1);
       }
@@ -83,7 +128,7 @@ export function TrackedCreatorsPage(): ReactNode {
     } finally {
       if (sequence.current === token) setLoadingList(false);
     }
-  }, []);
+  }, [categoryFilter, starredOnly, refreshResearch]);
   useEffect(() => {
     void load();
     return () => {
@@ -91,9 +136,10 @@ export function TrackedCreatorsPage(): ReactNode {
     };
   }, [load]);
   const activeCount = creators.filter((c) => !c.hidden).length;
+  const filterPlatforms = [...new Set([...supportedPlatforms, ...creators.map((c) => c.platform)])];
   const visibleCreators = creators.filter(
     (c) =>
-      Boolean(c.hidden) === hiddenList &&
+      Boolean(c.hidden) === hiddenList && (!scoped || inScope(c)) &&
       (platform === 'all' || platform === c.platform) &&
       [c.name, c.bio, c.uid, c.profileUrl, ...(c.tags ?? [])]
         .join(' ')
@@ -132,14 +178,57 @@ export function TrackedCreatorsPage(): ReactNode {
             : '作品已恢复，已重新计入当前概览。',
         });
       } else {
+        setShowDetail(false);
         setCreators((list) => list.map((c) => (c.id === id ? { ...c, hidden } : c)));
         setCompareIds((ids) => ids.filter((x) => x !== id));
         toast.notify(
           hidden
-            ? '博主已隐藏，可在「已隐藏」里恢复。历史报告和采集计划不变。'
+            ? '博主已隐藏并停止采集，历史报告保留。可在「已隐藏」里恢复。'
             : '已恢复到跟踪名单。',
           'success',
         );
+      }
+    } catch (e) {
+      toast.notify(errorMessage(e), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const saveMeta = async (id: string, patch: { category?: string; starred?: boolean; profileUrl?: string }): Promise<void> => {
+    if (busy) return;
+    setBusy('meta');
+    try {
+      const updated = await unwrap(window.mediadesk.creators.setMeta({ id, ...patch }));
+      setCreators((list) =>
+        list.map((c) =>
+          c.id === id
+            ? { ...c, category: updated.category, starred: updated.starred, profileUrl: updated.profileUrl }
+            : c,
+        ),
+      );
+      setDetail((prev) =>
+        prev && prev.creator.id === id
+          ? {
+              ...prev,
+              creator: {
+                ...prev.creator,
+                category: updated.category,
+                starred: updated.starred,
+                profileUrl: updated.profileUrl,
+              },
+            }
+          : prev,
+      );
+      if (updated.category) {
+        setCategories((prev) => [...new Set([...prev, updated.category])]);
+      }
+      if (patch.profileUrl !== undefined) {
+        setReloadDetail((v) => v + 1);
+        toast.notify('主页链接已保存，现在可以点「同步作品」抓取作品。', 'success');
+      } else if (patch.starred !== undefined) {
+        toast.notify(patch.starred ? '已加星标，名单优先展示。' : '已取消星标。', 'success');
+      } else {
+        toast.notify('分类已保存。', 'success');
       }
     } catch (e) {
       toast.notify(errorMessage(e), 'error');
@@ -169,30 +258,8 @@ export function TrackedCreatorsPage(): ReactNode {
     };
   }, [selectedId, metric, reloadDetail]);
 
-  const addFromUrl = async (): Promise<void> => {
-    if (busy || !urlInput.trim()) return;
-    setFormError('');
-    setBusy('url');
-    try {
-      const result = await unwrap(window.mediadesk.creators.addFromUrl(urlInput.trim()));
-      setShowUrl(false);
-      setUrlInput('');
-      await focusCreator(result.creator);
-      if (result.syncError)
-        setNotice({
-          id: result.creator.id,
-          message: '博主已建档，作品未完成同步：' + result.syncError,
-        });
-      else toast.notify('已更新博主和作品。', 'success');
-    } catch (error) {
-      setFormError(errorMessage(error));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   const addManual = async (): Promise<void> => {
-    if (busy || !manualName.trim()) return;
+    if (busy || !manualName.trim() || !supportedPlatforms.includes(manualPlatform)) return;
     if (
       manualFollowers.trim() &&
       (!/^\d+$/.test(manualFollowers.trim()) || !Number.isSafeInteger(Number(manualFollowers)))
@@ -208,7 +275,7 @@ export function TrackedCreatorsPage(): ReactNode {
           platform: manualPlatform,
           createOnly: true,
           name: manualName.trim(),
-          ...(manualPlatform === 'douyin' && manualProfile.trim()
+          ...(manualProfile.trim()
             ? { profileUrl: manualProfile.trim() }
             : {}),
           ...(manualFollowers.trim().length === 0 ? {} : { followers: Number(manualFollowers) }),
@@ -219,7 +286,29 @@ export function TrackedCreatorsPage(): ReactNode {
       setManualProfile('');
       setManualFollowers('');
       await focusCreator(creator);
-      toast.notify('已手动添加对标博主。', 'success');
+      if (creator.platform === 'douyin' && (creator.profileUrl ?? '').trim() !== '') {
+        toast.notify('已添加对标博主，正在自动抓取主页作品…', 'success');
+        setBusy('sync');
+        try {
+          const result = await unwrap(window.mediadesk.creators.syncWorks(creator.id));
+          setReloadDetail((v) => v + 1);
+          setNotice({
+            id: creator.id,
+            message: '同步 ' + result.synced + ' 条作品，新增 ' + result.inserted + ' 条。' + (result.source === 'douyin-dl' ? '（douyin-dl）' : ''),
+          });
+          await load();
+        } catch (error) {
+          setNotice({
+            id: creator.id,
+            message: '自动抓取未完成：' + errorMessage(error) + '；可在右侧点「同步作品」重试，或导入作品 CSV。',
+          });
+          setReloadDetail((v) => v + 1);
+        } finally {
+          setBusy(null);
+        }
+      } else {
+        toast.notify('已手动添加对标博主。', 'success');
+      }
     } catch (error) {
       setFormError(errorMessage(error));
     } finally {
@@ -228,14 +317,14 @@ export function TrackedCreatorsPage(): ReactNode {
   };
 
   const syncWorks = async (): Promise<void> => {
-    if (selectedId === null || busy) return;
+    if (selectedId === null || busy || detail?.workAccess !== 'sync') return;
     setBusy('sync');
     try {
       const result = await unwrap(window.mediadesk.creators.syncWorks(selectedId));
       setReloadDetail((n) => n + 1);
       setNotice({
         id: selectedId,
-        message: '同步 ' + result.synced + ' 条作品，新增 ' + result.inserted + ' 条。',
+        message: '同步 ' + result.synced + ' 条作品，新增 ' + result.inserted + ' 条。' + (result.source === 'douyin-dl' ? '（douyin-dl）' : ''),
       });
       await load();
     } catch (error) {
@@ -243,6 +332,19 @@ export function TrackedCreatorsPage(): ReactNode {
       setReloadDetail((n) => n + 1);
     } finally {
       setBusy(null);
+    }
+  };
+
+  const openWork = async (id: string): Promise<void> => {
+    if (busy) return;
+    setBusy('open-work');
+    try {
+      const ref = await unwrap(window.mediadesk.topics.useTodayPick({ kind: 'work', id, toPool: false }));
+      if (activeCreatorPage.current) openRadarReference(ref.referenceId);
+    } catch (error) {
+      if (activeCreatorPage.current) toast.notify(errorMessage(error), 'error');
+    } finally {
+      if (activeCreatorPage.current) setBusy(null);
     }
   };
 
@@ -311,6 +413,7 @@ export function TrackedCreatorsPage(): ReactNode {
   return (
     <div
       data-testid="page-creators"
+      data-detail={showDetail && !!selectedId}
       style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
     >
       {collect && (
@@ -318,28 +421,23 @@ export function TrackedCreatorsPage(): ReactNode {
           {...collect}
           benchmark={true}
           onClose={() => setCollect(null)}
-          onSaved={() => {
-            setReloadDetail((x) => x + 1);
-            void load();
-          }}
         />
       )}
       <PageHeader
-        title="跟踪对标博主"
-        subtitle="添加博主并导入作品，按播放、点赞等指标比较 2 至 5 位博主。"
+        title="对标账号"
         actions={
           <>
             <Button
-              variant="secondary"
+              variant="primary"
               size="sm"
-              disabled={!!busy}
+              disabled={!!busy || supportedPlatforms.length === 0}
               onClick={() => {
-                setManualPlatform(platform === 'all' ? 'douyin' : platform);
+                setManualPlatform(supportedPlatforms.includes(platform) ? platform : supportedPlatforms[0]);
                 setFormError('');
                 setShowManual(true);
               }}
             >
-              手动添加
+              添加对标博主
             </Button>
             <Button
               variant="secondary"
@@ -353,18 +451,6 @@ export function TrackedCreatorsPage(): ReactNode {
             <Button variant="ghost" size="sm" onClick={() => setComparison([])}>
               历史报告
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="creators-add-url"
-              disabled={!!busy}
-              onClick={() => {
-                setFormError('');
-                setShowUrl(true);
-              }}
-            >
-              主页链接解析
-            </Button>
           </>
         }
       />
@@ -373,6 +459,25 @@ export function TrackedCreatorsPage(): ReactNode {
         style={{ display: 'flex', minHeight: 0, padding: '4px 24px 24px' }}
       >
         <aside className="creator-list">
+          <details className="workflow-note creator-guide">
+            <summary>怎么抓取对标博主？</summary>
+            <ol className="creator-guide-steps">
+              {guide.map((n) => (
+                <li key={n.id}>
+                  <b>{n.label}</b>
+                  <span>{n.note}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+          {capabilityError && <div className="workflow-note" role="status">
+            {capabilityError}
+            <Button size="sm" onClick={() => void load()}>重试平台</Button>
+          </div>}
+          {t && <div className="creator-range" role="group" aria-label="对标范围">
+            <button aria-pressed={!scoped} onClick={() => setScopeId('')}>全部账号</button>
+            <button aria-pressed={scoped} onClick={() => setScopeId(t.profile.id)}>本赛道</button>
+          </div>}
           <input
             type="search"
             className="input"
@@ -397,6 +502,28 @@ export function TrackedCreatorsPage(): ReactNode {
               已隐藏 {creators.length - activeCount}
             </button>
           </div>
+          <div className="creator-filters creator-meta-filters">
+            <button
+              className={'chip' + (starredOnly ? ' is-on' : '')}
+              aria-pressed={starredOnly}
+              onClick={() => setStarredOnly((v) => !v)}
+            >
+              仅看星标
+            </button>
+            <select
+              className="select"
+              aria-label="按分类筛选"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="">全部分类</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="discover-tabs" style={{ padding: '6px 0 10px' }}>
             <button
               type="button"
@@ -406,7 +533,7 @@ export function TrackedCreatorsPage(): ReactNode {
             >
               全部
             </button>
-            {PLATFORMS.map((p) => (
+            {filterPlatforms.map((p) => (
               <button
                 key={p}
                 type="button"
@@ -427,6 +554,26 @@ export function TrackedCreatorsPage(): ReactNode {
               </Button>
             </div>
           )}
+          {!hiddenList && activeCount > 0 && (
+            <details className="creator-rank-panel">
+              <summary>粉丝对比 · Top 5</summary>
+              <BarList
+                ariaLabel="达人粉丝对比"
+                unit=" 粉"
+                emptyText="还没有带粉丝数据的达人。"
+                items={[...creators]
+                  .filter((creator) => !creator.hidden)
+                  .sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1))
+                  .slice(0, 5)
+                  .map((creator) => ({
+                    key: creator.id,
+                    label: (creator.starred ? '★ ' : '') + creator.name,
+                    value: creator.followers ?? null,
+                    onClick: () => { setCurrent(creator.id); setShowDetail(true); },
+                  }))}
+              />
+            </details>
+          )}
           {listError ? (
             <div role="alert">
               {listError}
@@ -436,13 +583,16 @@ export function TrackedCreatorsPage(): ReactNode {
             <div role="status">正在读取名单…</div>
           ) : visibleCreators.length === 0 ? (
             <div className="text-xs muted">
-              {creatorQuery || platform !== 'all' ? (
+              {scoped || creatorQuery || platform !== 'all' || categoryFilter || starredOnly ? (
                 <>
                   未找到匹配的博主。
                   <Button
                     onClick={() => {
+                      setScopeId('');
                       setCreatorQuery('');
                       setPlatform('all');
+                      setCategoryFilter('');
+                      setStarredOnly(false);
                     }}
                   >
                     重置名单筛选
@@ -473,7 +623,7 @@ export function TrackedCreatorsPage(): ReactNode {
                   className={`creator-item${creator.id === selectedId ? ' is-active' : ''}`}
                   aria-pressed={creator.id === selectedId}
                   disabled={!!busy}
-                  onClick={() => setCurrent(creator.id)}
+                  onClick={() => { setCurrent(creator.id); setShowDetail(true); }}
                 >
                   <span className="creator-avatar">{creator.name.slice(0, 1)}</span>
                   <span className="creator-item-main">
@@ -481,462 +631,29 @@ export function TrackedCreatorsPage(): ReactNode {
                     <span className="creator-meta">
                       {CHANNEL_PLATFORM_LABELS[creator.platform] ?? creator.platform} · 粉丝{' '}
                       {num(creator.followers)}
+                      {creator.category ? ` · ${creator.category}` : ''}
                     </span>
                   </span>
+                </button>
+                <button
+                  type="button"
+                  className={'creator-star' + (creator.starred ? ' is-on' : '')}
+                  aria-pressed={creator.starred}
+                  aria-label={(creator.starred ? '取消星标 ' : '加星标 ') + creator.name}
+                  disabled={!!busy}
+                  onClick={() => void saveMeta(creator.id, { starred: !creator.starred })}
+                >
+                  <Icon name="star" size={14} />
                 </button>
               </div>
             ))
           )}
         </aside>
-        <section className="creator-detail">
-          {listError ? (
-            <div className="workflow-note">名单读取失败，请先重试。</div>
-          ) : loadingDetail && !detail ? (
-            <div className="workflow-note" role="status">
-              加载博主作品中…
-            </div>
-          ) : detailError ? (
-            <EmptyState
-              icon="users"
-              title="读取博主失败"
-              description={detailError}
-              action={<Button onClick={() => setReloadDetail((n) => n + 1)}>重新读取</Button>}
-            />
-          ) : detail === null ? (
-            <EmptyState
-              icon="users"
-              title="选择或添加对标博主"
-              description="支持 B 站/YouTube 主页链接解析与手动录入；作品可用 CSV 导入，缺失指标显示 —。"
-            />
-          ) : (
-            <>
-              <div className="creator-head-card">
-                <div className="creator-avatar is-large">{detail.creator.name.slice(0, 1)}</div>
-                <div className="creator-head-main">
-                  <div className="creator-name is-large">{detail.creator.name}</div>
-                  <div className="creator-meta">
-                    {CHANNEL_PLATFORM_LABELS[detail.creator.platform] ?? detail.creator.platform} ·
-                    粉丝 {num(detail.creator.followers)} · 总赞 {num(detail.creator.totalLikes)} ·
-                    平台作品 {num(detail.creator.totalWorks)} · 本地可见 {works.length} 条
-                  </div>
-                  <div className="text-xs muted">
-                    隐藏只影响对标名单与新对比，不删除作品或改变采集计划。
-                  </div>
-                  {detail.creator.bio.length > 0 ? (
-                    <div className="text-xs muted">{detail.creator.bio}</div>
-                  ) : null}
-                </div>
-                <div className="row">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={!!busy}
-                    onClick={() => void hide(detail.creator.id, !detail.creator.hidden)}
-                  >
-                    {detail.creator.hidden ? '恢复跟踪' : '隐藏博主'}
-                  </Button>
-                  {!detail.creator.hidden && (
-                    <>
-                      {detail.creator.platform === 'douyin' && (
-                        <Button
-                          size="sm"
-                          disabled={!!busy}
-                          onClick={() =>
-                            setCollect({ id: detail.creator.id, name: detail.creator.name })
-                          }
-                        >
-                          采集主页作品
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={!!busy}
-                        onClick={() => void syncWorks()}
-                      >
-                        {busy === 'sync' ? '同步中…' : '同步作品'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy !== null}
-                        onClick={() => importInput.current?.click()}
-                      >
-                        {busy === 'import' ? '导入中…' : '导入作品 CSV'}
-                      </Button>
-                      <input
-                        ref={importInput}
-                        type="file"
-                        accept=".csv,text/csv"
-                        hidden
-                        data-testid="creator-works-file"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          event.target.value = '';
-                          if (file) {
-                            setImportError('');
-                            setPending({ id: detail.creator.id, name: detail.creator.name, file });
-                          }
-                        }}
-                      />{' '}
-                    </>
-                  )}
-                  <Button
-                    disabled={!!busy}
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          if (
-                            !window.confirm(
-                              `删除「${detail.creator.name}」及其跟踪记录？此操作无法撤销。`,
-                            )
-                          )
-                            return;
-                          setBusy('delete');
-                          await unwrap(window.mediadesk.creators.delete(detail.creator.id));
-                          setPlatform('all');
-                          await load();
-                          toast.notify('已移除跟踪博主。', 'success');
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        } finally {
-                          setBusy(null);
-                        }
-                      })();
-                    }}
-                  >
-                    删除
-                  </Button>
-                </div>
-              </div>
-              {notice?.id === selectedId && (
-                <div className="workflow-note" role="status">
-                  {notice.message}
-                  <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>
-                    收起提示
-                  </Button>
-                </div>
-              )}
-              <div className="discover-tabs creator-controls">
-                <button
-                  className={'chip' + (tab === 'works' ? ' is-on' : '')}
-                  aria-pressed={tab === 'works'}
-                  onClick={() => setTab('works')}
-                >
-                  作品集合
-                </button>
-                <button
-                  className={'chip' + (tab === 'overview' ? ' is-on' : '')}
-                  aria-pressed={tab === 'overview'}
-                  onClick={() => setTab('overview')}
-                >
-                  数据概览
-                </button>
-                <div className="spacer" />
-                <select
-                  className="select"
-                  aria-label="作品对比指标"
-                  value={metric}
-                  onChange={(e) => setMetric(e.target.value as Metric)}
-                >
-                  {Object.entries(metrics).map(([value, name]) => (
-                    <option key={value} value={value}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                {tab === 'works' && (
-                  <div className="view-toggle">
-                    <button
-                      className={view === 'cards' ? 'is-active' : ''}
-                      aria-pressed={view === 'cards'}
-                      onClick={() => setView('cards')}
-                    >
-                      卡片
-                    </button>
-                    <button
-                      className={view === 'table' ? 'is-active' : ''}
-                      aria-pressed={view === 'table'}
-                      onClick={() => setView('table')}
-                    >
-                      表格
-                    </button>
-                  </div>
-                )}
-              </div>
-              {tab === 'works' ? (
-                allWorks.length === 0 ? (
-                  <EmptyState
-                    icon="film"
-                    title="暂无作品"
-                    description="可导入带标题的 UTF-8 CSV。缺失指标不会计作 0。"
-                  />
-                ) : (
-                  <>
-                    <div className="creator-filters">
-                      <input
-                        className="input"
-                        type="search"
-                        aria-label="搜索作品"
-                        placeholder="搜标题、作品 ID 或逐字稿"
-                        value={workQuery}
-                        onChange={(e) => setWorkQuery(e.target.value)}
-                      />
-                      <button
-                        className={'chip' + (!hiddenWorks ? ' is-on' : '')}
-                        aria-pressed={!hiddenWorks}
-                        onClick={() => setHiddenWorks(false)}
-                      >
-                        跟踪作品 {works.length}
-                      </button>
-                      <button
-                        className={'chip' + (hiddenWorks ? ' is-on' : '')}
-                        aria-pressed={hiddenWorks}
-                        onClick={() => setHiddenWorks(true)}
-                      >
-                        已隐藏作品 {allWorks.length - works.length}
-                      </button>
-                    </div>
-                    {filtered.length === 0 ? (
-                      <div className="workflow-note" role="status">
-                        {workQuery
-                          ? '找不到匹配的作品。'
-                          : hiddenWorks
-                            ? '没有隐藏的作品。'
-                            : '没有可见作品。'}
-                        {workQuery ? (
-                          <Button size="sm" onClick={() => setWorkQuery('')}>
-                            重置作品搜索
-                          </Button>
-                        ) : (
-                          <Button size="sm" onClick={() => setHiddenWorks(!hiddenWorks)}>
-                            {hiddenWorks ? '查看跟踪作品' : '查看已隐藏作品'}
-                          </Button>
-                        )}
-                      </div>
-                    ) : (
-                      <>
-                        {view === 'cards' && !hiddenWorks && (
-                          <>
-                            <div className="section-title">
-                              {metrics[metric]} TOP 5 · 仅统计{workQuery ? '搜索结果中' : ''}
-                              有数据的作品
-                            </div>
-                            <div className="creator-top5">
-                              {ranked.map((work, i) => (
-                                <div key={work.id} className="creator-work-card">
-                                  <span className="text-xs muted">
-                                    #{i + 1} · {metrics[metric]}
-                                  </span>
-                                  <div className="creator-rank">{num(work[metric])}</div>
-                                  <div className="material-title" title={work.title}>
-                                    {work.title}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                            {!ranked.length && (
-                              <p className="text-xs muted">
-                                暂无{metrics[metric]}数据，试试其他指标。
-                              </p>
-                            )}
-                          </>
-                        )}
-                        <div className="section-title">
-                          {workQuery ? '筛选结果' : hiddenWorks ? '已隐藏作品' : '全部作品'} ·{' '}
-                          {filtered.length}
-                        </div>
-                        <div
-                          className="creator-table"
-                          role="region"
-                          aria-label="作品明细"
-                          tabIndex={0}
-                        >
-                          <table className="cue-table">
-                            <thead>
-                              <tr>
-                                <th>作品 / 发布时间</th>
-                                <th>播放</th>
-                                <th>点赞</th>
-                                <th>收藏</th>
-                                <th>评论</th>
-                                <th>管理</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {filtered.slice(0, limit).map((work) => (
-                                <tr key={work.id} className="creator-record">
-                                  <td>
-                                    {work.transcript || work.url || work.platformItemId ? (
-                                      <details>
-                                        <summary>{work.title}</summary>
-                                        <div className="text-xs muted">
-                                          {work.platformItemId} {work.url}
-                                        </div>
-                                        <div className="text-sm">{work.transcript}</div>
-                                      </details>
-                                    ) : (
-                                      work.title
-                                    )}
-                                    <span className="text-xs muted">
-                                      {work.publishedAt
-                                        ? formatDateTime(work.publishedAt)
-                                        : '发布时间未知'}
-                                    </span>
-                                  </td>
-                                  <td>{num(work.views)}</td>
-                                  <td>{num(work.likes)}</td>
-                                  <td>{num(work.collects)}</td>
-                                  <td>{num(work.comments)}</td>
-                                  <td>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      disabled={busy !== null || loadingDetail}
-                                      aria-label={
-                                        (hiddenWorks ? '恢复作品 ' : '隐藏作品 ') + work.title
-                                      }
-                                      onClick={() =>
-                                        void hide(detail.creator.id, !hiddenWorks, work.id)
-                                      }
-                                    >
-                                      {hiddenWorks ? '恢复' : '隐藏'}
-                                    </Button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                        {filtered.length > limit && (
-                          <Button size="sm" onClick={() => setLimit((n) => n + 30)}>
-                            显示更多作品（剩 {filtered.length - limit}）
-                          </Button>
-                        )}
-                      </>
-                    )}
-                  </>
-                )
-              ) : overview === null ? (
-                <div className="text-xs muted">{loadingDetail ? '更新指标中…' : '暂无数据'}</div>
-              ) : (
-                <>
-                  <div className="kpi-grid">
-                    <div className="kpi-card">
-                      <span className="kpi-label">近 30 天发片</span>
-                      <span className="kpi-value">{num(overview.last30Count)}</span>
-                    </div>
-                    <div className="kpi-card">
-                      <span className="kpi-label">中位数</span>
-                      <span className="kpi-value">{num(overview.median)}</span>
-                    </div>
-                    <div className="kpi-card">
-                      <span className="kpi-label">2× 爆款阈值</span>
-                      <span className="kpi-value">{num(overview.hitThreshold)}</span>
-                    </div>
-                    <div className="kpi-card">
-                      <span className="kpi-label">爆款 / 评赞比</span>
-                      <span className="kpi-value">
-                        {overview.hitThreshold == null ? '—' : overview.hitCount} /{' '}
-                        {overview.commentLikeRatio === null ? '—' : `${overview.commentLikeRatio}%`}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="section-title">
-                    作品{metrics[metric]} · 有效样本 {overview.sampleSize} · 不含隐藏作品
-                  </div>
-                  <div className="bar-chart">
-                    {works.map((work) => {
-                      const value = work[metric];
-                      const hit =
-                        value != null &&
-                        overview.hitThreshold !== null &&
-                        value >= overview.hitThreshold;
-                      return (
-                        <div key={work.id} className="bar-row">
-                          <span className="bar-label">{work.title.slice(0, 22)}</span>
-                          <span
-                            className={`bar-fill${hit ? ' is-hit' : ''}`}
-                            style={{ width: `${((value ?? 0) / maxBar) * 100}%` }}
-                          />
-                          <span className="bar-value tabular-nums">
-                            {hit ? '爆款 ' : ''}
-                            {num(value)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {overview.hits.length > 0 ? (
-                    <>
-                      <div className="section-title">爆款清单</div>
-                      {overview.hits.map((hit) => (
-                        <div key={hit.workId} className="activity-row is-static">
-                          <span className="activity-title">{hit.title}</span>
-                          <span className="badge is-success">
-                            {hit.ratio === null ? '' : `${hit.ratio}×`} · {num(hit.value)}
-                          </span>
-                        </div>
-                      ))}
-                    </>
-                  ) : null}
-                </>
-              )}
-            </>
-          )}
-        </section>
+        <Button className="creator-back" size="sm" onClick={() => setShowDetail(false)}>
+          返回账号列表
+        </Button>
+        <TrackedCreatorDetails model={{ listError, loadingDetail, detail, detailError, setReloadDetail, num, works, busy, hide, saveMeta, setCollect, syncWorks, importInput, setImportError, setPending, setBusy, setPlatform, load, toast, notice, selectedId, setNotice, tab, setTab, metric, setMetric, metrics, view, setView, allWorks, workQuery, setWorkQuery, hiddenWorks, setHiddenWorks, filtered, ranked, limit, hiddenList, openWork, setLimit, overview, maxBar }} />
       </div>
-
-      {showUrl ? (
-        <Modal
-          title="主页链接解析"
-          onClose={() => {
-            if (!busy) {
-              setShowUrl(false);
-              setUrlInput('');
-            }
-          }}
-          footer={
-            <>
-              <Button
-                variant="ghost"
-                disabled={!!busy}
-                onClick={() => {
-                  setShowUrl(false);
-                  setUrlInput('');
-                }}
-              >
-                取消
-              </Button>
-              <Button
-                variant="primary"
-                disabled={!urlInput.trim() || !!busy}
-                onClick={() => void addFromUrl()}
-              >
-                {busy === 'url' ? '解析中…' : '解析并添加'}
-              </Button>
-            </>
-          }
-        >
-          <div className="field">
-            <label className="field-label">B 站 / YouTube 主页链接（或分享口令）</label>
-            <input
-              className="input"
-              disabled={!!busy}
-              aria-label="博主个人主页链接"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://space.bilibili.com/..."
-            />
-          </div>
-          <div className="field-hint">
-            会请求对应平台，并尝试同步作品。抖音和小红书可能需要服务配置，也可手动添加后导入 CSV。
-            {formError && <p role="alert">{formError}</p>}
-          </div>
-        </Modal>
-      ) : null}
 
       {showManual ? (
         <Modal
@@ -965,7 +682,12 @@ export function TrackedCreatorsPage(): ReactNode {
               </Button>
               <Button
                 variant="primary"
-                disabled={!manualName.trim() || busy !== null}
+                disabled={
+                  !manualName.trim() ||
+                  busy !== null ||
+                  (manualPlatform === 'douyin' &&
+                    !/^https:\/\/www\.douyin\.com\/user\/[\w-]+\/?(\?[^#]*)?$/.test(manualProfile.trim()))
+                }
                 onClick={() => void addManual()}
               >
                 添加
@@ -973,6 +695,9 @@ export function TrackedCreatorsPage(): ReactNode {
             </>
           }
         >
+          <p className="field-hint">
+            抖音：填完整主页链接（https://www.douyin.com/user/…），添加后会自动抓取主页作品（在系统页「抖音采集工具」登录过 douyin-dl 时优先走 douyin-dl，否则需本机 Chrome 已登录抖音）；不填链接或其它平台请导入作品 CSV。
+          </p>
           {formError && <p role="alert">{formError}</p>}
           <fieldset className="creator-manual" disabled={!!busy}>
             <div className="form-grid">
@@ -984,7 +709,7 @@ export function TrackedCreatorsPage(): ReactNode {
                   value={manualPlatform}
                   onChange={(e) => setManualPlatform(e.target.value)}
                 >
-                  {PLATFORMS.map((p) => (
+                  {supportedPlatforms.map((p) => (
                     <option key={p} value={p}>
                       {CHANNEL_PLATFORM_LABELS[p]}
                     </option>
@@ -1003,17 +728,15 @@ export function TrackedCreatorsPage(): ReactNode {
               </div>
             </div>
             <div className="field">
-              {manualPlatform === 'douyin' && (
-                <label className="field-label">
-                  公开主页链接（采集作品时使用）
-                  <input
-                    className="input"
-                    value={manualProfile}
-                    onChange={(e) => setManualProfile(e.target.value)}
-                    placeholder="https://www.douyin.com/user/…"
-                  />
-                </label>
-              )}
+              <label className="field-label">
+                公开主页链接（可选）
+                <input
+                  className="input"
+                  value={manualProfile}
+                  onChange={(e) => setManualProfile(e.target.value)}
+                  placeholder={manualPlatform === 'douyin' ? 'https://www.douyin.com/user/…' : 'https://…'}
+                />
+              </label>
               <label className="field-label">粉丝（可选，未知留空 → —）</label>
               <input
                 className="input"

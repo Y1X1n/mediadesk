@@ -1,0 +1,88 @@
+.pine {
+  isolation: isolate;
+  letter-spacing: normal;
+  text-align: left;
+  line-height: 1.55;
+  button,
+  input,
+  select,
+  textarea,
+  summary {
+    font: inherit;
+    color: inherit;
+    letter-spacing: normal;
+    outline-offset: 3px;
+  }
+  button {
+    appearance: none;
+    border: none;
+    text-align: inherit;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    min-width: 0;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-hi);
+  }
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    background: var(--card);
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    box-shadow: none;
+    padding: 10px 13px;
+    min-width: 0;
+    width: 100%;
+    line-height: 1.65;
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--ink);
+  }
+  input:is([type='checkbox'], [type='radio']) {
+    accent-color: var(--accent);
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin: 0;
+  }
+  textarea {
+    resize: vertical;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-3);
+  }
+  p,
+  small {
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  h2 {
+    font-size: 23px;
+  }
+  h3 {
+    font-size: 17px;
+  }
+  button:hover:not(:disabled) {
+    color: var(--accent);
+    background-color: var(--pale);
+  }
+  button,
+  h1,
+  h2,
+  h3,
+  h4 {
+    overflow-wrap: anywhere;
+  }
+  a,
+  summary {
+    color: var(--accent);
+    cursor: pointer;
+  }
+}

@@ -35,15 +35,15 @@ func TestFrameworksFlow(t *testing.T) {
 	srv := &Server{Store: st, Secrets: store.NewSecrets(userData), UserDataDir: userData, Version: "test"}
 	handler := srv.Handler()
 
-	// 内置播种：8 个，重复 list 不重复建行
+	// 内置播种：9 个，重复 list 不重复建行
 	env := call(t, handler, "frameworks.list", map[string]any{})
 	if !env.OK {
 		t.Fatalf("frameworks.list: %+v", env.Error)
 	}
 	var list []map[string]any
 	_ = json.Unmarshal(env.Data, &list)
-	if len(list) != 8 {
-		t.Fatalf("expected 8 builtins, got %d", len(list))
+	if len(list) != 9 {
+		t.Fatalf("expected 9 builtins, got %d", len(list))
 	}
 	for _, item := range list {
 		if item["isBuiltin"] != true {

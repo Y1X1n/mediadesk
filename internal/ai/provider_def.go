@@ -125,10 +125,6 @@ var builtinProviderDefs = []ProviderDef{
 		DefaultBaseURL: "https://api.minimax.chat/v1", Protocol: "openai-completions",
 		Models: []ModelDef{chatModel("abab6.5s-chat")},
 	},
-	{
-		ID: "ollama", DisplayName: "Ollama (本地)", AuthType: "none",
-		DefaultBaseURL: "http://localhost:11434/v1", Protocol: "openai-completions",
-	},
 }
 
 // BuiltinProviderDef looks up a builtin definition by id.

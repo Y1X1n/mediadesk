@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>跨类目雷达助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main class="panel">
+    <header class="topbar">
+      <div class="brand">
+        <p class="eyebrow">本地内容工作台</p>
+        <h1>跨类目雷达助手</h1>
+      </div>
+      <div class="engine-state" aria-live="polite">
+        <span id="connectionDot" class="dot dot-idle" aria-hidden="true"></span>
+        <span id="connectionText" class="connection-text">检测中…</span>
+      </div>
+    </header>
+
+    <section class="card info-card" aria-label="引擎与商品">
+      <div class="row">
+        <span class="label">引擎连接</span>
+        <span id="engineStatus" class="value value-muted">正在检测本地引擎…</span>
+      </div>
+      <div class="row">
+        <span class="label">当前商品</span>
+        <span id="productName" class="value value-strong">读取中…</span>
+      </div>
+      <div class="row row-port">
+        <label class="label" for="portInput">本地端口</label>
+        <div class="port-group">
+          <input id="portInput" class="port-input" type="number" inputmode="numeric" min="1" max="65535" step="1" value="17654" autocomplete="off" aria-label="本地引擎端口">
+          <button id="savePortButton" class="btn btn-quiet" type="button">保存端口</button>
+        </div>
+      </div>
+      <p id="engineMeta" class="meta">默认连接 127.0.0.1:17654</p>
+    </section>
+
+    <section class="actions" aria-label="快捷动作">
+      <button id="accountButton" class="btn btn-primary" type="button">采集我的账号作品（封面 + 数据）</button>
+      <div class="action-split">
+        <button id="captureButton" class="btn btn-secondary" type="button">捕获对标作品/评论 JSON</button>
+        <button id="stopButton" class="btn btn-ghost" type="button" disabled>停止捕获</button>
+      </div>
+      <button id="radarButton" class="btn btn-quiet" type="button">1 秒投递刷感雷达</button>
+      <p class="action-hint">做账号：在已登录的创作者后台 / 作品列表点「采集我的账号作品」，封面与数据自动归入「我的账号」。支持抖音、TikTok、视频号与 X。</p>
+    </section>
+
+    <section id="statusBox" class="status-box status-idle" aria-live="polite">
+      <div class="status-head">
+        <span id="statusChip" class="status-chip">待命</span>
+        <span id="statusTime" class="status-time"></span>
+      </div>
+      <p id="statusText" class="status-text">打开目标页面后，可投递到雷达或开始捕获。</p>
+      <p id="captureDetail" class="status-detail" hidden></p>
+      <p id="riskHint" class="risk-hint" hidden>请手动在当前页面完成验证或重新登录。扩展不会重试、刷新或绕过任何校验。</p>
+    </section>
+
+    <footer class="footnote">
+      <span>数据只发往本机回环引擎，不离开本机。</span>
+      <span>捕获结束会自动分离调试器。</span>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

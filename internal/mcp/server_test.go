@@ -61,6 +61,28 @@ func TestMCPToolsFlow(t *testing.T) {
 	if len(tools) < 8 {
 		t.Fatalf("tools/list returned %d tools", len(tools))
 	}
+	foundDigest := false
+	for _, raw := range tools {
+		def := raw.(map[string]any)
+		s := def["inputSchema"].(map[string]any)
+		if fields, exists := s["required"]; exists {
+			if _, ok := fields.([]any); !ok {
+				t.Fatalf("invalid required in %v", def["name"])
+			}
+		}
+		if def["name"] == "get_hotspot_digest" {
+			foundDigest = true
+		}
+	}
+	if !foundDigest {
+		t.Fatal("missing get_hotspot_digest")
+	}
+	resp = rpcCall(t, handler, "test-token-1234567890", "tools/call", map[string]any{
+		"name": "get_hotspot_digest", "arguments": map[string]any{"keyword": 42},
+	})
+	if resp["result"].(map[string]any)["isError"] != true {
+		t.Fatalf("expected query validation: %v", resp)
+	}
 
 	// seed a project row + folder, then exercise tools
 	projectID := "11111111-2222-3333-4444-555555555555"

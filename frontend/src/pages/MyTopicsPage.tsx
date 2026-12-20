@@ -19,14 +19,12 @@ function num(value: number | null): string {
 
 const ANALYSIS_OPTIONS: Array<{ value: TopicAnalysisFilterDto; label: string }> = [
   { value: 'all', label: '全部' },
-  { value: 'both', label: '双项完成' },
-  { value: 'comments', label: '仅评论分析' },
   { value: 'breakdown', label: '仅深度拆解' },
   { value: 'pending', label: '待分析' },
 ];
 
 export function MyTopicsPage(): ReactNode {
-  const { navigateToBreakdown, setPage, info, loading: starting } = useApp();
+  const { navigateToBreakdown, openRadarReference, setPage, info, loading: starting } = useApp();
   const toast = useToast();
   const [collections, setCollections] = useState<TopicCollectionDto[]>([]);
   const [collectionId, setCollectionId] = useState<string | null>(null);
@@ -211,7 +209,6 @@ export function MyTopicsPage(): ReactNode {
     >
       <PageHeader
         title="我的选题"
-        subtitle="按分组和分析进度整理选题。每次可批量拆解 1 至 10 条。"
         actions={
           <>
             <Button
@@ -480,7 +477,14 @@ export function MyTopicsPage(): ReactNode {
                       }
                       aria-label={`选择批量拆解：${item.title}`}
                     />{' '}
-                    {item.title}
+                    <button
+                      type="button"
+                      className="topic-title-open"
+                      data-testid={`topic-open-${item.id}`}
+                      onClick={() => openRadarReference(item.id)}
+                    >
+                      {item.title}
+                    </button>
                   </div>
                   <div className="topic-card-meta">
                     <span className="badge is-accent">{item.platform}</span>
@@ -528,9 +532,6 @@ export function MyTopicsPage(): ReactNode {
                     </div>
                   </div>
                   <div className="topic-slots">
-                    <span className={`slot${item.commentAnalysis !== null ? ' is-done' : ''}`}>
-                      评论分析 {item.commentAnalysis !== null ? '✓' : '—'}
-                    </span>
                     <span className={`slot${item.deepBreakdown !== null ? ' is-done' : ''}`}>
                       深度拆解 {item.deepBreakdown !== null ? '✓' : '—'}
                     </span>

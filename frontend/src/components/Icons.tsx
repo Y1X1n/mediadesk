@@ -227,5 +227,26 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }): Re
 }
 
 export function BrandMark(): ReactElement {
-  return <img className="brand-mark" src="/mediadesk.svg" width="34" height="34" alt="" />;
+  return (
+    <span
+      className="brand-mark"
+      aria-hidden="true"
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: 10,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'var(--md-sidebar-active-bg)',
+        color: 'var(--md-on-accent)',
+        fontWeight: 800,
+        fontSize: 16,
+        letterSpacing: '-0.04em',
+        boxShadow: 'var(--md-shadow-btn), 0 4px 12px var(--md-accent-glow)',
+      }}
+    >
+      M
+    </span>
+  );
 }

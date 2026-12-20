@@ -23,7 +23,7 @@ func TestBuildPublishJSONAndMarkdown(t *testing.T) {
 	duration := 75
 	input := PublishProjectBuildInput{
 		ID: "folder-1", Name: "测试项目标题很长很长很长很长很长很长", Script: "  正文内容 ABC  ",
-		Tags: []string{"#工具", "效率", "工具", ""},
+		Tags:  []string{"#工具", "效率", "工具", ""},
 		Video: &video, DurationSec: &duration, Subtitle: strp("字幕.srt"),
 		Schedule: normalizeSchedule(strp("2026-12-10 18:00")),
 		Covers:   map[string]*string{"3x4": &cover3x4, "4x3": &cover4x3, "16x9": &cover16x9},
@@ -108,7 +108,7 @@ func TestNormalizeCDPItem(t *testing.T) {
 	raw := cdpItemRaw{
 		PageURL: "https://www.douyin.com/video/12345", Title: "  测试标题 ", Author: "作者A",
 		CoverURL: "https://img.example/c.jpg", Description: "简介",
-		MetricsText: "播放 1.2万 点赞 3456 评论 78 收藏 9 分享 2",
+		MetricsText:  "播放 1.2万 点赞 3456 评论 78 收藏 9 分享 2",
 		DurationText: "01:30", PublishedText: "2026年12月10日",
 		TranscriptText: strings.Repeat("字幕文本。", 20),
 	}

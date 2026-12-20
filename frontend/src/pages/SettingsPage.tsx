@@ -1,6 +1,16 @@
-import '../styles/workflows.css';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from '../components/Icons';
+import { PageHeader } from '../components/PageHeader';
+import { AsrCard } from '../components/settings/AsrCard';
+import { DeepseekToolsCard } from '../components/settings/DeepseekToolsCard';
+import { FeishuCard } from '../components/settings/FeishuCard';
+import { McpCard } from '../components/settings/McpCard';
+import { UpdateBanner } from '../components/settings/UpdateBanner';
+import { Button } from '../components/ui/Button';
+import { Modal } from '../components/ui/Modal';
+import { useToast } from '../components/ui/Toast';
+import { errorMessage, unwrap } from '../lib/api';
 import type {
   CustomProviderDto,
   ModelSelectionDto,
@@ -8,27 +18,22 @@ import type {
   ProviderCardDto,
   ProviderOAuthEventDto,
 } from '../shared/types';
-import { useApp } from '../state/AppContext';
-import { PageHeader } from '../components/PageHeader';
-import { Button } from '../components/ui/Button';
-import { Modal } from '../components/ui/Modal';
-import { Icon } from '../components/Icons';
-import { useToast } from '../components/ui/Toast';
-import { errorMessage, unwrap } from '../lib/api';
 import { formatDateTime } from '../shared/types';
-import { UpdateBanner } from '../components/settings/UpdateBanner';
-import { DeepseekToolsCard } from '../components/settings/DeepseekToolsCard';
-import { AsrCard } from '../components/settings/AsrCard';
-import { McpCard } from '../components/settings/McpCard';
-import { FeishuCard } from '../components/settings/FeishuCard';
+import { useApp } from '../state/AppContext';
+import '../styles/workflows.css';
+import { AddModelProviderDialog } from '../features/settings/AddModelProviderDialog';
+import { ProviderSettingsCard } from '../features/settings/ProviderSettingsCard';
 
 import {
-  LocalMediaTools, WorkspaceCard, ResolverCard, YouTubeCard, useStatusTask,
+  LocalMediaTools,
+  ResolverCard,
+  WorkspaceCard,
+  YouTubeCard, useStatusTask,
 } from '../components/settings/LocalSettingsCards';
 
 const readUsage = () => unwrap(window.mediadesk.settings.usageLedger({ days: 30 }));
 
-interface TestResult {
+export interface TestResult {
   ok: boolean;
   text: string;
 }
@@ -74,6 +79,7 @@ function selectionValue(selection: ModelSelectionDto | null): string {
 }
 
 export function SettingsPage(): ReactNode {
+  const [providerQuery,searchProviders] = useState('');
   const { catalog, refreshCatalog } = useApp();
   const toast = useToast();
   const [draft, setDefaults] = useState<ModelsConfigDto | null>(null);
@@ -265,12 +271,18 @@ export function SettingsPage(): ReactNode {
     }
   };
 
-  const chatOptions = providers.flatMap((provider) =>
+  const chatOptions = providers.filter(provider =>
+    !provider.hidden && !(provider.configured && provider.authType === 'none'),
+  ).flatMap((provider) =>
     provider.models.map((modelId) => ({
       value: `${provider.id}:${modelId}`,
       label: `${provider.name} / ${modelId}`,
     })),
   );
+  const unavailableSelection = (selection: ModelSelectionDto | null) =>
+    selection && !chatOptions.some(option => option.value === selectionValue(selection))
+      ? <option disabled value={selectionValue(selection)}>原模型不可用，请重新选择</option>
+      : null;
   const imageOptions = providers.flatMap((provider) =>
     provider.imageModels.map((modelId) => ({
       value: `${provider.id}:${modelId}`,
@@ -389,354 +401,7 @@ export function SettingsPage(): ReactNode {
       (mid) => !provider.models.includes(mid) && mid.toLowerCase().includes(discoverQuery.toLowerCase()),
     );
     return (
-      <div key={provider.id} className="provider-card" data-testid={`provider-card-${provider.id}`}>
-        <div className="provider-card-head">
-          <div className="row">
-            <span
-              className={`status-dot ${provider.configured ? 'is-on' : 'is-off'}`}
-              aria-hidden="true"
-            />
-            <span className="provider-card-name">{provider.name}</span>
-            <span className={`badge${provider.configured ? ' is-success' : ''}`}>
-              {provider.authType === 'oauth'
-                ? 'OAuth 已授权'
-                : provider.configured
-                  ? '已配置'
-                  : '未配置'}
-            </span>
-            {provider.kind === 'custom' ? <span className="badge is-accent">自定义</span> : null}
-            {provider.kind === 'file' ? <span className="badge is-accent">文件定义</span> : null}
-            {provider.hidden ? <span className="badge">已隐藏</span> : null}
-          </div>
-          <span className="row">
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid={`provider-hide-${provider.id}`}
-              onClick={() => void toggleHidden(provider)}
-            >
-              {provider.hidden ? '显示供应商' : '隐藏供应商'}
-            </Button>
-            {provider.kind !== 'builtin' ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid={`provider-delete-provider-${provider.id}`}
-                onClick={() => setDeleteTarget(provider)}
-              >
-                删除供应商
-              </Button>
-            ) : provider.configured ? (
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ width: 24, height: 24 }}
-                title="删除密钥"
-                onClick={() => {
-                  setDeleteTarget(provider);
-                }}
-              >
-                <Icon name="trash" size={13} />
-              </button>
-            ) : null}
-          </span>
-        </div>
-
-        <div className="section-title" style={{ marginTop: 10 }}>凭据与连接</div>
-        {provider.supportsOAuth ? (
-          <div className="field">
-            <label className="field-label">OAuth 订阅</label>
-            <div className="row">
-              {provider.authType === 'oauth' ? (
-                <>
-                  <span className="badge is-success">已登录</span>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    data-testid={`provider-oauth-${provider.id}`}
-                    disabled={oauthBusy}
-                    onClick={() => {
-                      void (async () => {
-                        try {
-                          await unwrap(window.mediadesk.settings.logoutProvider(provider.id));
-                          await refreshCatalog();
-                          toast.notify('已退出 OAuth 订阅登录。', 'success');
-                        } catch (error) {
-                          toast.notify(errorMessage(error), 'error');
-                        }
-                      })();
-                    }}
-                  >
-                    退出登录
-                  </Button>
-                </>
-              ) : (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid={`provider-oauth-${provider.id}`}
-                  disabled={oauthBusy && oauthProvider?.id === provider.id}
-                  onClick={() => {
-                    setOauthProvider(provider);
-                    setOauthEvent(null);
-                    setOauthBusy(true);
-                    void (async () => {
-                      try {
-                        await unwrap(window.mediadesk.settings.startProviderOAuth(provider.id));
-                        await refreshCatalog();
-                        setOauthProvider(null);
-                        toast.notify(`${provider.name} OAuth 订阅登录成功。`, 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                        setOauthProvider(null);
-                      } finally {
-                        setOauthBusy(false);
-                      }
-                    })();
-                  }}
-                >
-                  OAuth 订阅登录
-                </Button>
-              )}
-              {provider.id === 'openai-codex' && provider.authType !== 'oauth' ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid="provider-import-codex"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        await unwrap(window.mediadesk.settings.importCodexLogin());
-                        await refreshCatalog();
-                        toast.notify('已导入本机 Codex 登录，订阅凭据生效。', 'success');
-                      } catch (error) {
-                        toast.notify(errorMessage(error), 'error');
-                      }
-                    })();
-                  }}
-                >
-                  导入本机 Codex 登录
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-        {oauthOnly ? null : (
-          <>
-            <div className="field">
-              <label className="field-label">API Key</label>
-              <div className="provider-key-row">
-                <input
-                  className="input"
-                  type={keyVisible[provider.id] ? 'text' : 'password'}
-                  aria-label={`${provider.name} API Key`} data-testid={`provider-key-${provider.id}`}
-                  value={keyInputs[provider.id] ?? ''}
-                  placeholder={
-                    provider.configured
-                      ? `已保存 ${provider.maskedKey}，输入新 Key 替换`
-                      : '粘贴 API Key'
-                  }
-                  onChange={(event) => {
-                    setKeyInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`provider-key-visibility-${provider.id}`}
-                  onClick={() => {
-                    setKeyVisible((current) => ({ ...current, [provider.id]: !current[provider.id] }));
-                  }}
-                >
-                  {keyVisible[provider.id] ? '隐藏' : '显示'}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid={`provider-save-key-${provider.id}`}
-                  onClick={() => void saveKey(provider)}
-                >
-                  保存
-                </Button>
-              </div>
-            </div>
-            <div className="field">
-              <label htmlFor={`provider-headers-${provider.id}`} className="field-label">Headers（每行一个 Name: Value）</label>
-              <textarea
-                className="textarea"
-                rows={2}
-                id={`provider-headers-${provider.id}`} data-testid={`provider-headers-${provider.id}`}
-                value={headersInputs[provider.id] ?? serializeHeaderLines(provider.headers)}
-                placeholder="如 X-Custom-Flag: on"
-                onChange={(event) => {
-                  setHeadersInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-                }}
-              />
-              <div className="row">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`provider-headers-save-${provider.id}`}
-                  onClick={() => void saveHeaders(provider)}
-                >
-                  保存 Headers
-                </Button>
-                <span className="text-xs muted">Authorization、X-Api-Key 等凭据类请求头不允许自定义</span>
-              </div>
-            </div>
-          </>
-        )}
-        <div className="field">
-          <label htmlFor={`provider-override-baseurl-${provider.id}`} className="field-label">Base URL</label>
-          <div className="row">
-            <input
-              className="input"
-              style={{ flex: 1, minWidth: 180 }}
-              id={`provider-override-baseurl-${provider.id}`} data-testid={`provider-override-baseurl-${provider.id}`}
-              value={overrideInputs[provider.id] ?? ''}
-              placeholder={provider.baseUrl ?? '默认端点'}
-              onChange={(event) => {
-                setOverrideInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-              }}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid={`provider-override-save-${provider.id}`}
-              onClick={() => void saveOverride(provider)}
-            >
-              保存端点
-            </Button>
-          </div>
-          <div className="field-hint">留空保存恢复默认端点；自定义端点改这里会覆盖表单里的地址。</div>
-        </div>
-        <div className="field">
-          <label htmlFor={`provider-protocol-${provider.id}`} className="field-label">API 协议</label>
-          {provider.kind === 'custom' ? (
-            <div className="row">
-              <select
-                className="select"
-                id={`provider-protocol-${provider.id}`} data-testid={`provider-protocol-${provider.id}`}
-                value={protocolInputs[provider.id] ?? provider.protocol}
-                onChange={(event) => {
-                  setProtocolInputs((current) => ({ ...current, [provider.id]: event.target.value }));
-                }}
-              >
-                {Object.entries(PROTOCOL_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid={`provider-protocol-save-${provider.id}`}
-                onClick={() => void saveProtocol(provider)}
-              >
-                保存协议
-              </Button>
-            </div>
-          ) : (
-            <div className="text-sm">{PROTOCOL_LABELS[provider.protocol] ?? provider.protocol}</div>
-          )}
-        </div>
-        <div className="row">
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid={`provider-test-${provider.id}`}
-            disabled={testingId !== null || !!keyInputs[provider.id]?.trim()}
-            title="使用已保存的配置测试，可能产生模型用量"
-            onClick={() => void testProvider(provider)}
-          >
-            {testingId === provider.id ? '测试中…' : '测试连接'}
-          </Button>
-          {result === undefined ? null : (
-            <span className={`provider-test-result ${result.ok ? 'test-ok' : 'test-fail'}`}>
-              {result.text}
-            </span>
-          )}
-        </div>
-
-        <div className="section-title" style={{ marginTop: 14 }}>
-          模型（{provider.models.length}）
-        </div>
-        <div>
-          {provider.models.map((mid) => (
-            <div
-              key={mid}
-              className="row"
-              style={{ justifyContent: 'space-between', padding: '3px 0' }}
-            >
-              <span className="text-sm">{mid}</span>
-              <button
-                type="button"
-                className="icon-btn"
-                data-testid={`provider-model-remove-${provider.id}-${mid}`}
-                aria-label={`移除模型 ${mid}`}
-                style={{ width: 22, height: 22 }}
-                onClick={() => void applyModels(provider, provider.models.filter((m) => m !== mid))}
-              >
-                <Icon name="x" size={12} />
-              </button>
-            </div>
-          ))}
-          {provider.models.length === 0 ? (
-            <div className="text-xs muted">暂无模型，用下方拉取或手动添加</div>
-          ) : null}
-        </div>
-        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-          <input
-            className="input"
-            style={{ flex: 1, minWidth: 150 }}
-            aria-label={`${provider.name} 搜索或添加模型`}
-            data-testid={`provider-model-search-${provider.id}`}
-            placeholder="搜索已发现模型，或输入新模型 ID 回车添加"
-            value={provider.id === selectedProvider?.id ? discoverQuery : ''}
-            onChange={(event) => setDiscoverQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing && !event.repeat) void addManualModel(provider);
-            }}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid={`provider-model-add-${provider.id}`}
-            onClick={() => void addManualModel(provider)}
-          >
-            添加
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid={`provider-discover-${provider.id}`}
-            disabled={discoveringId === provider.id}
-            onClick={() => void discoverModels(provider)}
-          >
-            {discoveringId === provider.id ? '拉取中…' : '拉取模型'}
-          </Button>
-        </div>
-        {discovered.length > 0 ? (
-          <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
-            <span className="text-xs muted">发现的模型（点 + 添加）：</span>
-            {discovered.map((mid) => (
-              <button
-                key={mid}
-                type="button"
-                className="chip"
-                data-testid={`provider-discovered-add-${provider.id}-${mid}`}
-                onClick={() => void applyModels(provider, [...provider.models, mid])}
-              >
-                + {mid}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {provider.imageModels.length > 0 ? (
-          <div className="field-hint">生图模型：{provider.imageModels.join('、')}</div>
-        ) : null}
-      </div>
+      <ProviderSettingsCard key={provider.id} model={{ provider, toggleHidden, setDeleteTarget, oauthBusy, refreshCatalog, toast, oauthProvider, setOauthProvider, setOauthEvent, setOauthBusy, oauthOnly, keyVisible, keyInputs, setKeyInputs, setKeyVisible, saveKey, headersInputs, serializeHeaderLines, setHeadersInputs, saveHeaders, overrideInputs, setOverrideInputs, saveOverride, protocolInputs, setProtocolInputs, PROTOCOL_LABELS, saveProtocol, testingId, testProvider, result, applyModels, selectedProvider, discoverQuery, setDiscoverQuery, addManualModel, discoveringId, discoverModels, discovered }} />
     );
   };
 
@@ -804,6 +469,95 @@ export function SettingsPage(): ReactNode {
           <div id="settings-panel-models" role="tabpanel" aria-labelledby="settings-tab-models" hidden={tab !== 'models'}>
           <section className="card">
             <div className="card-header">
+              <span className="card-title">默认模型分配{draft ? ' · 尚未保存' : ''}</span>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="save-default-models"
+                disabled={savingDefaults || !catalog}
+                onClick={() => void saveDefaults()}
+              >
+                {savingDefaults ? '保存中…' : '保存配置'}
+              </Button>
+            </div>
+            <div
+              className="card-body"
+              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+            >
+              <div className="field">
+                <label className="field-label" htmlFor="model-chat">
+                  主力对话与写稿模型
+                </label>
+                <select
+                  id="model-chat"
+                  className="select"
+                  data-testid="default-chat-model"
+                  disabled={savingDefaults || !catalog}
+                  value={selectionValue(defaults.chat)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, chat: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">自动使用首个已配置模型</option>
+                  {unavailableSelection(defaults.chat)}
+                  {chatOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="field-hint">决定写稿、拆解等 AI 功能默认使用的模型。</div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="model-utility">
+                  编导分析 / 轻量改写 / 去 AI 味（可选）
+                </label>
+                <select
+                  id="model-utility"
+                  className="select"
+                  disabled={savingDefaults || !catalog}
+                  value={selectionValue(defaults.utility)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, utility: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">跟随主力模型</option>
+                  {unavailableSelection(defaults.utility)}
+                  {chatOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="field-hint">编导分析需要明确选择一个在线模型。选择跟随时，请先指定主力模型。发送前可核对接收方。</div>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="model-image">
+                  封面与配图模型（可选）
+                </label>
+                <select
+                  id="model-image"
+                  className="select"
+                  disabled={savingDefaults || !catalog}
+                  value={selectionValue(defaults.image)}
+                  onChange={(event) => {
+                    setDefaults({ ...defaults, image: parseSelectionValue(event.target.value) });
+                  }}
+                >
+                  <option value="">暂未配置</option>
+                  {imageOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="field-hint">用于生成封面与配图；未配置时不影响文本创作。</div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
               <span className="card-title">厂商与密钥</span>
               <span className="text-xs muted">
                 支持 DeepSeek、Gemini、OpenRouter、OpenAI 与任意兼容端点
@@ -813,12 +567,16 @@ export function SettingsPage(): ReactNode {
               <div className="providers-split" style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
                 <div className="creator-list" style={{ width: 230, flexShrink: 0 }}>
                   <div className="section-title">全部供应商</div>
+                  <input type="search" className="input" placeholder="查找供应商" aria-label="查找供应商"
+                    value={providerQuery} onChange={event=>searchProviders(event.target.value)} />
                   {([
                     ['OAuth 订阅', providers.filter((p) => p.supportsOAuth && p.configured && !p.hidden)],
                     ['已配置', providers.filter((p) => !p.supportsOAuth && p.configured && !p.hidden)],
                     ['待接入', providers.filter((p) => !p.configured && !p.hidden)],
                     ['已隐藏', providers.filter((p) => p.hidden)],
-                  ] as Array<[string, ProviderCardDto[]]>).map(([label, items]) =>
+                  ] as Array<[string, ProviderCardDto[]]>).map(([label,list]):[string,ProviderCardDto[]] =>
+                    [label,list.filter(p=>[p.id,p.name].join(' ').toLowerCase().includes(providerQuery.trim().toLowerCase()))]
+                  ).map(([label, items]) =>
                     items.length === 0 ? null : (
                       <div key={label}>
                         <div className="section-title">{label}</div>
@@ -894,92 +652,6 @@ export function SettingsPage(): ReactNode {
             </div>
           </section>
 
-          <section className="card">
-            <div className="card-header">
-              <span className="card-title">默认模型分配{draft ? ' · 尚未保存' : ''}</span>
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="save-default-models"
-                disabled={savingDefaults || !catalog}
-                onClick={() => void saveDefaults()}
-              >
-                {savingDefaults ? '保存中…' : '保存配置'}
-              </Button>
-            </div>
-            <div
-              className="card-body"
-              style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
-            >
-              <div className="field">
-                <label className="field-label" htmlFor="model-chat">
-                  主力对话与写稿模型
-                </label>
-                <select
-                  id="model-chat"
-                  className="select"
-                  data-testid="default-chat-model"
-                  disabled={savingDefaults || !catalog}
-                  value={selectionValue(defaults.chat)}
-                  onChange={(event) => {
-                    setDefaults({ ...defaults, chat: parseSelectionValue(event.target.value) });
-                  }}
-                >
-                  <option value="">自动使用首个已配置模型</option>
-                  {chatOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <div className="field-hint">决定写稿、拆解等 AI 功能默认使用的模型。</div>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="model-utility">
-                  轻量改写 / 去 AI 味模型（可选）
-                </label>
-                <select
-                  id="model-utility"
-                  className="select"
-                  disabled={savingDefaults || !catalog}
-                  value={selectionValue(defaults.utility)}
-                  onChange={(event) => {
-                    setDefaults({ ...defaults, utility: parseSelectionValue(event.target.value) });
-                  }}
-                >
-                  <option value="">跟随主力模型</option>
-                  {chatOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="model-image">
-                  封面与配图模型（可选）
-                </label>
-                <select
-                  id="model-image"
-                  className="select"
-                  disabled={savingDefaults || !catalog}
-                  value={selectionValue(defaults.image)}
-                  onChange={(event) => {
-                    setDefaults({ ...defaults, image: parseSelectionValue(event.target.value) });
-                  }}
-                >
-                  <option value="">暂未配置</option>
-                  {imageOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <div className="field-hint">用于生成封面与配图；未配置时不影响文本创作。</div>
-              </div>
-            </div>
-          </section>
-
           </div>
 
           <div id="settings-panel-tools" role="tabpanel" aria-labelledby="settings-tab-tools" hidden={tab !== 'tools'}>
@@ -1002,99 +674,7 @@ export function SettingsPage(): ReactNode {
       </div>
 
       {showCustom ? (
-        <Modal
-          title="添加自定义 OpenAI 兼容端点"
-          onClose={() => {
-            setShowCustom(false);
-          }}
-          footer={
-            <>
-              <Button variant="ghost" onClick={() => setShowCustom(false)}>
-                取消
-              </Button>
-              <Button
-                variant="primary"
-                disabled={savingCustom}
-                onClick={() => void addCustomProvider()}
-              >
-                {savingCustom ? '保存中…' : '添加端点'}
-              </Button>
-            </>
-          }
-        >
-          <div className="field">
-            <label className="field-label">名称</label>
-            <input
-              className="input"
-              aria-label="自定义端点名称" value={customName}
-              placeholder="如：我的中转站 / Ollama"
-              onChange={(event) => {
-                setCustomName(event.target.value);
-              }}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">Base URL</label>
-            <input
-              className="input"
-              aria-label="自定义端点地址" value={customBaseUrl}
-              placeholder="https://api.example.com/v1"
-              onChange={(event) => {
-                setCustomBaseUrl(event.target.value);
-              }}
-            />
-            <div className="field-hint">请核对端点支持的协议，且不要在地址中填写密钥。</div>
-          </div>
-          <div className="field">
-            <label className="field-label">API 协议</label>
-            <select
-              className="select"
-              data-testid="custom-provider-protocol"
-              aria-label="自定义端点协议" value={customProtocol}
-              onChange={(event) => setCustomProtocol(event.target.value)}
-            >
-              <option value="openai-completions">OpenAI 兼容</option>
-              <option value="anthropic-messages">Anthropic Messages</option>
-              <option value="google-generate">Google Gemini</option>
-              <option value="codex-responses">OpenAI Responses (Codex)</option>
-            </select>
-          </div>
-          <div className="field">
-            <label className="field-label">模型 ID（至少一个，逗号或换行分隔）</label>
-            <textarea
-              className="textarea"
-              rows={3}
-              aria-label="可用模型" value={customModels}
-              placeholder="deepseek-chat, qwen-max"
-              onChange={(event) => {
-                setCustomModels(event.target.value);
-              }}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">Headers（可选，每行一个 Name: Value）</label>
-            <textarea
-              className="textarea"
-              rows={2}
-              data-testid="custom-provider-headers"
-              aria-label="额外请求头" value={customHeaders}
-              placeholder="如 X-Custom-Flag: on"
-              onChange={(event) => setCustomHeaders(event.target.value)}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">API Key（可选，稍后也可填写）</label>
-            <input
-              className="input"
-              type="password"
-              aria-label="自定义密钥" value={customKey}
-              placeholder="sk-..."
-              onChange={(event) => {
-                setCustomKey(event.target.value);
-              }}
-            />
-          </div>
-        </Modal>
+        <AddModelProviderDialog model={{ setShowCustom, savingCustom, addCustomProvider, customName, setCustomName, customBaseUrl, setCustomBaseUrl, customProtocol, setCustomProtocol, customModels, setCustomModels, customHeaders, setCustomHeaders, customKey, setCustomKey }} />
       ) : null}
 
       {oauthProvider === null ? null : (

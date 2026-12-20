@@ -1,80 +1,50 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"mediadesk-go/internal/corpus"
 	"mediadesk-go/internal/store"
 )
 
-type NewsFeed struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	URL           string  `json:"url"`
-	Category      string  `json:"category"`
-	Enabled       bool    `json:"enabled"`
-	LastFetchedAt *string `json:"lastFetchedAt"`
-	LastError     *string `json:"lastError"`
-	CreatedAt     string  `json:"createdAt"`
-}
+type NewsFeed = store.NewsFeed
+
+const liveNewsItemFilter = store.LiveNewsItemFilter
 
 type NewsItem struct {
-	ID           string  `json:"id"`
-	FeedID       *string `json:"feedId"`
-	Title        string  `json:"title"`
-	URL          string  `json:"url"`
-	SourceName   string  `json:"sourceName"`
-	Summary      string  `json:"summary"`
-	Category     string  `json:"category"`
-	PublishedAt  string  `json:"publishedAt"`
-	FetchedAt    string  `json:"fetchedAt"`
-	IsBookmarked bool    `json:"isBookmarked"`
-	FirstSeenAt  *string `json:"firstSeenAt"`
-	LastSeenAt   *string `json:"lastSeenAt"`
-	AppearCount  int     `json:"appearCount"`
+	ID                string  `json:"id"`
+	FeedID            *string `json:"feedId"`
+	Title             string  `json:"title"`
+	URL               string  `json:"url"`
+	SourceName        string  `json:"sourceName"`
+	Summary           string  `json:"summary"`
+	Category          string  `json:"category"`
+	PublishedAt       string  `json:"publishedAt"`
+	FetchedAt         string  `json:"fetchedAt"`
+	IsBookmarked      bool    `json:"isBookmarked"`
+	FirstSeenAt       *string `json:"firstSeenAt"`
+	LastSeenAt        *string `json:"lastSeenAt"`
+	AppearCount       int     `json:"appearCount"`
+	EditorialPlatform string  `json:"editorialPlatform,omitempty"`
 }
-
-func scanNewsFeed(row interface{ Scan(dest ...any) error }) (NewsFeed, error) {
-	var f NewsFeed
-	var enabled int
-	var lastFetched, lastError sql.NullString
-	err := row.Scan(&f.ID, &f.Name, &f.URL, &f.Category, &enabled, &lastFetched, &lastError, &f.CreatedAt)
-	if err != nil {
-		return f, err
-	}
-	f.Enabled = enabled != 0
-	f.LastFetchedAt = scanNullableString(lastFetched)
-	f.LastError = scanNullableString(lastError)
-	return f, nil
-}
-
-const newsFeedColumns = `id, name, url, category, enabled, last_fetched_at, last_error, created_at`
 
 func (s *Server) getNewsFeed(id string) (NewsFeed, error) {
-	return scanNewsFeed(s.Store.DB.QueryRow(`SELECT `+newsFeedColumns+` FROM news_feeds WHERE id = ?`, id))
+	return s.Store.NewsFeed(id)
 }
 
-func (s *Server) handleNewsFeeds(w http.ResponseWriter) {
-	rows, err := s.Store.DB.Query(`SELECT ` + newsFeedColumns + ` FROM news_feeds ORDER BY created_at`)
+func (s *Server) handleNewsFeeds(ctx context.Context, w http.ResponseWriter) {
+	out, err := s.Store.NewsFeeds(ctx, false)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
-	}
-	defer rows.Close()
-	out := []NewsFeed{}
-	for rows.Next() {
-		f, err := scanNewsFeed(rows)
-		if err != nil {
-			s.writeErr(w, "ERR_DB", err.Error())
-			return
-		}
-		out = append(out, f)
 	}
 	writeOK(w, out)
 }
@@ -111,6 +81,10 @@ func (s *Server) handleNewsUpsertFeed(w http.ResponseWriter, args []json.RawMess
 		return
 	}
 	category := strFieldDef(obj, "category", "AI资讯")
+	if strings.HasPrefix(strings.ToLower(category), "hotspot-") || strings.HasPrefix(id, "hotspot-") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "榜单来源请在榜单趋势中管理。")
+		return
+	}
 	enabled := 1
 	if v, ok := obj["enabled"].(bool); ok && !v {
 		enabled = 0
@@ -149,6 +123,10 @@ func (s *Server) handleNewsDeleteFeed(w http.ResponseWriter, args []json.RawMess
 			id = strField(obj, "id")
 		}
 	}
+	if feed, err := s.getNewsFeed(id); err == nil && strings.HasPrefix(feed.Category, "hotspot-") {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "榜单来源可在榜单趋势中停用。")
+		return
+	}
 	if _, err := s.Store.DB.Exec(`DELETE FROM news_feeds WHERE id = ?`, id); err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -169,6 +147,7 @@ func scanNewsItem(row interface{ Scan(dest ...any) error }) (NewsItem, error) {
 	item.IsBookmarked = bookmarked != 0
 	item.FirstSeenAt = scanNullableString(firstSeen)
 	item.LastSeenAt = scanNullableString(lastSeen)
+	item.EditorialPlatform = corpus.PlatformOf(item.URL)
 	return item, nil
 }
 
@@ -183,11 +162,14 @@ func (s *Server) listNewsItems(filter map[string]any) ([]NewsItem, error) {
 		}
 	}
 	keyword := strings.ToLower(strings.TrimSpace(strField(filter, "keyword")))
-	query := `SELECT ` + newsItemColumns + ` FROM news_items WHERE 1=1`
+	query := `SELECT ` + newsItemColumns + ` FROM news_items WHERE ` + liveNewsItemFilter
 	var args []any
 	if category := strField(filter, "category"); category != "" {
 		query += ` AND category = ?`
 		args = append(args, category)
+	}
+	if filter["hotspotOnly"] == true {
+		query += " AND category LIKE 'hotspot-%'"
 	}
 	if filter["bookmarkedOnly"] == true {
 		query += ` AND is_bookmarked = 1`
@@ -223,6 +205,14 @@ func (s *Server) listNewsItems(filter map[string]any) ([]NewsItem, error) {
 
 func (s *Server) getNewsItem(id string) (NewsItem, error) {
 	return scanNewsItem(s.Store.DB.QueryRow(`SELECT `+newsItemColumns+` FROM news_items WHERE id = ?`, id))
+}
+
+func readEditorialNews(q todayReader, id string) (NewsItem, error) {
+	item, err := scanNewsItem(q.QueryRow(`SELECT `+newsItemColumns+` FROM news_items WHERE id=? AND `+liveNewsItemFilter, id))
+	if err == nil && item.EditorialPlatform == "" {
+		return item, errTodayPlatform
+	}
+	return item, err
 }
 
 func (s *Server) handleNewsItems(w http.ResponseWriter, args []json.RawMessage) {
@@ -382,155 +372,22 @@ func parseFeedDocument(data []byte) ([]parsedNewsEntry, error) {
 	return entries, nil
 }
 
-func (s *Server) handleNewsRefresh(w http.ResponseWriter, args []json.RawMessage) {
-	var only map[string]bool
-	if len(args) > 0 {
-		var ids []string
-		if json.Unmarshal(args[0], &ids) == nil && len(ids) > 0 {
-			only = map[string]bool{}
-			for _, id := range ids {
-				only[id] = true
-			}
-		} else if obj := argObject(args, 0); obj != nil {
-			if list, ok := obj["feedIds"].([]any); ok && len(list) > 0 {
-				only = map[string]bool{}
-				for _, v := range list {
-					if id, ok := v.(string); ok {
-						only[id] = true
-					}
-				}
-			}
-		}
-	}
-	rows, err := s.Store.DB.Query(`SELECT ` + newsFeedColumns + ` FROM news_feeds ORDER BY created_at`)
-	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	feeds := []NewsFeed{}
-	for rows.Next() {
-		f, err := scanNewsFeed(rows)
-		if err != nil {
-			rows.Close()
-			s.writeErr(w, "ERR_DB", err.Error())
-			return
-		}
-		// 热点源是 JSON/HTML 接口而非 RSS/Atom，由 hotspot.refresh 专管，这里不碰。
-		if strings.HasPrefix(f.Category, "hotspot-") {
-			continue
-		}
-		if only == nil && !f.Enabled {
-			continue
-		}
-		if only != nil && !only[f.ID] {
-			continue
-		}
-		feeds = append(feeds, f)
-	}
-	rows.Close()
-
-	client := &http.Client{Timeout: 15 * time.Second}
-	fetchedFeeds := 0
-	newItems := 0
-	failed := []map[string]any{}
-	now := store.NowISO()
-	fail := func(feed NewsFeed, msg string) {
-		_, _ = s.Store.DB.Exec(`UPDATE news_feeds SET last_error = ? WHERE id = ?`, msg, feed.ID)
-		failed = append(failed, map[string]any{"feedId": feed.ID, "name": feed.Name, "error": msg})
-	}
-	for _, feed := range feeds {
-		req, err := newsFeedRequest(feed.URL)
-		if err != nil {
-			fail(feed, err.Error())
-			continue
-		}
-		req.Header.Set("user-agent", "MediaDesk-Go/5.2 rss-refresh")
-		resp, err := client.Do(req)
-		if err != nil {
-			fail(feed, err.Error())
-			continue
-		}
-		data, readErr := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
-		resp.Body.Close()
-		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			msg := fmt.Sprintf("HTTP %d", resp.StatusCode)
-			if readErr != nil {
-				msg = readErr.Error()
-			}
-			fail(feed, msg)
-			continue
-		}
-		entries, parseErr := parseFeedDocument(data)
-		if parseErr != nil {
-			fail(feed, parseErr.Error())
-			continue
-		}
-		var saveErr error
-		for _, entry := range entries {
-			if entry.Title == "" {
-				continue
-			}
-			res, execErr := s.Store.DB.Exec(
-				`INSERT OR IGNORE INTO news_items (id, feed_id, title, url, source_name, summary, category, published_at, fetched_at, is_bookmarked, first_seen_at, last_seen_at, appear_count)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1)`,
-				newUUID(), feed.ID, entry.Title, entry.URL, feed.Name, entry.Summary, feed.Category, entry.PublishedAt, now, now, now)
-			if execErr != nil {
-				saveErr = execErr
-				break
-			}
-			if n, _ := res.RowsAffected(); n > 0 {
-				newItems++
-			} else {
-				_, saveErr = s.Store.DB.Exec(
-					`UPDATE news_items SET last_seen_at = ?, appear_count = appear_count + 1 WHERE url = ?`, now, entry.URL)
-				if saveErr != nil {
-					break
-				}
-			}
-		}
-		if saveErr != nil {
-			fail(feed, "部分资讯未能保存，请重试。")
-			continue
-		}
-		if _, err := s.Store.DB.Exec(`UPDATE news_feeds SET last_fetched_at = ?, last_error = '' WHERE id = ?`, now, feed.ID); err != nil {
-			fail(feed, "未能保存刷新状态，请重试。")
-			continue
-		}
-		fetchedFeeds++
-	}
-	writeOK(w, map[string]any{"fetchedFeeds": fetchedFeeds, "newItems": newItems, "failed": failed})
-}
-
 func (s *Server) handleNewsSendToTopic(w http.ResponseWriter, args []json.RawMessage) {
-	id := argString(args, 0)
-	item, err := s.getNewsItem(id)
+	link, err := s.useTodayPick("hotspot", argString(args, 0), false)
 	if err != nil {
-		s.writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
+		s.writeTodayActionError(w, err)
 		return
 	}
-	var existingID string
-	err = s.Store.DB.QueryRow(
-		`SELECT id FROM references_items WHERE source = 'news' AND source_item_id = ?`, item.URL).Scan(&existingID)
-	if err == nil {
-		writeOK(w, map[string]any{"referenceId": existingID})
-		return
-	}
-	refID := newUUID()
-	now := store.NowISO()
-	_, err = s.Store.DB.Exec(
-		`INSERT INTO references_items (id, account_id, source, source_item_id, url, title, author, published_at, observed_at, views, likes, comments, shares, fans, content_text, is_starred, deconstruct_json, platform, category, cover_url, duration_sec, collects, status, comment_analysis_json, deep_breakdown_json, created_at, updated_at)
-		 VALUES (?, NULL, 'news', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, 0, NULL, 'web', ?, NULL, NULL, NULL, 'active', NULL, NULL, ?, ?)`,
-		refID, item.URL, item.URL, item.Title, item.SourceName, item.PublishedAt, now, item.Summary, item.Category, now, now)
-	if err != nil {
-		s.writeErr(w, "ERR_DB", err.Error())
-		return
-	}
-	writeOK(w, map[string]any{"referenceId": refID})
+	writeOK(w, map[string]any{"referenceId": link.ReferenceID})
 }
 
 func (s *Server) handleNewsSendToShortCopy(w http.ResponseWriter, args []json.RawMessage) {
 	id := argString(args, 0)
-	item, err := s.getNewsItem(id)
+	item, err := readEditorialNews(s.Store.DB, id)
+	if errors.Is(err, errTodayPlatform) {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "这条资讯仅供浏览，不能据此新建文案项目。")
+		return
+	}
 	if err != nil {
 		s.writeErr(w, "ERR_NOT_FOUND", "资讯不存在。")
 		return

@@ -1,0 +1,140 @@
+@container cut (max-width:790px) {
+  .cc-studio {
+    grid-template-columns: minmax(0, 1fr) minmax(326px, 1fr);
+  }
+  .cc-source {
+    min-width: 190px;
+  }
+  .cc-history .btn {
+    padding-inline: 6px;
+  }
+  .cc-monitor-head {
+    padding: 8px 10px;
+  }
+  .cc-transport span {
+    display: none;
+  }
+}
+@container media-page (max-width:720px) {
+  .cc-desk {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 9px;
+  }
+  .cc-source,
+  .cc-history {
+    width: 100%;
+    max-width: none;
+    flex: 1 0 100%;
+  }
+  .cc-history {
+    justify-content: flex-start;
+  }
+  .cc-history .cc-status {
+    margin-right: auto;
+    white-space: normal;
+  }
+  .cc-studio {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-height: 0;
+  }
+  .cc-monitor {
+    height: clamp(410px, 90cqw, 475px);
+    flex: none;
+  }
+  .cc-editor {
+    height: clamp(440px, 65vh, 690px);
+    flex: none;
+  }
+  .cc-work {
+    flex: none;
+    overflow: visible;
+  }
+}
+@container media-page (max-width:720px) {
+  .cc-page .md-page-head {
+    padding: 12px;
+    align-items: start;
+    gap: 8px;
+  }
+  .cc-page .md-page-actions {
+    gap: 6px;
+  }
+  .cc-page .cc-tabs {
+    gap: 4px;
+    padding: 0 12px 10px;
+  }
+  .cc-page .cc-tabs .chip {
+    font-size: 12px;
+    padding-inline: 9px;
+  }
+  .cc-page .media-layout {
+    padding: 0 12px 14px;
+    display: flex;
+    flex-direction: column;
+    flex: none !important;
+    min-height: 0 !important;
+  }
+  .cc-page .media-main,
+  .cc-page .media-layout:not(.cc-single) .media-main {
+    overflow: visible;
+    min-height: auto;
+  }
+  .cc-page .media-side {
+    max-height: 165px;
+    overflow: auto;
+    flex: none;
+  }
+  .cc-page .media-tab-body {
+    padding: 12px;
+  }
+  .cc-page .media-tab-body .cue-table {
+    min-width: 0;
+    display: block;
+  }
+  .cc-page .cue-table thead {
+    display: none;
+  }
+  .cc-page .cue-table tbody,
+  .cc-page .cue-table tr {
+    display: block;
+    width: 100%;
+  }
+  .cc-page .cue-table tr {
+    padding: 7px 0;
+    border-bottom: 1px solid var(--md-line);
+  }
+  .cc-page .cue-table td {
+    display: inline-block;
+    width: auto;
+    max-width: 100%;
+    border: 0;
+    padding: 4px;
+  }
+  .cc-page .cue-table td:has(textarea) {
+    display: block;
+    width: 100%;
+  }
+  .cc-page .cue-input {
+    max-width: 108px;
+  }
+}
+@container cut (max-width:340px) {
+  .cc-pair {
+    grid-template-columns: 1fr;
+  }
+  .cc-clock {
+    font-size: 12px;
+  }
+  .cc-legend {
+    gap: 7px;
+  }
+  .cc-line-top .cc-jump {
+    font-size: 10px;
+  }
+  .cc-monitor {
+    height: 448px;
+  }
+}

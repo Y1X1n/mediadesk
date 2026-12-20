@@ -1,0 +1,343 @@
+@media (max-height: 810px) {
+  .pine {
+    .label {
+      margin-top: 14px;
+    }
+    .brand {
+      height: 60px;
+    }
+    .nav {
+      height: 38px;
+    }
+    header {
+      height: 57px;
+    }
+    .pagehead {
+      height: 82px;
+    }
+    .editor {
+      grid-template-rows: 60px minmax(0, 1fr);
+    }
+    .writing {
+      padding-top: 26px;
+    }
+    .intro {
+      padding: 23px 27px;
+    }
+    .intro h2 {
+      font-size: 30px;
+    }
+    .inside {
+      padding: 18px 26px;
+    }
+  }
+}
+@media (max-width: 1240px) {
+  .pine {
+    aside {
+      width: 180px;
+      padding-inline: 10px;
+    }
+    .brand {
+      font-size: 20px;
+    }
+    .columns,
+    .editor {
+      gap: 18px;
+    }
+    .editor {
+      row-gap: 0;
+    }
+    .content,
+    header,
+    .editor {
+      padding-inline: 22px;
+    }
+    .tabbar {
+      gap: 16px;
+    }
+    .intro h2 {
+      font-size: 30px;
+    }
+    .writing {
+      padding-inline: 34px;
+    }
+    .pagehead {
+      gap: 10px;
+    }
+    .pagehead h1 {
+      font-size: 28px;
+    }
+    .inside {
+      padding-inline: 24px;
+    }
+    .briefbody,
+    .briefs .brieftop {
+      padding-inline: 24px;
+    }
+  }
+}
+@media (max-width: 1080px) and (min-width: 741px) {
+  .pine {
+    aside {
+      width: 69px;
+      align-items: center;
+      padding: 0 8px 12px;
+    }
+    .brand span,
+    .nav span,
+    .team span,
+    .team > svg,
+    .nav b {
+      display: none;
+    }
+    .nav,
+    .brand,
+    .team {
+      justify-content: center;
+      padding: 0;
+      width: 44px;
+    }
+    .nav:last-child {
+      height: 43px;
+    }
+    .team {
+      height: 44px;
+    }
+    .label {
+      font-size: 0;
+      letter-spacing: 0;
+      margin: 10px 0;
+      border-bottom: 1px solid var(--line);
+      width: 100%;
+    }
+    .columns:not(.runs) {
+      grid-template-columns: 35% 1fr;
+    }
+    .context .tabbar {
+      gap: 12px;
+    }
+    .editor {
+      grid-template-columns: minmax(0, 1fr) 255px;
+    }
+    .choice {
+      gap: 8px;
+      padding-inline: 8px;
+    }
+    footer {
+      padding-inline: 12px;
+      gap: 4px;
+    }
+    .writing {
+      padding-inline: 24px;
+    }
+    .writing h2 {
+      font-size: 27px;
+    }
+    .toolbar {
+      padding-inline: 14px;
+      gap: 10px;
+    }
+    .toolbar i {
+      display: none;
+    }
+    .pagehead > span {
+      display: none;
+    }
+  }
+}
+@media (max-width: 740px) {
+  .pine {
+    height: 100dvh;
+    position: relative;
+    aside {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 215px;
+      z-index: 6;
+    }
+    &.menu-open aside {
+      display: flex;
+    }
+    .veil {
+      position: absolute;
+      inset: 0;
+      background: #142f2455;
+      z-index: 5;
+      display: block;
+      width: 100%;
+    }
+    header {
+      padding: 0 14px;
+      height: 54px;
+    }
+    .mobile-menu,
+    .backlink {
+      display: block;
+    }
+    .backlink {
+      padding: 12px 20px;
+      color: var(--accent);
+    }
+    .crumb > span,
+    .crumb > .icon,
+    .status,
+    .pagehead > span,
+    .pagehead > .flat {
+      display: none;
+    }
+    .crumb {
+      gap: 5px;
+    }
+    .crumb b {
+      white-space: nowrap;
+    }
+    .pagehead {
+      min-height: 75px;
+      height: auto;
+      gap: 7px;
+      flex-wrap: wrap;
+      padding: 13px 0;
+    }
+    .pagehead h1 {
+      font-size: 25px;
+    }
+    .button {
+      font-size: 13px;
+      padding: 0 11px;
+      gap: 4px;
+    }
+    .button svg {
+      display: none;
+    }
+    .content,
+    .editor {
+      padding: 0 14px 16px;
+    }
+    .columns,
+    .editor {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+    .columns:not(.runs) .feature,
+    .show-detail .choices {
+      display: none;
+    }
+    .columns:not(.runs) .choices,
+    .show-detail .columns:not(.runs) .feature {
+      flex: 1;
+    }
+    .show-detail .columns:not(.runs) .feature {
+      display: flex;
+    }
+    .runs .choices {
+      max-height: 26vh;
+      flex: none;
+    }
+    .runs .panel {
+      flex: 1;
+    }
+    .panel,
+    .form,
+    dialog {
+      padding: 16px;
+    }
+    .tabbar {
+      gap: 19px;
+      overflow-x: auto;
+    }
+    .intro,
+    .intro:has(.camera) {
+      padding: 19px;
+      min-height: auto;
+    }
+    .camera {
+      display: none;
+    }
+    .inside {
+      padding: 18px;
+    }
+    .intro h2,
+    .brieftop h2,
+    .writing h2 {
+      font-size: 24px;
+      line-height: 1.5;
+    }
+    footer {
+      height: 64px;
+      padding: 0 10px;
+      gap: 4px;
+    }
+    footer .primary {
+      font-size: 13px;
+      padding: 0 10px;
+    }
+    .progress {
+      height: 54px;
+      gap: 5px;
+      flex: none;
+    }
+    .step i {
+      width: 10px;
+      margin: 0 2px;
+    }
+    .actor {
+      gap: 4px;
+      font-size: 12px;
+    }
+    .paper,
+    .context {
+      flex: none;
+    }
+    .editor {
+      overflow: auto;
+    }
+    .editor .paper {
+      min-height: 62dvh;
+    }
+    .editor .paper:not(.briefs) {
+      height: 69dvh;
+    }
+    .writing {
+      padding: 19px 20px 12px;
+    }
+    .writing h2 {
+      margin: 7px 0 18px;
+    }
+    .writing textarea {
+      font-size: 17px;
+    }
+    .toolbar {
+      padding: 0 16px;
+      height: 46px;
+      gap: 10px;
+    }
+    .briefbody,
+    .briefs .brieftop {
+      padding: 18px;
+    }
+    .briefbody .angle {
+      padding: 14px;
+      gap: 10px;
+    }
+    .context {
+      padding-bottom: 15px;
+    }
+    .row {
+      gap: 6px;
+    }
+    #desk-actions {
+      gap: 5px;
+    }
+    .pair {
+      grid-template-columns: 1fr;
+    }
+    .briefs footer span {
+      font-size: 12px;
+    }
+  }
+}
