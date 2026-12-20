@@ -1,0 +1,84 @@
+.pine {
+  dialog:has(.worked-case) {
+    width: min(785px, 94vw);
+    padding: 24px clamp(16px, 3vw, 38px);
+  }
+  .worked-case nav,
+  .worked-case footer {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .worked-case nav button {
+    padding: 6px 10px;
+    border-radius: 7px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .worked-case nav button[aria-pressed='true'] {
+    background: var(--pale);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .worked-case footer {
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .case-copy {
+    margin: 16px 0 24px;
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+    line-height: 1.85;
+  }
+  .case-copy h3 {
+    font-size: 23px;
+    line-height: 1.55;
+    font-family: 'Songti SC', serif;
+    margin: 0 0 12px;
+  }
+  .case-copy h4 {
+    font-size: 17px;
+    margin: 8px 0;
+  }
+  .case-copy p {
+    margin: 9px 0;
+    font-size: 15px;
+  }
+  .case-copy p.prose {
+    font-size: 17px;
+    line-height: 1.95;
+  }
+  .case-copy b,
+  .case-copy small {
+    color: var(--accent);
+  }
+  .case-copy blockquote {
+    margin: 14px 0;
+    padding: 12px 18px;
+    background: var(--pale);
+    border-left: 3px solid var(--accent);
+    font-size: 16px;
+  }
+  .case-copy details,
+  .case-copy section {
+    border-top: 1px solid var(--line);
+    padding: 10px 0;
+  }
+  .case-copy summary {
+    color: var(--accent);
+    cursor: pointer;
+  }
+}
+@media (max-width: 740px) {
+  .pine .worked-case nav button {
+    padding: 5px 6px;
+    font-size: 13px;
+  }
+  .pine .case-copy h3 {
+    font-size: 20px;
+  }
+}

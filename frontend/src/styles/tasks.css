@@ -1,0 +1,113 @@
+[data-testid='page-tasks'].tasks-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+[data-testid='page-tasks'] .tasks-canvas {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 4px 24px 24px;
+}
+[data-testid='page-tasks'] .tasks-table {
+  overflow: auto;
+  margin-top: 10px;
+}
+[data-testid='page-tasks'] .tasks-table .cue-table {
+  min-width: 640px;
+}
+[data-testid='page-tasks'] .task-type {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+[data-testid='page-tasks'] .task-id {
+  display: block;
+  overflow-wrap: anywhere;
+}
+[data-testid='page-tasks'] .task-progress {
+  display: block;
+  width: 90px;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: var(--md-radius-pill);
+  background: var(--md-surface-soft);
+  overflow: hidden;
+}
+[data-testid='page-tasks'] .task-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--md-radius-pill);
+  background: linear-gradient(90deg, var(--md-spark), var(--md-spark-deep));
+}
+[data-testid='page-tasks'] .task-note {
+  max-width: 260px;
+  color: var(--md-sub);
+  overflow-wrap: anywhere;
+}
+[data-testid='page-tasks'] .task-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+[data-testid='page-tasks'] .tasks-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+[data-testid='page-tasks'] .task-source {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+  background: var(--md-surface-2);
+  overflow-wrap: anywhere;
+}
+[data-testid='page-tasks'] .task-source-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+[data-testid='page-tasks'] .task-source-name {
+  font-weight: 600;
+  font-size: var(--text-sm);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-testid='page-tasks'] .task-source-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+@media (max-width: 640px) {
+  [data-testid='page-tasks'] .tasks-canvas {
+    padding-inline: 14px;
+  }
+}
+.task-create {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+  margin-bottom: var(--md-space-3);
+}
+.task-create-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--md-space-3);
+}
+.task-create-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--md-sub);
+}
+.task-create-field .input,
+.task-create-field .select {
+  height: 32px;
+}

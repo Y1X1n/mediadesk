@@ -119,43 +119,6 @@ func (s *Server) writeProjectMeta(p projectRow) error {
 	return os.Rename(tmp, filepath.Join(dir, "project.json"))
 }
 
-func (s *Server) createProjectInternal(input map[string]any) (Project, error) {
-	title := strings.TrimSpace(strField(input, "title"))
-	if title == "" {
-		return Project{}, fmt.Errorf("项目标题不能为空")
-	}
-	now := store.NowISO()
-	id := newUUID()
-	folderRel := buildProjectFolderName(id, title, time.Now())
-	p := projectRow{platform: strFieldDef(input, "platform", "douyin"),
-		originMode: strFieldDef(input, "originMode", "manual"),
-		copyStep:   strFieldDef(input, "copyStep", "input")}
-	p.ID, p.Title, p.Stage, p.Goal = id, title, "idea", strField(input, "goal")
-	p.FolderRelPath = folderRel
-	p.AccountID = optStringPtr(input, "accountId")
-	p.SourceRefID = optStringPtr(input, "sourceRefId")
-	p.SourceAngleID = optStringPtr(input, "sourceAngleId")
-	p.Tags = strSliceField(input, "tags")
-	p.CreatedAt, p.UpdatedAt = now, now
-	if err := s.writeProjectMeta(p); err != nil {
-		return Project{}, err
-	}
-	dir, _ := s.projectDir(folderRel)
-	scriptPath := filepath.Join(dir, "script.md")
-	if _, err := os.Stat(scriptPath); os.IsNotExist(err) {
-		_ = os.WriteFile(scriptPath, nil, 0o644)
-	}
-	_, err := s.Store.DB.Exec(
-		`INSERT INTO projects (id, account_id, title, stage, goal, folder_rel_path, source_ref_id, source_angle_id, tags_json, script_updated_at, platform, origin_mode, copy_step, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
-		p.ID, p.AccountID, p.Title, p.Stage, p.Goal, p.FolderRelPath, p.SourceRefID, p.SourceAngleID,
-		marshalStringArray(p.Tags), p.platform, p.originMode, p.copyStep, now, now)
-	if err != nil {
-		return Project{}, err
-	}
-	return s.withCharCount(p), nil
-}
-
 func strFieldDef(obj map[string]any, key, def string) string {
 	if v := strField(obj, key); v != "" {
 		return v
@@ -378,7 +341,7 @@ func (s *Server) writeVersionFile(folderRel, origin, label, content string) (map
 	}
 	entries, _ := os.ReadDir(versionsDir)
 	maxIndex := 0
-	re := regexp.MustCompile(`^(\d{3})_`)
+	re := regexp.MustCompile(`^(\d{3,})_`)
 	for _, e := range entries {
 		if m := re.FindStringSubmatch(e.Name()); m != nil {
 			var n int
@@ -407,7 +370,12 @@ func (s *Server) writeVersionFile(folderRel, origin, label, content string) (map
 }
 
 func (s *Server) insertVersionRow(projectID string, version map[string]any) error {
-	_, err := s.Store.DB.Exec(
+	return insertVersionRow(s.Store.DB, projectID, version)
+}
+func insertVersionRow(db interface {
+	Exec(string, ...any) (sql.Result, error)
+}, projectID string, version map[string]any) error {
+	_, err := db.Exec(
 		`INSERT INTO script_versions (id, project_id, origin, label, rel_path, char_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		newUUID(), projectID, version["origin"], version["label"], version["relPath"],
 		version["charCount"], version["createdAt"])
@@ -438,8 +406,11 @@ func (s *Server) lastVersionAgeMs(folderRel string) int64 {
 // A copy action may have spent minutes waiting for a model. Compare exact
 // content, not the timestamp tolerance used for ordinary editor saves.
 type copyWriteGuard struct {
+	commit      func(*sql.Tx) error
 	source      string
+	revision    string
 	backup      bool
+	backupLabel string
 	strictTime  bool
 	restorePath string
 }
@@ -456,7 +427,23 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 		return nil, err
 	}
 	scriptPath := filepath.Join(dir, "script.md")
-	currentUpdated := fileUpdatedISO(scriptPath)
+	current, err := s.masterScriptLocked(projectID, p.FolderRelPath)
+	if err != nil {
+		return nil, err
+	}
+	if len(guard) == 0 || guard[0].commit == nil {
+		var linked int
+		if err := s.Store.DB.QueryRow("SELECT count(*) FROM editorial_projects WHERE project_id=?", projectID).Scan(&linked); err != nil {
+			return nil, err
+		}
+		if linked > 0 && (origin != "human" && origin != "" || len(guard) == 0 || guard[0].revision == "") {
+			return nil, fmt.Errorf("已进入编导工作台，请核对主稿后再保存")
+		}
+	}
+	currentUpdated := current.UpdatedAt
+	if len(guard) > 0 && guard[0].revision != "" && guard[0].revision != current.Revision {
+		return nil, errCopyChanged
+	}
 	if len(guard) > 0 && guard[0].strictTime && strPtrValue(currentUpdated) != strPtrValue(expectedUpdatedAt) {
 		return nil, errCopyChanged
 	}
@@ -489,12 +476,9 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 			label = "AI 生成"
 		}
 	}
-	previous, _, readErr := s.readScriptContent(p.FolderRelPath)
+	previous := current.Text
 	var backup map[string]any
 	if len(guard) > 0 {
-		if readErr != nil {
-			return nil, readErr
-		}
 		if previous != guard[0].source {
 			return nil, errCopyChanged
 		}
@@ -508,6 +492,9 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 		}
 		if guard[0].backup || (guard[0].restorePath != "" && previous != content) {
 			backupLabel := "合规修复前备份"
+			if guard[0].backupLabel != "" {
+				backupLabel = guard[0].backupLabel
+			}
 			if guard[0].restorePath != "" {
 				backupLabel = "恢复历史前备份"
 			}
@@ -546,19 +533,32 @@ func (s *Server) saveScriptInternal(projectID, content, origin, label string, fo
 	if err := os.Rename(tmp, scriptPath); err != nil {
 		return nil, err
 	}
-	updatedAt := fileUpdatedISO(scriptPath)
+	s.advanceScriptLocked(projectID)
+
+	persisted, err := s.masterScriptLocked(projectID, p.FolderRelPath)
+	if err != nil {
+		return nil, err
+	}
+	updatedAt := persisted.UpdatedAt
 	if updatedAt == nil {
 		nowStr := store.NowISO()
 		updatedAt = &nowStr
 	}
-	if version != nil {
-		s.insertVersionRow(projectID, version)
+	if err = s.commitScriptIndex(projectID, *updatedAt, version, changed, guard); err != nil {
+		if data, e := os.ReadFile(scriptPath); e == nil && string(data) == content {
+			if e = os.WriteFile(tmp, []byte(previous), 0o644); e == nil {
+				e = os.Rename(tmp, scriptPath)
+			}
+			if e != nil {
+				return nil, fmt.Errorf("保存失败，请从历史备份恢复原稿：%w", err)
+			}
+		}
+		return nil, err
 	}
-	_, _ = s.Store.DB.Exec(`UPDATE projects SET script_updated_at = ?, updated_at = ? WHERE id = ?`,
-		*updatedAt, store.NowISO(), projectID)
 	result := map[string]any{
 		"saved":     true,
 		"updatedAt": updatedAt,
+		"revision":  persisted.Revision,
 		"charCount": jsCharCount(content),
 	}
 	if backup != nil {
@@ -585,13 +585,13 @@ func (s *Server) handleScriptRead(w http.ResponseWriter, args []json.RawMessage)
 		s.writeErr(w, "ERR_NOT_FOUND", "项目不存在。")
 		return
 	}
-	content, updatedAt, err := s.readScriptContent(p.FolderRelPath)
+	current, err := s.readMasterScript(p.ID, p.FolderRelPath)
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
-		"content": content, "updatedAt": updatedAt, "charCount": jsCharCount(content),
+		"content": current.Text, "updatedAt": current.UpdatedAt, "charCount": jsCharCount(current.Text), "revision": current.Revision,
 	})
 }
 
@@ -612,8 +612,13 @@ func (s *Server) handleScriptSave(w http.ResponseWriter, args []json.RawMessage)
 		expected = &v
 	}
 	var guard []copyWriteGuard
-	if source, ok := req["expectedContent"].(string); ok {
-		guard = append(guard, copyWriteGuard{source: source, strictTime: true})
+	source, hasSource := req["expectedContent"].(string)
+	if !hasSource && strField(req, "expectedRevision") != "" {
+		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请同时提供所核对的主稿内容。")
+		return
+	}
+	if hasSource {
+		guard = append(guard, copyWriteGuard{source: source, strictTime: true, revision: strField(req, "expectedRevision"), backup: req["preserveBefore"] == true, backupLabel: "覆盖前的主稿"})
 	}
 	result, err := s.saveScriptInternal(id, strField(req, "content"), strField(req, "origin"),
 		strField(req, "label"), req["forceSnapshot"] == true, expected, guard...)
@@ -728,6 +733,7 @@ func (s *Server) handleScriptApplyVersion(w http.ResponseWriter, args []json.Raw
 		}
 		guard[0].restorePath = path
 		guard[0].strictTime = true
+		guard[0].revision = strField(preview, "revision")
 	}
 	result, err := s.saveScriptInternal(id, string(data), "human", "应用历史版本", true, currentUpdated, guard...)
 	if err == errCopyChanged {

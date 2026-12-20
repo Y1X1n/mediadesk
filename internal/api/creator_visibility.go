@@ -11,7 +11,7 @@ import (
 
 // These local settings are only display/exclusion flags.  They deliberately do
 // not modify the creator, imported rows, collection schedule, or saved reports.
-const creatorHiddenKey = "benchmark.hidden.creator."
+const creatorHiddenKey = store.CreatorHiddenKey
 const workHiddenKey = "benchmark.hidden.work."
 
 func (s *Server) handleCreatorsSetHidden(w http.ResponseWriter, args []json.RawMessage) {
@@ -51,7 +51,14 @@ func (s *Server) handleCreatorsSetHidden(w http.ResponseWriter, args []json.RawM
 		_, err = tx.Exec(`DELETE FROM settings WHERE key=?`, key)
 	}
 	if err == nil {
-		err = tx.Commit()
+		if !hidden && workID == "" {
+			_, err = tx.Exec(`INSERT OR IGNORE INTO settings(key,value_json,updated_at)
+				SELECT ?, 'true', ? FROM tracked_creators WHERE id=? AND `+store.CreatorNeedsSelection,
+				store.CreatorSelectedKey+id, store.NowISO(), id)
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
 	}
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
@@ -61,7 +68,7 @@ func (s *Server) handleCreatorsSetHidden(w http.ResponseWriter, args []json.RawM
 }
 
 func (s *Server) hiddenCreators() (map[string]bool, error) {
-	rows, err := s.Store.DB.Query(`SELECT id FROM tracked_creators WHERE EXISTS (SELECT 1 FROM settings WHERE key=?||tracked_creators.id)`, creatorHiddenKey)
+	rows, err := s.Store.DB.Query(`SELECT id FROM tracked_creators WHERE NOT (` + store.CreatorCanCollect + `)`)
 	if err != nil {
 		return nil, err
 	}

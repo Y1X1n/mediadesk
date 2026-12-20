@@ -31,6 +31,7 @@ type frameworkPreview struct {
 	Expires     time.Time            `json:"expiresAt"`
 	base        string
 	stamp       *string
+	revision    string
 	facts       map[string]string
 	project     Project
 	framework   CopyFramework
@@ -112,11 +113,11 @@ func (s *Server) checkFrameworkSource(p *frameworkPreview) error {
 }
 
 func (s *Server) checkFrameworkDisk(p *frameworkPreview) error {
-	text, stamp, err := s.readScriptContent(p.project.FolderRelPath)
+	master, err := s.masterScriptLocked(p.ProjectID, p.project.FolderRelPath)
 	if err != nil {
 		return err
 	}
-	if text != p.base || !reflect.DeepEqual(stamp, p.stamp) {
+	if master.Text != p.base || !reflect.DeepEqual(master.UpdatedAt, p.stamp) || (p.revision != "" && master.Revision != p.revision) {
 		return errFrameworkConflict
 	}
 	return nil
@@ -145,6 +146,7 @@ func (s *Server) handleFrameworkApply(w http.ResponseWriter, args []json.RawMess
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
+	s.advanceScriptLocked(id)
 	delete(s.frameworkRuns.previews, id)
 	writeOK(w, map[string]any{"saved": true, "projectId": id, "choice": int(chosen), "backup": preview.HadScript})
 }

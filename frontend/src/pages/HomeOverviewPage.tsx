@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AnalyticsOverviewDto, ChannelAccountDto, TodayPicksDto } from '../shared/types';
+import type {
+  AnalyticsOverviewDto,
+  ChannelAccountDto,
+  ResearchOverviewDto,
+  TodayPicksDto,
+} from '../shared/types';
 import { CHANNEL_PLATFORM_LABELS, STAGE_LABELS, formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
 import { ChannelConnectModal } from '../components/ChannelConnectModal';
@@ -12,7 +17,12 @@ import { Icon } from '../components/Icons';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage, unwrap } from '../lib/api';
 import { TodayPicksPanel } from '../components/TodayPicksPanel';
+import { WorkflowRail } from '../components/WorkflowRail';
+import { StatTile } from '../components/ui/StatTile';
+import { ResearchPanels } from '../features/overview/ResearchPanels';
+import { DuplicatePanel } from '../features/overview/DuplicatePanel';
 import '../styles/dashboard.css';
+import '../styles/dashboard-kit.css';
 
 type MetricKey = 'followers' | 'reads' | 'plays' | 'new_followers';
 
@@ -100,6 +110,35 @@ export function HomeOverviewPage(): ReactNode {
     };
   }, [loadPicks]);
 
+  const [research, setResearch] = useState<ResearchOverviewDto | null>(null);
+  const [researchError, setResearchError] = useState(false);
+  const [researchLoading, setResearchLoading] = useState(true);
+  const researchSeq = useRef(0);
+
+  const loadResearch = useCallback(async () => {
+    const request = ++researchSeq.current;
+    setResearchLoading(true);
+    setResearchError(false);
+    try {
+      const result = await unwrap(window.mediadesk.analytics.researchOverview());
+      if (request === researchSeq.current) setResearch(result);
+    } catch {
+      if (request === researchSeq.current) {
+        setResearchError(true);
+        setResearch(null);
+      }
+    } finally {
+      if (request === researchSeq.current) setResearchLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadResearch();
+    return () => {
+      researchSeq.current++;
+    };
+  }, [loadResearch]);
+
   const refreshPortal = useCallback(async () => {
     const request = ++portalSeq.current;
     try {
@@ -154,52 +193,23 @@ export function HomeOverviewPage(): ReactNode {
     day: 'numeric',
     weekday: 'long',
   });
-  const metrics = [
-    {
-      label: '总粉丝',
-      value: formatNumber(overview?.totalFollowers ?? null),
-      hint: channels.length ? '全渠道粉丝汇总' : '添加渠道账号',
-      icon: 'users',
-      page: 'selfmedia',
-    },
-    {
-      label: '渠道账号',
-      value: overview === null ? '—' : formatNumber(channels.length),
-      hint: '覆盖 ' + connectedPlatforms.size + ' 个平台',
-      icon: 'profile',
-      page: 'selfmedia',
-    },
-    {
-      label: '累计播放',
-      value: plays.length ? formatNumber(plays.reduce((a, b) => a + b, 0)) : '—',
-      hint: '各渠道作品播放',
-      icon: 'film',
-      page: 'selfmedia',
-    },
-    {
-      label: '创作项目',
-      value: formatNumber(visibleProjects.length),
-      hint: '查看项目工作台',
-      icon: 'folder',
-      page: 'workspace',
-    },
-    {
-      label: '今日候选',
-      value: picks === null && !picksError ? '…' : formatNumber(candidateCount),
-      hint: '查看今日值得跟',
-      icon: 'radar',
-      page: 'discover',
-    },
-  ] as const;
+  const rc = research?.counts;
+  const tileValue = (value: number | undefined): string =>
+    value === undefined ? (researchLoading ? '…' : '—') : formatNumber(value);
+  const focusCandidates = (): void => {
+    const target = document.getElementById('overview-candidates');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center' });
+  };
 
   return (
     <div data-testid="page-home" className="overview-page">
       <PageHeader
         title="数据总览"
-        subtitle={date + ' · 渠道表现与创作进度'}
+        subtitle={date}
         actions={
           <>
-            <Button variant="secondary" onClick={() => setPage('selfmedia')}>
+            <Button variant="secondary" onClick={() => setPage('discover')}>
               <Icon name="chart" size={16} />
               导入数据
             </Button>
@@ -212,35 +222,61 @@ export function HomeOverviewPage(): ReactNode {
       />
       <div className="page-canvas overview-canvas">
         <div className="overview-content">
-          <div className="overview-metrics">
-            {metrics.map(({ label, value, hint, icon, page }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => {
-                  if (page !== 'discover') {
-                    setPage(page);
-                    return;
-                  }
-                  const target = document.getElementById('overview-candidates');
-                  target?.focus({ preventScroll: true });
-                  target?.scrollIntoView({ block: 'center' });
-                }}
-                className="overview-metric"
-              >
-                <span className="metric-label">
-                  <Icon name={icon} size={16} />
-                  {label}
-                </span>
-                <strong className="tabular-nums">
-                  {loading && page === 'selfmedia' ? '…' : value}
-                </strong>
-                <span className="metric-link">
-                  {overviewError && page === 'selfmedia' ? '数据读取失败' : hint}{' '}
-                  <Icon name="chevron-right" size={13} />
-                </span>
-              </button>
-            ))}
+          <div className="overview-jump">
+            <button onClick={() => setPage('sources')}><Icon name="pulse"/>数据抓取</button>
+            <button onClick={() => setPage('tasks')}><Icon name="tasks"/>采集任务</button>
+            <button onClick={() => setPage('selfmedia')}><Icon name="chart"/>账号面板</button>
+            <button onClick={() => setPage('creators')}><Icon name="users"/>对标管理</button>
+            <button onClick={() => setPage('news')}><Icon name="radar"/>榜单趋势</button>
+          </div>
+          <details className="data-steps"><summary>查看研究步骤</summary><WorkflowRail /></details>
+          <div className="stat-grid" aria-label="研究关键指标">
+            <StatTile
+              label="对标账号"
+              icon="users"
+              tone="accent"
+              value={tileValue(rc?.creators)}
+              hint="对标账号与分类"
+              onClick={() => setPage('creators')}
+            />
+            <StatTile
+              label="采集作品"
+              icon="film"
+              value={tileValue(rc?.creatorWorks)}
+              hint={rc ? `自有渠道 ${formatNumber(rc.channelWorks)} 条` : '作品发现'}
+              onClick={() => setPage('discover')}
+            />
+            <StatTile
+              label="参考素材"
+              icon="folder"
+              value={tileValue(rc?.references)}
+              hint={rc ? `已拆解 ${formatNumber(rc.analyzed)} 条` : '素材池'}
+              onClick={() => setPage('discover')}
+            />
+            <StatTile
+              label="已拆解"
+              icon="spark"
+              tone="ok"
+              value={tileValue(rc?.analyzed)}
+              hint="轻拆与深拆"
+              onClick={() => setPage('breakdown')}
+            />
+            <StatTile
+              label="待拆解"
+              icon="clock"
+              tone={rc && rc.pending > 0 ? 'warn' : 'default'}
+              value={tileValue(rc?.pending)}
+              hint="等待 AI 拆解"
+              onClick={() => setPage('discover')}
+            />
+            <StatTile
+              label="今日候选"
+              icon="radar"
+              tone="accent"
+              value={picks === null && !picksError ? '…' : formatNumber(candidateCount)}
+              hint="查看候选内容"
+              onClick={focusCandidates}
+            />
           </div>
           <div className="overview-analysis">
             <section className="bento-card trend-card">
@@ -297,29 +333,29 @@ export function HomeOverviewPage(): ReactNode {
               ) : (
                 <div className="overview-placeholder">
                   <svg viewBox="0 0 110 60" width="108" height="59" aria-hidden="true" fill="none">
-                    <path d="M4 45H105" stroke="#c6d1c7" strokeDasharray="3 4" />
+                    <path d="M4 45H105" stroke="var(--il-43)" strokeDasharray="3 4" />
                     <g transform="translate(32,2) rotate(-10,22,26)">
-                      <rect x="-8" y="4" width="43" height="46" rx="7" fill="#cfe7c9" />
+                      <rect x="-8" y="4" width="43" height="46" rx="7" fill="var(--il-44)" />
                       <rect
                         x="2"
                         width="44"
                         height="52"
                         rx="7"
                         fill="white"
-                        stroke="#5c876b"
+                        stroke="var(--il-45)"
                         strokeWidth="1.5"
                       />
                       <path
                         d="M12 12h17M12 20h24M12 28h20M12 36h12"
-                        stroke="#638c73"
+                        stroke="var(--il-46)"
                         strokeWidth="2"
                         strokeLinecap="round"
                       />
                     </g>
-                    <circle cx="76" cy="39" r="13" fill="#ceef83" stroke="#285343" />
+                    <circle cx="76" cy="39" r="13" fill="var(--il-47)" stroke="var(--il-48)" />
                     <path
                       d="M76 45V33m-5 5 5-5 5 5"
-                      stroke="#234833"
+                      stroke="var(--il-49)"
                       strokeWidth="2"
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -341,9 +377,20 @@ export function HomeOverviewPage(): ReactNode {
               }
             />
           </div>
+          <ResearchPanels
+            data={research}
+            loading={researchLoading}
+            error={researchError}
+            onRetry={() => void loadResearch()}
+          />
+          <DuplicatePanel />
           <div className="overview-channels-head">
             <h2 className="card-title">渠道矩阵</h2>
-            <span>{platforms.length} 个平台</span>
+            <span>
+              {platforms.length} 个平台 · 总粉丝{' '}
+              {overviewError ? '读取失败' : formatNumber(overview?.totalFollowers ?? null)} · 累计播放{' '}
+              {plays.length ? formatNumber(plays.reduce((a, b) => a + b, 0)) : '—'}
+            </span>
             <Button variant="ghost" size="sm" onClick={() => setPage('selfmedia')}>
               管理账号数据 <Icon name="arrow-right" />
             </Button>

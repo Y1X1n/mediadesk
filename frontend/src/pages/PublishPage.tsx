@@ -1,87 +1,36 @@
-import '../styles/workflows.css';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Icon } from '../components/Icons';
+import { PageHeader } from '../components/PageHeader';
+import { Button } from '../components/ui/Button';
+import { useToast } from '../components/ui/Toast';
+import { errorMessage, unwrap } from '../lib/api';
 import type {
   MediaAssetDto,
   PlatformDto,
   PlatformExportResultDto,
   PublishRecordDto,
-  PublishVideoPrepareDto,
-  PublishVideoInventoryDto,
   ReviewAnalysisDto,
   WechatExportDto,
   WechatInfoDto,
   WechatRenderDto,
-  WechatThemeDto,
+  WechatThemeDto
 } from '../shared/types';
-import { formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
-import { PageHeader } from '../components/PageHeader';
-import { Button } from '../components/ui/Button';
-import { EmptyState } from '../components/ui/EmptyState';
-import { Modal } from '../components/ui/Modal';
-import { Icon } from '../components/Icons';
-import { useToast } from '../components/ui/Toast';
-import { errorMessage, unwrap } from '../lib/api';
-import { applyTitleFormula, formulasForPlatform } from '../lib/titleFormulas';
-import { MaitianExportPanel } from '../components/publish/MaitianExportPanel';
-import { EpisodeReviewsPanel } from '../components/publish/EpisodeReviewsPanel';
-
-type PublishTab = 'wechat' | 'platform' | 'review';
-
-interface MetricsForm {
-  views: string;
-  likes: string;
-  favorites: string;
-  comments: string;
-  shares: string;
-  followersGained: string;
-}
-
-const EMPTY_METRICS: MetricsForm = {
-  views: '',
-  likes: '',
-  favorites: '',
-  comments: '',
-  shares: '',
-  followersGained: '',
-};
-
-function toNumberOrUndefined(value: string): number | undefined {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return undefined;
-  }
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : undefined;
-}
-
-function publicationTime(input?: string | null): string {
-  const original = input ? new Date(input) : new Date();
-  if (!Number.isFinite(original.getTime())) return '';
-  return new Date(original.getTime() - original.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-}
-
-function validPostLink(value: string): boolean {
-  if (!value.trim()) return true;
-  try {
-    const url = new URL(value.trim());
-    return ['https:', 'http:'].includes(url.protocol) && !!url.hostname;
-  } catch {
-    return false;
-  }
-}
-
-function metricsToForm(record: PublishRecordDto): MetricsForm {
-  return {
-    views: record.metrics.views?.toString() ?? '',
-    likes: record.metrics.likes?.toString() ?? '',
-    favorites: record.metrics.favorites?.toString() ?? '',
-    comments: record.metrics.comments?.toString() ?? '',
-    shares: record.metrics.shares?.toString() ?? '',
-    followersGained: record.metrics.followersGained?.toString() ?? '',
-  };
-}
+import '../styles/workflows.css';
+import { MarkPublishedDialog } from '../features/publishing/MarkPublishedDialog';
+import { PlatformPublishingPanel } from '../features/publishing/PlatformPublishingPanel';
+import { PublicationFollowUp } from '../features/review/PublicationFollowUp';
+import type { MetricsForm, PublishTab } from '../features/publishing/publicationPolicy';
+import { EMPTY_METRICS, metricsToForm, publicationPreflight, publicationTime, toNumberOrUndefined, validPostLink } from '../features/publishing/publicationPolicy';
+import { PublicationPreflightCard } from '../features/publishing/PublicationPreflightCard';
+import { PublicationProjectPicker } from '../features/publishing/PublicationProjectPicker';
+import { PublicationRecordDialog } from '../features/publishing/PublicationRecordDialog';
+import { PublicationReviewPanel } from '../features/review/PublicationReviewPanel';
+import { PublicationTabs } from '../features/publishing/PublicationTabs';
+import { usePublicationFollowUp } from '../features/review/usePublicationFollowUp';
+import { usePublicationVideo } from '../features/publishing/usePublicationVideo';
+import { WechatPublishingPanel } from '../features/publishing/WechatPublishingPanel';
 
 export function PublishPage({ mode = 'full' }: { mode?: 'full' | 'wechat' }): ReactNode {
   const { activeProjectId, activeAccountId, info } = useApp();
@@ -105,7 +54,10 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
   const [recordError, setRecordError] = useState('');
   const toast = useToast();
 
-  const [tab, setTab] = useState<PublishTab>('wechat');
+  const { handoff, setHandoff } = useApp();
+  const reviewEntry = mode === 'full' && handoff?.projectId === selectedId && handoff.route === 'review' ? handoff : null;
+  const [tab, setTab] = useState<PublishTab>(reviewEntry ? 'review' : 'wechat');
+  useEffect(() => { if (reviewEntry) setHandoff(null); }, [reviewEntry, setHandoff]);
   const [themes, setThemes] = useState<WechatThemeDto[]>([]);
   const [themeId, setThemeId] = useState('ink');
   const [wechatTitle, setWechatTitle] = useState('');
@@ -123,12 +75,7 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
   const [platforms, setPlatforms] = useState<PlatformDto[]>([]);
   const [platformId, setPlatformId] = useState('douyin');
   const [platformResult, setPlatformResult] = useState<(PlatformExportResultDto & { source: string }) | null>(null);
-  const [videoInventory, setVideoInventory] = useState<PublishVideoInventoryDto | null>(null);
-  const [publishVideo, setPublishVideo] = useState<PublishVideoPrepareDto | null>(null);
-  const [videoCovers, setVideoCovers] = useState<{ vertical: string; horizontal: string }>({
-    vertical: '',
-    horizontal: '',
-  });
+
   const [publishModal, setPublishModal] = useState<{
     recordId: string;
     url: string;
@@ -136,7 +83,7 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
   } | null>(null);
 
   const [records, setRecords] = useState<PublishRecordDto[]>([]);
-  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(reviewEntry?.recordId ?? null);
   const [metricsForm, setMetricsForm] = useState<MetricsForm>(EMPTY_METRICS);
   const [recordNotes, setRecordNotes] = useState('');
   const [analysis, setAnalysis] = useState<ReviewAnalysisDto | null>(null);
@@ -258,155 +205,10 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
     }
   };
 
-  const preflight = ((): Array<{ key: string; label: string; status: 'ok' | 'warn' | 'none'; hint: string }> => {
-    const platformWindows: Record<string, { label: string; hours: [number, number][] }> = {
-      douyin: { label: '抖音', hours: [[12, 13], [19, 21]] },
-      xiaohongshu: { label: '小红书', hours: [[10, 11], [21, 23]] },
-      wechat: { label: '公众号', hours: [[18, 20]] },
-      channels: { label: '视频号', hours: [[18, 22]] },
-      bilibili: { label: 'B站', hours: [[18, 22]] },
-    };
-    const currentPlatform = tab === 'wechat' ? 'wechat' : platformId;
-    const win = platformWindows[currentPlatform];
-    const hourNow = new Date().getHours();
-    const inWindow = win ? win.hours.some(([a, b]) => hourNow >= a && hourNow < b) : false;
-    const titleText = tab === 'wechat' ? wechatTitle : (activeProject?.title ?? '');
-    const titleLimit = tab === 'wechat' ? 64 : platforms.find((p) => p.id === platformId)?.titleLimit;
-    const titleLen = [...titleText].length;
-    const coverReady = tab === 'wechat' ? !!coverAssetId :
-      platformResult ? platformResult.manifest.files.some((file) => file.name.startsWith('cover')) : imageAssets.length > 0;
-    return [
-      {
-        key: 'title',
-        label: `标题（${titleLen}/${titleLimit ?? '—'} 字）`,
-        status: !titleLen || !titleLimit ? 'none' : titleLen <= titleLimit ? 'ok' : 'warn',
-        hint: !titleLen ? '还没拟标题' : !titleLimit ? '等待读取平台规则' : titleLen <= titleLimit ? '长度在平台建议内' :
-          tab === 'wechat' ? '超出建议长度，容易被截断' : `导出时将截到 ${titleLimit} 字`,
-      },
-      {
-        key: 'cover',
-        label: '封面图',
-        status: coverReady ? 'ok' : 'none',
-        hint: coverReady ? '封面已备好' : '还没选封面图',
-      },
-      {
-        key: 'window',
-        label: `发布时间窗口（${win?.label ?? currentPlatform}）`,
-        status: inWindow ? 'ok' : 'warn',
-        hint: inWindow
-          ? '现在处于高峰时段'
-          : `建议 ${win ? win.hours.map(([a, b]) => `${a}:00-${b}:00`).join('、') : '按粉丝活跃时段'}`,
-      },
-      {
-        key: 'scan',
-        label: '合规扫描',
-        status: scanHitCount === null ? 'none' : scanHitCount === 0 ? 'ok' : 'warn',
-        hint:
-          scanHitCount === null
-            ? '点右侧按钮扫描当前文案'
-            : scanHitCount === 0
-              ? '未发现风险词'
-              : `发现 ${scanHitCount} 处风险`,
-      },
-      {
-        key: 'ai-label',
-        label: 'AI 生成标注（如适用）',
-        status: preflightChecks['ai-label'] ? 'ok' : 'none',
-        hint: '小红书等平台要求 AI 生成内容主动标注，发布前确认文案/封面已标注',
-      },
-      {
-        key: 'preview',
-        label: '预览确认',
-        status: previewReady && preflightChecks['preview'] ? 'ok' : 'none',
-        hint: previewReady && preflightChecks['preview'] ? '已人工核对' : previewReady ? '已生成，请核对后勾选确认' : '请预览版式与封面裁剪',
-      },
-    ];
-  })();
+  const preflight=publicationPreflight({tab,platformId,wechatTitle,activeProject,platforms,coverAssetId,platformResult,imageAssets,scanHitCount,preflightChecks,previewReady});
+  const {coldStartRecord,coldChecks,toggleColdCheck}=usePublicationFollowUp(records);
 
-  const coldStartRecord = ((): PublishRecordDto | null => {
-    let best: PublishRecordDto | null = null;
-    let bestTime = 0;
-    for (const record of records) {
-      if (record.status !== 'published' || !record.publishedAt) continue;
-      const raw = record.publishedAt;
-      const t = Date.parse(raw);
-      if (!Number.isNaN(t) && t > bestTime) {
-        bestTime = t;
-        best = record;
-      }
-    }
-    if (best === null) return null;
-    return bestTime <= Date.now() && Date.now() - bestTime < 2 * 3600 * 1000 ? best : null;
-  })();
-  const [coldChecks, setColdChecks] = useState<Record<string, boolean>>(() => {
-    if (coldStartRecord === null) return {};
-    try {
-      const raw = window.localStorage.getItem(`mediadesk.coldstart.${coldStartRecord.id}`);
-      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-    } catch {
-      return {};
-    }
-  });
-  useEffect(() => {
-    if (coldStartRecord === null) return;
-    try {
-      const raw = window.localStorage.getItem(`mediadesk.coldstart.${coldStartRecord.id}`);
-      setColdChecks(raw ? (JSON.parse(raw) as Record<string, boolean>) : {});
-    } catch {
-      setColdChecks({});
-    }
-    // 只在目标记录变化时重新读取本地提醒状态
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coldStartRecord?.id]);
-
-  const toggleColdCheck = (key: string, checked: boolean): void => {
-    if (coldStartRecord === null) return;
-    const next = { ...coldChecks, [key]: checked };
-    setColdChecks(next);
-    try {
-      window.localStorage.setItem(`mediadesk.coldstart.${coldStartRecord.id}`, JSON.stringify(next));
-    } catch {
-      // localStorage 仅作本机提醒状态，失败不打扰
-    }
-  };
-
-  const prepareVideo = useCallback(async () => {
-    if (activeProjectId === null) {
-      return;
-    }
-    setBusy('prepare-video');
-    setVideoInventory(null);
-    setPublishVideo(null);
-    setVideoCovers({ vertical: '', horizontal: '' });
-    try {
-      const prepared = await unwrap(window.mediadesk.publish.prepareVideo(activeProjectId));
-      if (prepared === null) {
-        return;
-      }
-      if ('videos' in prepared) {
-        if (prepared.projectId !== activeProjectId) throw new Error('视频清单与当前项目不一致。');
-        setVideoInventory(prepared);
-        return;
-      }
-      setPublishVideo(prepared);
-      const [vertical, horizontal] = await Promise.all([
-        window.mediadesk.media.readImage(prepared.covers.vertical.id),
-        window.mediadesk.media.readImage(prepared.covers.horizontal.id),
-      ]);
-      setVideoCovers({
-        vertical: vertical.ok ? vertical.data.dataUrl : '',
-        horizontal: horizontal.ok ? horizontal.data.dataUrl : '',
-      });
-      for (const warning of prepared.warnings) {
-        toast.notify(warning, 'error');
-      }
-      toast.notify('已完成 ffprobe 预检并抽取首帧双封面。', 'success');
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  }, [activeProjectId, toast]);
+  const { videoInventory, publishVideo, videoCovers, prepareVideo } = usePublicationVideo(activeProjectId, setBusy, toast);
 
   const fetchRecords = useCallback(async () => {
     if (!activeProjectId) return [];
@@ -919,38 +721,7 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
 
   if (activeProject === null) {
     return (
-      <div
-        data-testid="page-publish"
-        style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
-      >
-        <PageHeader title="发布与复盘" subtitle="选择一个项目开始" actions={headerActions} />
-        <div className="page-canvas">
-          <EmptyState
-            icon="share"
-            title="尚未选择项目"
-            description={projects.length ? '下方显示最近项目，也可在右上角选择任何项目。' : '新建项目并准备好稿件后，就能预览、导出和复盘。'}
-            action={
-              <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
-                {projects.length === 0 ? (
-                  <Button variant="primary" size="sm" onClick={() => setPage('workspace')}>
-                    去新建第一个项目
-                  </Button>
-                ) : null}
-                {projects.slice(0, 6).map((project) => (
-                  <Button
-                    key={project.id}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setActiveProjectId(project.id)}
-                  >
-                    {project.title}
-                  </Button>
-                ))}
-              </div>
-            }
-          />
-        </div>
-      </div>
+      <PublicationProjectPicker model={{ headerActions, projects, setPage, setActiveProjectId }} />
     );
   }
 
@@ -974,749 +745,36 @@ function ProjectPublishing({ mode }: { mode: 'full' | 'wechat' }): ReactNode {
       {hasDraft && <div className="workflow-note is-warning" role="status">此项目有尚未保存的文案。预览仅显示已保存版本，复制或导出前请先保存。
         <Button size="sm" variant="secondary" onClick={() => setPage('shortcopy')}>返回保存文案</Button></div>}
       {recordError && <div className="workflow-note is-warning" role="alert">{recordError}<Button disabled={reviewBusy} onClick={refreshRecords}>重试读取记录</Button></div>}
-      <div className="publish-tabs">
-        <button
-          type="button"
-          className={`chip${tab === 'wechat' ? ' is-on' : ''}`}
-          aria-pressed={tab === 'wechat'} onClick={() => setTab('wechat')}
-        >
-          公众号
-        </button>
-        {mode === 'wechat' ? null : (
-          <>
-            <button
-              type="button"
-              className={`chip${tab === 'platform' ? ' is-on' : ''}`}
-              aria-pressed={tab === 'platform'} onClick={() => setTab('platform')}
-            >
-              多平台导出
-            </button>
-            <button
-              type="button"
-              className={`chip${tab === 'review' ? ' is-on' : ''}`}
-              aria-pressed={tab === 'review'} onClick={() => setTab('review')}
-            >
-              数据复盘
-            </button>
-          </>
-        )}
-      </div>
+      <PublicationTabs model={{ tab, setTab, mode }} />
 
       {tab === 'review' ? null : (
-        <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-preflight">
-          <details className="card-body">
-            <summary className="card-title">发布前检查 · 已完成 {preflight.filter((item) => item.status === 'ok').length}/{preflight.length}</summary>
-            <div className="row-between">
-              <span className="text-xs muted">检查标题、摘要和已保存文案。扫描仅提示部分风险，不替代人工审核。</span>
-              <Button variant="secondary" size="sm" disabled={scanBusy || rendering || busy !== null || hasDraft} onClick={() => void runPreflightScan()}>
-                {scanBusy ? '扫描中…' : '一键合规扫描'}
-              </Button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
-              {preflight.map((item) => (
-                <div key={item.key} className="row" style={{ justifyContent: 'space-between' }}>
-                  <span className="text-sm">
-                    <span
-                      className={item.status === 'ok' ? 'is-success' : item.status === 'warn' ? '' : 'muted'}
-                      style={
-                        item.status === 'ok'
-                          ? { color: 'var(--success, #2f9e44)', fontWeight: 600 }
-                          : item.status === 'warn'
-                            ? { color: 'var(--warning, #f08c00)', fontWeight: 600 }
-                            : { color: 'var(--text-muted)' }
-                      }
-                    >
-                      {item.status === 'ok' ? '✓ ' : item.status === 'warn' ? '! ' : '○ '}
-                    </span>
-                    {item.label}
-                    <span className="text-xs muted" style={{ marginLeft: 8 }}>
-                      {item.hint}
-                    </span>
-                  </span>
-                  {item.key === 'ai-label' || item.key === 'preview' ? (
-                    <label className="text-xs">
-                      <input
-                        type="checkbox"
-                        data-testid={`preflight-${item.key}`} aria-label={`确认${item.label}`}
-                        disabled={item.key === 'preview' && !previewReady}
-                        checked={preflightChecks[item.key] === true && (item.key !== 'preview' || previewReady)}
-                        onChange={(event) => {
-                          setPreflightChecks((current) => ({ ...current, [item.key]: event.target.checked }));
-                        }}
-                      />{' '}
-                      已确认
-                    </label>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          </details>
-        </section>
+        <PublicationPreflightCard model={{ preflight, scanBusy, rendering, busy, hasDraft, runPreflightScan, previewReady, preflightChecks, setPreflightChecks }} />
       )}
 
       {coldStartRecord !== null ? (
-        <section className="card" style={{ margin: '0 24px 12px' }} data-testid="publish-coldstart">
-          <details className="card-body">
-            <summary className="card-title">发布后 2 小时 · 跟进清单</summary>
-            <div className="row-between">
-              <span className="text-xs muted">建议根据实际反馈调整</span>
-              <span className="text-xs muted">
-                {coldStartRecord.projectTitle} · {coldStartRecord.platform}
-              </span>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
-              {(
-                [
-                  ['freeze', '学习期内不动标题/封面/正文（前 50 个互动转化内只回评论）'],
-                  ['reply', '发布后 30 分钟内回复前排评论'],
-                  ['pin', '置顶一条引导讨论（提问或补充信息）'],
-                  ['data1h', '1 小时后看首轮数据：播放 / 完播 / 互动'],
-                  ['data24h', '24 小时决定是否投流放大或改标题封面'],
-                ] as Array<[string, string]>
-              ).map(([key, label]) => (
-                <label key={key} className="text-sm row" style={{ cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    data-testid={`coldstart-${key}`}
-                    checked={coldChecks[key] === true}
-                    onChange={(event) => toggleColdCheck(key, event.target.checked)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </details>
-        </section>
+        <PublicationFollowUp model={{ coldStartRecord, coldChecks, toggleColdCheck }} />
       ) : null}
 
       <div className="page-canvas" style={{ display: 'flex', minHeight: 0 }}>
         {tab === 'wechat' ? (
-          <div className="publish-layout" data-testid="publish-wechat">
-            <div className="publish-config">
-              <div className="field">
-                <label className="field-label">排版主题</label>
-                <div className="row" style={{ flexWrap: 'wrap' }}>
-                  {themes.map((theme) => (
-                    <button
-                      key={theme.id}
-                      type="button"
-                      className={`chip${theme.id === themeId ? ' is-on' : ''}`}
-                      disabled={busy !== null} aria-pressed={theme.id === themeId} onClick={() => setThemeId(theme.id)}
-                    >
-                      {theme.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="field">
-                <label className="field-label">文章标题</label>
-                <input
-                  className="input"
-                  aria-label="文章标题" value={wechatTitle} disabled={busy !== null}
-                  onChange={(event) => setWechatTitle(event.target.value)}
-                  placeholder="公众号标题"
-                />
-              </div>
-              <div className="field">
-                <label className="field-label">摘要</label>
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  aria-label="摘要" value={wechatDigest} disabled={busy !== null}
-                  onChange={(event) => setWechatDigest(event.target.value)}
-                />
-              </div>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => void suggestTitles()}
-                >
-                  {busy === 'titles' ? '生成中…' : 'AI 生成 6 组标题'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid="title-formulas-open"
-                  onClick={() => {
-                    setShowFormulas((v) => !v);
-                    if (formulaTopic.length === 0) {
-                      setFormulaTopic(wechatTitle || activeProject?.title || '');
-                    }
-                  }}
-                >
-                  标题公式库
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={rendering || busy !== null}
-                  onClick={() => void renderWechat(themeId, wechatTitle, wechatDigest)}
-                >
-                  {rendering ? '预览中…' : '刷新预览'}
-                </Button>
-              </div>
-              {showFormulas ? (
-                <div className="field" data-testid="title-formulas-panel">
-                  <label className="field-label">标题公式（按当前平台：{tab === 'wechat' ? '公众号' : platformId}）</label>
-                  <input
-                    className="input"
-                    data-testid="title-formula-topic"
-                    aria-label="公式主题" value={formulaTopic}
-                    placeholder="话题/关键词，如 手机卡顿清理"
-                    onChange={(event) => setFormulaTopic(event.target.value)}
-                  />
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8 }}>
-                    {formulasForPlatform(tab === 'wechat' ? 'wechat' : platformId).map((formula) => {
-                      const applied = applyTitleFormula(formula, formulaTopic);
-                      return (
-                        <div key={formula.id} className="row" style={{ justifyContent: 'space-between' }}>
-                          <span className="text-sm text-xs">
-                            <span className="badge">{formula.name}</span> {applied}
-                          </span>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            data-testid={`title-formula-apply-${formula.id}`}
-                            onClick={() => {
-                              setTitleVariants((current) =>
-                                current.includes(applied) ? current : [applied, ...current].slice(0, 12),
-                              );
-                              toast.notify('已加入标题候选，点候选设为标题后走终检。', 'success');
-                            }}
-                          >
-                            套用
-                          </Button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
-              {titleVariants.length === 0 ? null : (
-                <div className="title-variants">
-                  {titleVariants.map((title) => (
-                    <button
-                      key={title}
-                      type="button"
-                      className="title-variant" disabled={busy !== null}
-                      onClick={() => {
-                        setWechatTitle(title);
-                      }}
-                    >
-                      {title}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="field">
-                <label className="field-label">封面图</label>
-                <div className="row">
-                  <select
-                    className="select"
-                    aria-label="文章封面" value={coverAssetId} disabled={busy !== null}
-                    onChange={(event) => setCoverAssetId(event.target.value)}
-                  >
-                    <option value="">无封面</option>
-                    {imageAssets.map((asset) => (
-                      <option key={asset.id} value={asset.id}>
-                        {asset.filename}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => void generateWechatCover()}
-                  >
-                    {busy === 'cover' ? '生成中…' : '生成 2.35:1'}
-                  </Button>
-                </div>
-              </div>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                <Button variant="primary" size="sm" disabled={busy !== null || !wechatReady} onClick={() => void copyRichText()}>
-                  复制富文本
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="publish-export-html"
-                  disabled={busy !== null || !wechatReady}
-                  onClick={() => void exportHtml()}
-                >
-                  {busy === 'export-html' ? '导出中…' : '导出 HTML / ZIP'}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="publish-push"
-                  disabled={busy !== null || !canPush}
-                  onClick={() => void pushDraft()}
-                >
-                  {busy === 'push' ? '推送中…' : '推送公众号草稿'}
-                </Button>
-              </div>
-              {wechatReady && !canPush && <div className="field-hint">推送草稿需要先选择封面并配置公众号，复制和本地导出无需凭据。</div>}
-              {wechatExport === null ? null : (
-                <div className="export-result">
-                  <div className="text-xs">HTML：{wechatExport.htmlRelPath}</div>
-                  <div className="text-xs">ZIP：{wechatExport.zipRelPath}</div>
-                  <div className="text-xs">标题与摘要已保存到导出包内的 article.json。</div>
-                </div>
-              )}
-              <div className="publish-divider" />
-              <div className="text-xs secondary">公众号官方凭据（保存在本机文件，请勿分享）</div>
-              <div className="row">
-                <input
-                  className="input"
-                  data-testid="wechat-appid"
-                  aria-label="公众号 AppID" value={appIdInput}
-                  placeholder={
-                    wechatInfo?.appIdConfigured === true
-                      ? `已配置：${wechatInfo.appIdMasked}`
-                      : 'AppID'
-                  }
-                  onChange={(event) => setAppIdInput(event.target.value)}
-                />
-                <input
-                  className="input"
-                  data-testid="wechat-secret"
-                  type="password"
-                  aria-label="公众号 AppSecret" value={appSecretInput}
-                  placeholder={
-                    wechatInfo?.secretConfigured === true ? '已配置，输入可替换' : 'AppSecret'
-                  }
-                  onChange={(event) => setAppSecretInput(event.target.value)}
-                />
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="wechat-save-config"
-                disabled={busy !== null}
-                onClick={() => void saveWechatConfig()}
-              >
-                保存公众号凭据
-              </Button>
-            </div>
-            <div className="wechat-preview-wrap">
-              {renderError ? <div className="workflow-note is-warning" role="alert">{renderError}
-                <Button onClick={() => void renderWechat(themeId, wechatTitle, wechatDigest)}>重试预览</Button>
-              </div> : null}
-              {previewStale && <div className="workflow-note">标题、摘要或主题已修改，请刷新预览后核对。</div>}
-              {rendered === null ? (renderError || configError ? null :
-                <EmptyState icon="file" title="正在生成预览…" />
-              ) : (
-                <iframe
-                  className="wechat-frame"
-                  title="公众号排版预览"
-                  sandbox=""
-                  srcDoc={rendered.html}
-                  data-testid="wechat-preview"
-                />
-              )}
-            </div>
-          </div>
+          <WechatPublishingPanel model={{ themes, themeId, busy, setThemeId, wechatTitle, setWechatTitle, wechatDigest, setWechatDigest, suggestTitles, setShowFormulas, formulaTopic, setFormulaTopic, activeProject, rendering, renderWechat, showFormulas, tab, platformId, setTitleVariants, toast, titleVariants, coverAssetId, setCoverAssetId, imageAssets, generateWechatCover, wechatReady, copyRichText, exportHtml, canPush, pushDraft, wechatExport, appIdInput, wechatInfo, setAppIdInput, appSecretInput, setAppSecretInput, saveWechatConfig, renderError, previewStale, rendered, configError }} />
         ) : null}
 
         {mode === 'full' && tab === 'platform' ? (
-          <div className="publish-layout" data-testid="publish-platform">
-            <div className="publish-config">
-              <div className="field">
-                <label className="field-label">项目视频检查</label>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="publish-prepare-video"
-                  disabled={busy !== null}
-                  onClick={() => void prepareVideo()}
-                >
-                  {busy === 'prepare-video' ? '检查中…' : '检查已导入视频'}
-                </Button>
-                <div className="field-hint">
-                  读取当前项目已导入的视频和已知时长，不会导入文件或自动抽取封面。
-                </div>
-                {videoInventory && (
-                  <div className="platform-result" data-testid="publish-video-status" role="status">
-                    {!videoInventory.videos.length && '当前项目还没有视频，请先在剪辑与素材中导入。'}
-                    {videoInventory.videos.map((video) => (
-                      <div key={video.assetId}>
-                        {video.filename} · {typeof video.durationMs === 'number' ? `${(video.durationMs / 1000).toFixed(1)} 秒` : '时长未知'}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {publishVideo === null ? null : (
-                  <div className="platform-result" data-testid="publish-video-status">
-                    <div className="card-title">{publishVideo.asset.filename}</div>
-                    <div className="text-xs muted">
-                      {publishVideo.asset.durationMs === null
-                        ? '时长未探测'
-                        : `${(publishVideo.asset.durationMs / 1000).toFixed(1)}s`}{' '}
-                      · {publishVideo.asset.width ?? '?'}×{publishVideo.asset.height ?? '?'} ·{' '}
-                      {String(
-                        publishVideo.asset.meta['probed'] === true ? 'ffprobe 已探测' : '未探测',
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <figure style={{ margin: 0, flex: 1 }}>
-                        {videoCovers.vertical.length > 0 ? (
-                          <img
-                            src={videoCovers.vertical}
-                            alt="竖版首帧封面"
-                            style={{ width: '100%', borderRadius: 8, display: 'block' }}
-                          />
-                        ) : null}
-                        <figcaption className="text-xs muted">竖版 1080×1920</figcaption>
-                      </figure>
-                      <figure style={{ margin: 0, flex: 1 }}>
-                        {videoCovers.horizontal.length > 0 ? (
-                          <img
-                            src={videoCovers.horizontal}
-                            alt="横版首帧封面"
-                            style={{ width: '100%', borderRadius: 8, display: 'block' }}
-                          />
-                        ) : null}
-                        <figcaption className="text-xs muted">横版 1280×720</figcaption>
-                      </figure>
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="field">
-                <label className="field-label">目标平台</label>
-                <select
-                  className="select"
-                  aria-label="目标平台" value={platformId}
-                  disabled={busy !== null} onChange={(event) => { setPlatformResult(null); setPlatformId(event.target.value); }}
-                >
-                  {platforms.map((platform) => (
-                    <option key={platform.id} value={platform.id}>
-                      {platform.label}
-                    </option>
-                  ))}
-                </select>
-                <div className="field-hint">
-                  按平台字数上限在本地截取项目标题和已保存正文，附项目标签与已有封面，不调用模型，也不自动发布。
-                </div>
-              </div>
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="platform-generate"
-                disabled={busy !== null || hasDraft || !platforms.length}
-                onClick={() => void exportPlatform()}
-              >
-                {busy === 'platform' ? '生成中…' : '生成适配导出包'}
-              </Button>
-              {platformResult === null ? (
-                <div className="text-xs muted">还没有生成导出包。</div>
-              ) : (
-                <div className="platform-result" data-testid="platform-result">
-                  <div className="card-title">{platformResult.adaptation.title}</div>
-                  <div className="text-sm">{platformResult.adaptation.summary}</div>
-                  <div className="text-xs muted">
-                    {platformResult.adaptation.tags.map((tag) => `#${tag}`).join(' ')}
-                  </div>
-                  <div className="text-xs muted">
-                    {platformResult.exportRelPath} · 校验和{' '}
-                    {platformResult.manifest.checksum.slice(0, 12)}…
-                  </div>
-                  <div className="row" style={{ flexWrap: 'wrap' }}>
-                    <Button variant="secondary" size="sm" disabled={busy !== null || !previewReady} onClick={() => void copyPlatformText()}>
-                      复制文案
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        if (activeProjectId !== null) {
-                          void window.mediadesk.media.openPath(
-                            activeProjectId,
-                            platformResult.exportRelPath,
-                          );
-                        }
-                      }}
-                    >
-                      打开导出目录
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        setPublishModal({
-                          recordId: platformResult.recordId,
-                          url: '',
-                          at: publicationTime(),
-                        });
-                      }}
-                    >
-                      标记为已发布
-                    </Button>
-                  </div>
-                </div>
-              )}
-              <MaitianExportPanel />
-            </div>
-            <div className="wechat-preview-wrap">
-              <EmptyState
-                icon="share"
-                title="合规导出说明"
-                description="生成后请逐项核对截取的标题、简介和标签。普通导出包仅包含文案、清单和可用封面，不含视频；请在官方客户端自行上传发布。"
-              />
-            </div>
-          </div>
+          <PlatformPublishingPanel model={{ busy, prepareVideo, videoInventory, publishVideo, videoCovers, platformId, setPlatformResult, setPlatformId, platforms, hasDraft, exportPlatform, platformResult, previewReady, copyPlatformText, activeProjectId, setPublishModal, publicationTime }} />
         ) : null}
 
         {mode === 'full' && tab === 'review' ? (
-          <div className="review-layout" data-testid="publish-review">
-            <div className="review-list">
-              <div className="media-side-head">
-                <span className="text-xs secondary">发布记录 {records.length}</span>
-                <Button variant="ghost" size="sm" disabled={reviewBusy || reviewDirty || !platforms.length} onClick={startRegistration}>
-                  添加记录
-                </Button>
-              </div>
-              <EpisodeReviewsPanel />
-              <div className="review-list-body">
-                {records.length === 0 ? (
-                  <div className="text-xs muted" style={{ padding: 12 }}>
-                    暂无发布记录。多平台导出或手动添加后会出现在这里。
-                  </div>
-                ) : (
-                  records.map((record) => (
-                    <button
-                      key={record.id}
-                      type="button"
-                      className={`review-item${record.id === selectedRecordId ? ' is-active' : ''}`}
-                      aria-pressed={record.id === selectedRecordId}
-                      disabled={reviewBusy}
-                      onClick={() => {
-                        if (record.id === selectedRecordId) return;
-                        if (!reviewDirty || window.confirm('复盘数据还未保存，确定切换记录吗？')) setSelectedRecordId(record.id);
-                      }}
-                    >
-                      <span className="review-item-title">
-                        {record.projectTitle || '未命名项目'}
-                      </span>
-                      <span className="review-item-meta">
-                        {recordLabel(record)} · {formatDateTime(record.updatedAt)}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            </div>
-            <div className="review-detail">
-              {selectedRecord === null ? (
-                <EmptyState
-                  icon="grid"
-                  title="选择一条发布记录"
-                  description="录入 24h/72h 真实表现数据后，可让 AI 复盘并沉淀到账号手册。"
-                />
-              ) : (
-                <>
-                  <div className="row-between">
-                    <div>
-                      <div className="page-title" style={{ fontSize: 16 }}>
-                        {selectedRecord.projectTitle || '未命名项目'}
-                      </div>
-                      <div className="text-xs muted">
-                        {recordLabel(selectedRecord)}
-                        {selectedRecord.publishedUrl === null
-                          ? ''
-                          : ` · ${selectedRecord.publishedUrl}`}
-                      </div>
-                    </div>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      data-testid="review-analyze"
-                      disabled={reviewBusy || reviewDirty || !!recordError}
-                      onClick={() => void analyzeRecord()}
-                    >
-                      {busy === 'analyze' ? '分析中…' : 'AI 复盘分析'}
-                    </Button>
-                  </div>
-                  {selectedRecord.status !== 'published' && <p className="workflow-note" role="status">
-                    这条记录尚未标记发布。保存指标、复盘或追加笔记都不会改变发布状态。
-                  </p>}
-                  <div className="metrics-grid">
-                    {(
-                      [
-                        ['views', '播放/阅读'],
-                        ['likes', '点赞'],
-                        ['favorites', '收藏'],
-                        ['comments', '评论'],
-                        ['shares', '转发'],
-                        ['followersGained', '涨粉'],
-                      ] as const
-                    ).map(([field, label]) => (
-                      <div key={field} className="field">
-                        <label className="field-label">{label}</label>
-                        <input
-                          className="input"
-                          inputMode="numeric"
-                          aria-label={label} disabled={reviewBusy} value={metricsForm[field]}
-                          onChange={(event) => {
-                            setMetricsForm({ ...metricsForm, [field]: event.target.value });
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="field">
-                    <label className="field-label">个人备注</label>
-                    <textarea
-                      className="textarea"
-                      rows={3}
-                      disabled={reviewBusy} aria-label="复盘备注" value={recordNotes}
-                      onChange={(event) => setRecordNotes(event.target.value)}
-                    />
-                  </div>
-                  <div className="row">
-                    <Button variant="secondary" size="sm" disabled={reviewBusy} onClick={() => void saveMetrics()}>
-                      {busy === 'metrics' ? '保存中…' : '保存数据'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={reviewBusy || reviewDirty}
-                      onClick={() => {
-                        setPublishModal({
-                          recordId: selectedRecord.id,
-                          url: selectedRecord.publishedUrl ?? '',
-                          at: publicationTime(selectedRecord.publishedAt),
-                        });
-                      }}
-                    >
-                      填写发布链接
-                    </Button>
-                  </div>
-                  {reviewDirty && <p role="status" className="workflow-note">数据还未保存，保存后可按最新记录复盘。</p>}
-                  {analysis === null || reviewDirty ? null : (
-                    <div className="analysis-panel" data-testid="review-analysis">
-                      <div className="text-sm">{analysis.summary}</div>
-                      <div>
-                        <div className="card-title">洞察</div>
-                        {analysis.insights.map((insight) => (
-                          <div key={insight} className="text-xs">
-                            - {insight}
-                          </div>
-                        ))}
-                      </div>
-                      <div>
-                        <div className="card-title">可沉淀规律</div>
-                        {analysis.rules.map((rule) => (
-                          <div key={rule} className="text-xs">
-                            - {rule}
-                          </div>
-                        ))}
-                      </div>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        data-testid="review-confirm"
-                        disabled={reviewBusy || !!recordError || !activeProject.accountId || !analysis.rules.length}
-                        onClick={() => void confirmReview()}
-                      >
-                        {busy === 'confirm' ? '写入中…' : activeProject.accountId ? '写入账号人设笔记' : '此项目未关联账号'}
-                      </Button>
-                    </div>
-                  )}
-                  {selectedRecord.reviewNotes.length === 0 ? null : (
-                    <div className="field-hint" style={{ whiteSpace: 'pre-wrap' }}>
-                      {selectedRecord.reviewNotes}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
+          <PublicationReviewPanel model={{ records, reviewBusy, reviewDirty, platforms, startRegistration, selectedRecordId, setSelectedRecordId, recordLabel, selectedRecord, recordError, analyzeRecord, busy, metricsForm, setMetricsForm, recordNotes, setRecordNotes, saveMetrics, setPublishModal, publicationTime, analysis, activeProject, confirmReview }} />
         ) : null}
       </div>
 
       {publishModal === null ? null : (
-        <Modal
-          title="标记为已发布"
-          onClose={() => { if (!busy) setPublishModal(null); }}
-          footer={
-            <>
-              <Button variant="ghost" disabled={busy !== null} onClick={() => setPublishModal(null)}>
-                取消
-              </Button>
-              <Button variant="primary" disabled={busy !== null} onClick={() => void confirmPublished()}>
-                {busy ? '保存中…' : '保存'}
-              </Button>
-            </>
-          }
-        >
-          <div className="field">
-            <label className="field-label">发布链接</label>
-            <input
-              className="input"
-              disabled={busy !== null} aria-label="发布链接" value={publishModal.url}
-              placeholder="https://..."
-              onChange={(event) => setPublishModal({ ...publishModal, url: event.target.value })}
-            />
-          </div>
-          <div className="field">
-            <label className="field-label">发布日期</label>
-            <input
-              className="input"
-              type="datetime-local" disabled={busy !== null} aria-label="发布日期" value={publishModal.at}
-              onChange={(event) => setPublishModal({ ...publishModal, at: event.target.value })}
-            />
-          </div>
-        </Modal>
+        <MarkPublishedDialog model={{ busy, setPublishModal, confirmPublished, publishModal }} />
       )}
 
       {showCreateRecord ? (
-        <Modal
-          title="添加发布记录"
-          onClose={() => { if (!busy) setShowCreateRecord(false); }}
-          footer={
-            <>
-              <Button variant="ghost" disabled={busy !== null} onClick={() => setShowCreateRecord(false)}>
-                取消
-              </Button>
-              <Button variant="primary" disabled={busy !== null} onClick={() => void createRecord()}>
-                {busy ? '添加中…' : '添加'}
-              </Button>
-            </>
-          }
-        >
-          <div className="field">
-            <label className="field-label">平台</label>
-            <select
-              className="select"
-              disabled={busy !== null} aria-label="发布平台" value={newRecordPlatform}
-              onChange={(event) => setNewRecordPlatform(event.target.value)}
-            >
-              {platforms.map((platform) => (
-                <option key={platform.id} value={platform.id}>
-                  {platform.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label className="field-label">实际发布时间</label>
-            <input className="input" type="datetime-local" aria-label="实际发布时间" disabled={reviewBusy}
-              value={newRecordAt} onChange={(event) => setNewRecordAt(event.target.value)} />
-            <span className="field-hint">仅登记已经发布的作品，不会向平台发送内容。</span>
-          </div>
-          <div className="field">
-            <label className="field-label">发布链接（可选）</label>
-            <input
-              className="input"
-              disabled={busy !== null} aria-label="添加发布链接" value={newRecordUrl}
-              onChange={(event) => setNewRecordUrl(event.target.value)}
-            />
-          </div>
-        </Modal>
+        <PublicationRecordDialog model={{ busy, setShowCreateRecord, createRecord, newRecordPlatform, setNewRecordPlatform, platforms, reviewBusy, newRecordAt, setNewRecordAt, newRecordUrl, setNewRecordUrl }} />
       ) : null}
     </div>
   );

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "MediaDesk 跨类目雷达助手",
+  "version": "1.0.0",
+  "description": "将当前内容一键投递到本地跨类目雷达，并捕获本页账号作品、热评与后台数据。",
+  "permissions": ["activeTab", "tabs", "debugger", "storage", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "MediaDesk 跨类目雷达助手",
+    "default_popup": "popup.html"
+  }
+}

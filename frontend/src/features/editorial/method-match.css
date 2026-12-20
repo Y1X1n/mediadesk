@@ -1,0 +1,48 @@
+.pine {
+  .method-choice, .match-review {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 14px 16px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+  .method-choice .hint {
+    margin: 8px 0 0;
+  }
+  .match-review > h3, .match-review > summary {
+    color: var(--accent);
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .match-body p {
+    margin: 8px 0;
+  }
+  .match-body summary, .match-item small {
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .match-item {
+    border-top: 1px solid var(--line);
+    margin: 15px 0;
+    padding-top: 12px;
+  }
+  .match-item blockquote {
+    border-left: 3px solid var(--accent);
+    background: var(--pale);
+    padding: 10px 14px;
+    margin: 12px 0;
+    font-size: 16px;
+    white-space: pre-wrap;
+  }
+  .match-item .match-origin {
+    display: block;
+    padding: 6px 0;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .match-item .match-origin:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+}

@@ -11,7 +11,7 @@
   display: grid;
   gap: 7px;
   padding: 8px 0;
-  border-top: 1px solid var(--md-border, #e5ebe6);
+  border-top: 1px solid var(--md-border, var(--md-p-e5ebe6));
 }
 .overview-pick .row {
   gap: 6px;
@@ -31,14 +31,14 @@
 .pick-error {
   overflow-wrap: anywhere;
   font-size: 13px;
-  color: #9b382c;
+  color: var(--md-p-9b382c);
 }
 .pick-excerpt {
   overflow: auto;
   max-height: 28vh;
   padding: 12px;
   border-radius: 8px;
-  background: #f3f6f1;
+  background: var(--md-p-f3f6f1);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

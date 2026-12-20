@@ -7,12 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"os/exec"
-	"regexp"
+
 	"runtime"
 	"strings"
 
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/store"
 )
 
 func (s *Server) collectorOrErr(w http.ResponseWriter) bool {
@@ -23,7 +24,7 @@ func (s *Server) collectorOrErr(w http.ResponseWriter) bool {
 	return true
 }
 
-var douyinProfileRe = regexp.MustCompile(`^https://www\.douyin\.com/user/[\w-]+/?(\?[^#]*)?$`)
+var douyinProfileRe = store.DouyinProfile
 
 type resolvedTarget struct {
 	target collectors.Target
@@ -37,13 +38,16 @@ func (s *Server) resolvePortalTarget(id string, benchmark bool) (resolvedTarget,
 		var platform, profileURL string
 		var profile sql.NullString
 		err := s.Store.DB.QueryRow(
-			`SELECT platform, profile_url FROM tracked_creators WHERE id = ?`, id).
+			`SELECT platform, profile_url FROM tracked_creators WHERE id = ? AND `+store.CreatorCanCollect, id).
 			Scan(&platform, &profile)
 		if err != nil {
 			return resolvedTarget{}, "对标博主不存在。"
 		}
 		if profile.Valid {
 			profileURL = profile.String
+		}
+		if platform != "douyin" {
+			return resolvedTarget{}, "当前对标采集窗口仅接收抖音主页；其他平台可通过 CSV 导入。"
 		}
 		if !douyinProfileRe.MatchString(profileURL) {
 			return resolvedTarget{}, "请使用该博主的完整抖音主页链接添加对标账号。"
@@ -60,7 +64,7 @@ func (s *Server) resolvePortalTarget(id string, benchmark bool) (resolvedTarget,
 	var platform string
 	var profileURL, platformUID sql.NullString
 	err := s.Store.DB.QueryRow(
-		`SELECT platform, profile_url, platform_uid FROM channel_accounts WHERE id = ?`, id).
+		`SELECT platform, profile_url, platform_uid FROM channel_accounts WHERE id = ? AND auth_mode<>'douyin_open'`, id).
 		Scan(&platform, &profileURL, &platformUID)
 	if err != nil {
 		return resolvedTarget{}, "渠道账号不存在。"
@@ -130,6 +134,7 @@ func (s *Server) handlePortalOpen(w http.ResponseWriter, args []json.RawMessage)
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
+	s.Broadcast("portal", map[string]any{"platform": platform, "action": "open"})
 	writeOK(w, map[string]any{"opened": true, "platform": platform})
 }
 
@@ -220,6 +225,7 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 			s.writeErr(w, "ERR_IO", err.Error())
 			return
 		}
+		s.Broadcast("portal", map[string]any{"action": "open"})
 		writeOK(w, map[string]any{"rows": []any{}, "at": ""})
 	case "capture":
 		engine.XReady = resolved.xReady
@@ -237,6 +243,7 @@ func (s *Server) handlePortalCollect(w http.ResponseWriter, args []json.RawMessa
 		if rows == nil {
 			rows = []analytics.CollectedRow{}
 		}
+		s.Broadcast("portal", map[string]any{"action": "capture"})
 		writeOK(w, map[string]any{
 			"at": result.At, "rows": rows,
 			"followers":       result.Followers,

@@ -17,7 +17,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -31,11 +30,18 @@ import (
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/api"
 	"mediadesk-go/internal/collectors"
+	"mediadesk-go/internal/desktopshell"
+	"mediadesk-go/internal/jobs"
 	"mediadesk-go/internal/mcp"
+	"mediadesk-go/internal/sources"
 	"mediadesk-go/internal/store"
+	workspacepkg "mediadesk-go/internal/workspace"
 )
 
-const appVersion = "5.1.0-go.0.1"
+//go:embed VERSION
+var buildVersion string
+
+var appVersion = strings.TrimSpace(buildVersion)
 
 //go:embed all:frontend/dist
 var frontendFS embed.FS
@@ -76,6 +82,7 @@ func rootHandler(apiHandler http.Handler) (http.Handler, error) {
 	mux.Handle("/api/", apiHandler)
 	mux.Handle("/media-covers/", apiHandler)
 	mux.Handle("/project-media/", apiHandler)
+	mux.Handle("/playbook-assets/", apiHandler)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.TrimPrefix(r.URL.Path, "/")
 		if clean != "" {
@@ -100,11 +107,49 @@ func main() {
 	_ = *chromeFlag
 
 	userData := defaultUserDataDir()
-	st, err := store.Open(defaultWorkspace(userData))
+	workspace := defaultWorkspace(userData)
+	var shell *desktopshell.Startup
+	var err error
+	if *serveAddr != "" || !*wailsFlag {
+		var browser string
+		if *serveAddr == "" {
+			browser = findChromeBrowser()
+		}
+		shell, err = desktopshell.Begin(desktopshell.Config{
+			DataDir: userData, Workspace: workspace, ServeAddr: *serveAddr,
+			Port: preferredChromePort(*portFlag), Browser: browser,
+		})
+		if err != nil {
+			log.Fatalf("MediaDesk 启动失败：%v", err)
+		}
+		defer shell.Release()
+		if shell.Warm() {
+			cmd, err := shell.OpenWindow()
+			shell.Release()
+			if err != nil {
+				log.Fatalf("打开 MediaDesk 窗口失败：%v", err)
+			}
+			if _, err := shell.WaitWindow(cmd); err != nil {
+				log.Fatalf("打开 MediaDesk 窗口失败：%v", err)
+			}
+			return
+		}
+	}
+
+	owner, err := desktopshell.OwnWorkspace(workspace)
+	if err != nil {
+		log.Fatalf("工作区未打开：%v", err)
+	}
+	defer owner.Close()
+
+	st, err := store.Open(workspace)
 	if err != nil {
 		log.Fatalf("打开工作区数据库失败: %v", err)
 	}
 	defer st.Close()
+	if err := workspacepkg.EnsureLayout(workspace); err != nil {
+		log.Printf("初始化工作区目录失败: %v", err)
+	}
 
 	analyticsSvc := analytics.New(st)
 	aiSvc := ai.NewService(st, store.NewSecrets(userData), userData)
@@ -134,12 +179,46 @@ func main() {
 	srv.StartUpdateCheck()
 	srv.StartHotspotBriefLoop()
 	srv.StartReviewsAutoLoop()
+	srv.StartDropzoneWatcher()
 	if err := collectorSvc.StartBridge(); err != nil {
 		log.Printf("Chrome 桥服务启动失败: %v", err)
 	}
 	collectorSvc.StartScheduler()
+	sourcesSvc := sources.New(st, srv.Secrets)
+	if err := sourcesSvc.EnsureBuiltins(); err != nil {
+		log.Printf("数据源注册失败: %v", err)
+	}
+	srv.Sources = sourcesSvc
+	jobsSvc := jobs.New(st)
+	jobsSvc.Register("record_snapshot", func(ctx context.Context, j store.Job, it store.JobItem) error {
+		var p struct {
+			ChannelID string   `json:"channelId"`
+			StatDate  string   `json:"statDate"`
+			Followers *float64 `json:"followers"`
+			Plays     *float64 `json:"plays"`
+		}
+		if err := json.Unmarshal([]byte(j.PayloadJSON), &p); err != nil {
+			return err
+		}
+		var followers, plays *int64
+		if p.Followers != nil {
+			v := int64(*p.Followers)
+			followers = &v
+		}
+		if p.Plays != nil {
+			v := int64(*p.Plays)
+			plays = &v
+		}
+		return analyticsSvc.RecordSnapshot(p.ChannelID, p.StatDate, followers, plays)
+	})
+	jobsSvc.Register("editorial_refresh", srv.RefreshEditorial)
+	jobsSvc.Register("intel_sync", srv.RefreshEditorial)
+	jobsSvc.Start(context.Background())
+	srv.Jobs = jobsSvc
 	mcpMgr := mcp.NewManager(st, store.NewSecrets(userData))
 	mcpMgr.Edit = srv.TimelineManager()
+	mcpMgr.Shortlist = srv.ShortlistHotspot
+	mcpMgr.Editorial = srv.EditorialTool
 	srv.MCPChange = func(enabled bool, port int) { mcpMgr.Apply(enabled, port) }
 	srv.MCPStatus = func() (bool, int) {
 		addr := mcpMgr.Addr()
@@ -163,24 +242,47 @@ func main() {
 			mcpMgr.Apply(true, port)
 		}
 	}
+	deskCtx, stopDesk := context.WithCancel(context.Background())
+	desk := srv.Editorial()
+	desk.Bind(deskCtx)
+	defer func() { stopDesk(); desk.Drain() }()
+	go desk.Watch(deskCtx)
 	handler, err := rootHandler(srv.Handler())
 	if err != nil {
 		log.Fatalf("初始化静态资源失败: %v", err)
 	}
 
 	if *serveAddr != "" {
-		log.Printf("MediaDesk Go 服务监听 http://%s/ (workspace=%s)", *serveAddr, st.WorkspaceRoot)
-		log.Fatal(http.ListenAndServe(*serveAddr, handler))
+		_, done, err := shell.Serve(handler)
+		shell.Release()
+		if err != nil {
+			log.Fatalf("MediaDesk 服务启动失败：%v", err)
+		}
+		log.Printf("MediaDesk Go 服务监听 http://%s/ (workspace=%s)", shell.Addr(), st.WorkspaceRoot)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		select {
+		case <-ctx.Done():
+		case err := <-done:
+			if err != nil {
+				log.Print(err)
+			}
+		}
+		return
 	}
 
-	if !*wailsFlag {
-		if runChromeMode(handler, userData, *portFlag, func() {
-			mcpMgr.Close()
-			collectorSvc.Close()
-		}) {
+	if shell != nil {
+		if shell.HasListener() {
+			if err := runChromeMode(handler, shell, func() {
+				mcpMgr.Close()
+				collectorSvc.Close()
+			}); err != nil {
+				log.Fatalf("MediaDesk 窗口未打开：%v", err)
+			}
 			return
 		}
-		log.Printf("Chrome 模式不可用，回退原生窗口")
+		shell.Release()
+		log.Printf("未检测到 Chrome / Edge / Chromium，回退原生窗口")
 	}
 
 	app := application.New(application.Options{
@@ -222,22 +324,6 @@ func preferredChromePort(flagPort int) int {
 	return 17654
 }
 
-func probeHealthy(port int) bool {
-	client := &http.Client{Timeout: 600 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/health", port))
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	var env struct {
-		OK bool `json:"ok"`
-	}
-	return json.NewDecoder(resp.Body).Decode(&env) == nil && env.OK
-}
-
 func findChromeBrowser() string {
 	if v := strings.TrimSpace(os.Getenv("MEDIADESK_CHROME_EXEC")); v != "" {
 		return v
@@ -262,95 +348,36 @@ func findChromeBrowser() string {
 	return ""
 }
 
-func launchChromeWindow(browser, url, userData string) (*exec.Cmd, error) {
-	args := []string{
-		"--app=" + url,
-		"--user-data-dir=" + filepath.Join(userData, "chrome-app-profile"),
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--window-size=1440,900",
-		"--disable-features=Translate",
-		"--disable-sync",
-	}
-	cmd := exec.Command(browser, args...)
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	return cmd, nil
-}
-
-// runChromeMode serves the embedded frontend on loopback and opens it in a
-// dedicated Chrome --app window. Returns false only when no browser is
-// available, in which case the caller falls back to the Wails window.
-func runChromeMode(handler http.Handler, userData string, flagPort int, cleanup func()) bool {
-	preferred := preferredChromePort(flagPort)
-	browser := findChromeBrowser()
-	if browser == "" {
-		log.Printf("未检测到 Chrome / Edge / Chromium（可用 MEDIADESK_CHROME_EXEC 指定）")
-		return false
-	}
-	// Already running: just open another window against the live service.
-	if probeHealthy(preferred) {
-		url := fmt.Sprintf("http://127.0.0.1:%d/", preferred)
-		log.Printf("MediaDesk 服务已在运行，打开新窗口：%s", url)
-		cmd, err := launchChromeWindow(browser, url, userData)
-		if err != nil {
-			log.Printf("打开 Chrome 窗口失败：%v", err)
-			return false
-		}
-		_ = cmd.Wait()
-		return true
-	}
-	var listener net.Listener
-	var err error
-	for port := preferred; port < preferred+10; port++ {
-		listener, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err == nil {
-			break
-		}
-	}
-	if listener == nil {
-		listener, err = net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			log.Printf("监听回环端口失败：%v", err)
-			return false
-		}
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	server := &http.Server{Handler: handler}
-	go func() {
-		if serveErr := server.Serve(listener); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Printf("HTTP 服务退出：%v", serveErr)
-		}
-	}()
-	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
-	log.Printf("MediaDesk 已启动：%s（专用 Chrome 独立窗口，profile=%s）", url, filepath.Join(userData, "chrome-app-profile"))
-	cmd, err := launchChromeWindow(browser, url, userData)
+func runChromeMode(handler http.Handler, shell *desktopshell.Startup, cleanup func()) error {
+	server, _, err := shell.Serve(handler)
 	if err != nil {
-		log.Printf("打开 Chrome 窗口失败：%v", err)
+		return err
+	}
+	defer cleanup()
+	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(ctx)
-		return false
+	}()
+	cmd, err := shell.OpenWindow()
+	shell.Release()
+	if err != nil {
+		return err
 	}
-	startedAt := time.Now()
-	_ = cmd.Wait()
-	if time.Since(startedAt) < 2*time.Second && probeHealthy(port) {
-		// Chrome handed the window off to an already-running instance with
-		// the same profile and exited immediately. The window exists, so
-		// keep serving until interrupted instead of shutting down.
-		log.Printf("检测到已有 Chrome 窗口在同一资料目录，服务保持运行（关闭窗口后在终端按 Ctrl+C 退出）")
-		sigCh := make(chan os.Signal, 1)
-		signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-		<-sigCh
-	} else if time.Since(startedAt) < 2*time.Second && !probeHealthy(port) {
-		log.Printf("Chrome 窗口启动后立即退出且服务不健康，按窗口关闭处理")
+	log.Printf("MediaDesk 已启动：http://%s/（专用 Chrome 独立窗口）", shell.Addr())
+	keepServing, err := shell.WaitWindow(cmd)
+	if err != nil {
+		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = server.Shutdown(ctx)
-	if cleanup != nil {
-		cleanup()
+	if keepServing {
+		waitForChromeHandoff()
 	}
-	return true
+	return nil
+}
+
+func waitForChromeHandoff() {
+	log.Printf("专用窗口由已有浏览器进程持有。按 Ctrl+C 可退出 MediaDesk 服务")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-ctx.Done()
 }

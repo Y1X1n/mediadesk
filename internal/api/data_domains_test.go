@@ -142,7 +142,7 @@ func TestNewsRefreshDedupAndSendToShortCopy(t *testing.T) {
 		w.Header().Set("content-type", "application/rss+xml")
 		_, _ = w.Write([]byte(`<?xml version="1.0"?><rss version="2.0"><channel><title>测试源</title>
 <item><title>热点一</title><link>https://example.com/a1</link><description>摘要一</description><pubDate>Mon, 01 Dec 2025 08:00:00 GMT</pubDate></item>
-<item><title>热点二</title><link>https://example.com/a2</link><description>摘要二</description><pubDate>Tue, 02 Dec 2025 08:00:00 GMT</pubDate></item>
+<item><title>热点二</title><link>https://x.com/test/status/1001</link><description>摘要二</description><pubDate>Tue, 02 Dec 2025 08:00:00 GMT</pubDate></item>
 </channel></rss>`))
 	}))
 	defer rss.Close()
@@ -172,6 +172,17 @@ func TestNewsRefreshDedupAndSendToShortCopy(t *testing.T) {
 		t.Fatalf("items len=%d", len(items))
 	}
 	firstID, _ := items[0]["id"].(string)
+	otherID, _ := items[1]["id"].(string)
+	if items[0]["editorialPlatform"] != "x" || items[1]["editorialPlatform"] != nil {
+		t.Fatalf("wrong item actions: %v", items)
+	}
+	before := call(t, handler, "projects.list")
+	if r := call(t, handler, "news.sendToShortCopy", otherID); r.OK || r.Error.Code != "ERR_INVALID_ARGUMENT" {
+		t.Fatal("out-of-scope news should remain readable but not start a new project")
+	}
+	if after := call(t, handler, "projects.list"); !before.OK || !after.OK || string(before.Data) != string(after.Data) {
+		t.Fatal("denied news item changed the project list")
+	}
 	env = call(t, handler, "news.sendToShortCopy", firstID)
 	sent := mustData(t, env)
 	projectID, _ := sent["projectId"].(string)

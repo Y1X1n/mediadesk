@@ -1,0 +1,286 @@
+.pine {
+  .knowledge > * {
+    flex-shrink: 0;
+  }
+  .shelf-top,
+  .shelf-tabs,
+  .book-filters,
+  .book-heading,
+  .reading summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .shelf-top {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--line);
+    padding: 6px 0 14px;
+    margin-bottom: 22px;
+  }
+  .shelf-top input[type='search'] {
+    width: min(100%, 255px);
+    font-size: 14px;
+    padding: 8px 13px;
+  }
+  .shelf-tabs,
+  .book-filters {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .shelf-tabs button,
+  .book-filters button {
+    font-size: 14px;
+    padding: 7px 11px;
+    border-radius: 7px;
+    color: var(--ink-2);
+  }
+  .shelf-tabs button[aria-pressed='true'],
+  .book-filters button[aria-pressed='true'] {
+    color: var(--accent);
+    background: var(--pale);
+    font-weight: 600;
+  }
+  .shelf-tabs small {
+    margin-left: 6px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .book-heading {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding: 20px 24px;
+    gap: 20px;
+    margin-bottom: 17px;
+  }
+  .book-heading h2 {
+    font-family: 'Songti SC', serif;
+    font-size: 25px;
+    letter-spacing: 0.035em;
+  }
+  .book-heading p,
+  .book-filters small,
+  .reading small {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .book-heading p {
+    margin: 4px 0 0;
+  }
+  .book-icon {
+    width: 47px;
+    height: 62px;
+    background: var(--accent);
+    border-radius: 3px 7px 7px 3px;
+    border-left: 5px double var(--tint);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    box-shadow: 0 3px 0 var(--edge);
+    flex-shrink: 0;
+  }
+  .book-icon i {
+    display: block;
+    width: 3px;
+    height: 24px;
+    transform: skewY(-35deg);
+    background: var(--on-accent);
+  }
+  .book-icon i:last-child {
+    height: 13px;
+    align-self: start;
+    margin-top: 18px;
+  }
+  .book-heading .button,
+  .book-filters small,
+  .reading small {
+    margin-left: auto;
+  }
+  .book-note {
+    margin: 10px 0 20px;
+  }
+  .book-list {
+    border-top: 1px solid var(--line);
+    padding-bottom: 28px;
+  }
+  .book-list .reading {
+    border-bottom: 1px solid var(--line);
+    margin: 0;
+    padding: 0;
+  }
+  .reading summary {
+    padding: 15px 12px;
+    cursor: pointer;
+    font-size: 16px;
+    list-style: none;
+    color: var(--ink);
+    font-weight: 550;
+  }
+  .reading summary::-webkit-details-marker {
+    display: none;
+  }
+  .reading summary:after {
+    content: '＋';
+    color: var(--accent);
+    font-size: 18px;
+  }
+  .reading[open] > summary:after {
+    content: '−';
+  }
+  .reading .linked-note[open] > summary:after {
+    content: '−';
+  }
+  .reading summary:hover,
+  .reading[open] {
+    background: var(--card);
+  }
+  .reading small {
+    white-space: nowrap;
+    font-weight: 400;
+  }
+  .leaf-number {
+    font-family: ui-monospace, monospace;
+    color: var(--accent);
+    font-size: 13px;
+    margin-right: 10px;
+  }
+  .leaf-body {
+    padding: 0 38px 22px 50px;
+    line-height: 1.8;
+    color: var(--body);
+    max-width: 850px;
+  }
+  .leaf-body p,
+  .quote-example p {
+    margin: 7px 0;
+  }
+  .leaf-body b {
+    font-size: 13px;
+    color: var(--accent);
+    margin-right: 12px;
+  }
+  .quote-example {
+    padding: 13px 16px;
+    background: var(--pale);
+    border-radius: 8px;
+    margin: 12px 0;
+    overflow-wrap: anywhere;
+  }
+  .quote-example button {
+    font-size: 13px;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .review-badge {
+    color: var(--accent);
+    background: var(--pale);
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .rival {
+    border: 1px solid var(--edge);
+    border-left: 3px solid var(--accent);
+    padding: 16px;
+    border-radius: 8px;
+  }
+  .learned {
+    overflow-wrap: anywhere;
+  }
+  .learned p {
+    white-space: pre-wrap;
+  }
+  .guidance {
+    border: 1px solid var(--line);
+    background: var(--card);
+    border-radius: 10px;
+    padding: 11px 15px;
+    font-size: 14px;
+    min-width: 0;
+  }
+  .guidance summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 550;
+  }
+  .guidance .check,
+  .guidance section,
+  .guidance-entry {
+    margin-top: 12px;
+  }
+  .guidance section {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
+  .guidance-entry p {
+    font-size: 14px;
+    line-height: 1.75;
+    margin: 5px 0;
+  }
+  .guidance .pair {
+    margin: 8px 0;
+  }
+  .guidance select {
+    font-size: 13px;
+    padding: 9px 7px;
+  }
+  .guidance .hint {
+    margin: 5px 0;
+  }
+}
+@media (max-width: 740px) {
+  .pine {
+    .shelf-top input[type='search'] {
+      width: 100%;
+    }
+    .shelf-tabs button,
+    .book-filters button {
+      font-size: 13px;
+      padding: 6px;
+    }
+    .shelf-tabs,
+    .book-filters {
+      gap: 2px;
+    }
+    .shelf-tabs small {
+      margin-left: 3px;
+      font-size: 11px;
+    }
+    .shelf-top {
+      margin-bottom: 13px;
+    }
+    .book-heading {
+      padding: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .book-heading h2 {
+      font-size: 20px;
+    }
+    .book-heading div:nth-child(2) {
+      min-width: 0;
+      flex: 1;
+    }
+    .book-heading .button {
+      width: 100%;
+    }
+    .reading summary {
+      gap: 7px;
+      padding: 13px 4px;
+      font-size: 15px;
+    }
+    .leaf-body {
+      padding: 0 11px 13px;
+    }
+    .leaf-number {
+      margin: 0;
+    }
+    .book-filters small {
+      font-size: 12px;
+    }
+  }
+}

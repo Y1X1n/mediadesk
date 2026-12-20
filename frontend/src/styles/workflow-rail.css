@@ -1,0 +1,128 @@
+/* Functional pipeline rail: controls + on-demand data, no prose wall. */
+.workflow-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-md);
+}
+.workflow-rail-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: 6px;
+}
+.workflow-rail-node {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-sm);
+  background: var(--md-surface-2);
+  color: var(--md-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.workflow-rail-index {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--md-surface);
+  border: 1px solid var(--md-line);
+  color: var(--md-muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.workflow-rail-node:hover {
+  border-color: var(--md-spark);
+  color: var(--md-spark);
+}
+.workflow-rail-node.is-open {
+  border-color: var(--md-spark);
+  background: var(--md-spark-soft);
+}
+.workflow-rail-node.is-open .workflow-rail-index {
+  border-color: var(--md-spark);
+  color: var(--md-spark-deep);
+  background: var(--md-surface);
+}
+.workflow-rail-label {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.workflow-rail-kind {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: var(--md-radius-sm);
+  background: var(--md-surface-soft);
+  color: var(--md-ink-2);
+}
+.workflow-rail-kind.kind-ai {
+  color: var(--md-spark);
+}
+.workflow-rail-kind.kind-gate {
+  color: var(--md-ok);
+}
+.workflow-rail-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px dashed var(--md-line);
+  font-size: 12px;
+  color: var(--md-ink-2);
+}
+.workflow-rail-rpc {
+  font-family: var(--md-font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: var(--md-radius-sm);
+  background: var(--md-surface-2);
+  color: var(--md-spark);
+}
+.workflow-rail-go {
+  padding: 2px 8px;
+  border: 1px solid var(--md-spark-border);
+  border-radius: var(--md-radius-sm);
+  background: var(--md-spark-soft);
+  color: var(--md-spark-deep);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.workflow-rail-go:hover {
+  border-color: var(--md-spark);
+}
+.workflow-rail-gates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-rail-gates li {
+  padding: 1px 6px;
+  border: 1px solid var(--md-line);
+  border-radius: var(--md-radius-sm);
+  font-size: 11px;
+}
+.workflow-rail-note {
+  flex-basis: 100%;
+  color: var(--md-muted);
+}

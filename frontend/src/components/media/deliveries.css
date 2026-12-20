@@ -57,6 +57,6 @@
   max-height: 210px;
   display: block;
   margin-top: 8px;
-  background: #101815;
+  background: var(--md-p-101815);
   border-radius: 7px;
 }

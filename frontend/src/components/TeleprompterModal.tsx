@@ -191,7 +191,7 @@ export function TeleprompterModal({
           style={{
             position: 'absolute',
             top: '40%',
-            background: 'linear-gradient(90deg, #a6da77 5%, transparent 5% 95%, #a6da77 95%)',
+            background: 'linear-gradient(90deg, var(--md-spark) 5%, transparent 5% 95%, var(--md-spark) 95%)',
           }}
         />
         <div

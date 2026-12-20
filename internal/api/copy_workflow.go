@@ -14,7 +14,7 @@ import (
 	"mediadesk-go/internal/store"
 )
 
-// ---------- copy workflow facade (ShortVideoCopyPage contract) ----------
+// ---------- Writing review and improvement tools ----------
 
 var copyStepWhitelist = map[string]bool{
 	"input": true, "rewrite": true, "compliance": true, "score": true, "final": true,
@@ -72,15 +72,21 @@ func (s *Server) copyStateResponse(project projectRow, record copyStateRecord) m
 
 // Merge only the completed field under a short lock. Model calls and prompt
 // construction never hold it; late responses cannot replace newer analysis.
-func (s *Server) updateCopyRecord(projectID, source string, update func(*copyStateRecord)) error {
+func (s *Server) updateCopyRecord(projectID, source string, update func(*copyStateRecord), revision ...string) error {
 	s.scriptMu.Lock()
 	defer s.scriptMu.Unlock()
-	_, rec, err := s.loadCopyState(projectID)
+	project, rec, err := s.loadCopyState(projectID)
 	if err != nil {
 		return err
 	}
 	if rec.SourceHash != copyDigest(source) {
 		return errCopyChanged
+	}
+	if len(revision) > 0 && revision[0] != "" {
+		current, loadErr := s.masterScriptLocked(projectID, project.FolderRelPath)
+		if loadErr != nil || current.Revision != revision[0] {
+			return errCopyChanged
+		}
 	}
 	update(&rec)
 	return s.Store.SetSetting(s.copyStateKey(projectID), rec)
@@ -127,6 +133,13 @@ func (s *Server) handleCopySetStep(w http.ResponseWriter, args []json.RawMessage
 		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
 		return
 	}
+	if rev := argString(args, 3); rev != "" {
+		current, loadErr := s.masterScriptLocked(projectID, project.FolderRelPath)
+		if loadErr != nil || current.Revision != rev {
+			s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
+			return
+		}
+	}
 	if !copyStepWhitelist[step] {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "未知步骤："+step)
 		return
@@ -170,7 +183,7 @@ func (s *Server) handleCopyScan(w http.ResponseWriter, args []json.RawMessage) {
 	// Draft scans are useful previews but cannot certify a different disk file.
 	if err := s.updateCopyRecord(projectID, text, func(rec *copyStateRecord) {
 		rec.Compliance = map[string]any{"hits": hits, "aiUsed": aiUsed}
-	}); err != nil && !errors.Is(err, errCopyChanged) {
+	}, strField(obj, "expectedRevision")); err != nil && !errors.Is(err, errCopyChanged) {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
@@ -274,13 +287,17 @@ func (s *Server) handleCopyApplyFixes(w http.ResponseWriter, args []json.RawMess
 		return
 	}
 	result, err := s.saveScriptInternal(projectID, fixed, "human", "合规修复", true, nil,
-		copyWriteGuard{source: content, backup: true})
+		copyWriteGuard{source: content, backup: true, revision: strField(obj, "expectedRevision")})
+	if errors.Is(err, errCopyChanged) {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
+	}
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
-		"content": fixed, "applied": len(targets), "saved": true, "backupRelPath": result["backupRelPath"],
+		"content": fixed, "applied": len(targets), "saved": true, "backupRelPath": result["backupRelPath"], "revision": result["revision"],
 	})
 }
 
@@ -346,8 +363,9 @@ func (s *Server) handleCopyScore(w http.ResponseWriter, args []json.RawMessage) 
 		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
-	text, _, err := s.readScriptContent(project.FolderRelPath)
-	if err != nil || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
+	master, err := s.readMasterScript(projectID, project.FolderRelPath)
+	text := master.Text
+	if expected := argString(args, 2); err != nil || (expected != "" && expected != master.Revision) || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
 		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
 		return
 	}
@@ -362,7 +380,7 @@ func (s *Server) handleCopyScore(w http.ResponseWriter, args []json.RawMessage) 
 		s.writeErr(w, "ERR_PROVIDER_REQUEST", s.sanitizeSecrets(err.Error()))
 		return
 	}
-	if err := s.updateCopyRecord(projectID, text, func(rec *copyStateRecord) { rec.ViralScore = score }); err != nil {
+	if err := s.updateCopyRecord(projectID, text, func(rec *copyStateRecord) { rec.ViralScore = score }, master.Revision); err != nil {
 		s.writeErr(w, "ERR_CONFLICT", err.Error())
 		return
 	}
@@ -379,8 +397,10 @@ func (s *Server) handleCopyOptimize(w http.ResponseWriter, args []json.RawMessag
 		s.writeErr(w, "ERR_NOT_FOUND", err.Error())
 		return
 	}
-	text, _, err := s.readScriptContent(project.FolderRelPath)
-	if err != nil || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
+	master, err := s.readMasterScript(projectID, project.FolderRelPath)
+	text := master.Text
+	revision := argString(args, 2)
+	if err != nil || (revision != "" && revision != master.Revision) || record.SourceHash != copyDigest(text) || (len(args) > 1 && argString(args, 1) != text) {
 		s.writeErr(w, "ERR_CONFLICT", errCopyChanged.Error())
 		return
 	}
@@ -419,17 +439,21 @@ func (s *Server) handleCopyOptimize(w http.ResponseWriter, args []json.RawMessag
 	if scored, serr := s.scoreCopyText(ctx, optimized); serr == nil {
 		scoreAny = scored
 	}
-	result, err := s.saveScriptInternal(projectID, optimized, "ai", "爆款优化", true, nil, copyWriteGuard{source: text})
+	result, err := s.saveScriptInternal(projectID, optimized, "ai", "爆款优化", true, nil, copyWriteGuard{source: text, revision: master.Revision, backup: true, backupLabel: "优化前的主稿"})
+	if errors.Is(err, errCopyChanged) {
+		s.writeErr(w, "ERR_CONFLICT", err.Error())
+		return
+	}
 	if err != nil {
 		s.writeErr(w, "ERR_IO", err.Error())
 		return
 	}
-	if err := s.updateCopyRecord(projectID, optimized, func(rec *copyStateRecord) { rec.ViralScore = scoreAny }); err != nil {
+	if err := s.updateCopyRecord(projectID, optimized, func(rec *copyStateRecord) { rec.ViralScore = scoreAny }, strField(result, "revision")); err != nil {
 		s.writeErr(w, "ERR_CONFLICT", err.Error())
 		return
 	}
 	writeOK(w, map[string]any{
 		"text": optimized, "score": scoreAny,
-		"version": result["version"],
+		"version": result["version"], "revision": result["revision"],
 	})
 }

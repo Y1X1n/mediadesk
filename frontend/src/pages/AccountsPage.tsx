@@ -119,6 +119,8 @@ export function AccountsPage(): ReactNode {
     : receipt && 'saved' in receipt
       ? [...listedAccounts.filter((a) => a.id !== receipt.saved.id), receipt.saved]
       : listedAccounts;
+  const [accountQuery, searchAccounts] = useState('');
+  const visibleAccounts = accounts.filter(a => [a.name,a.slug,a.roleDesc,a.audience].join(' ').toLowerCase().includes(accountQuery.trim().toLowerCase()));
   const [deleteTarget, setDeleteTarget] = useState<AccountDto | null>(null);
   const [channels, setChannels] = useState<ChannelAccountDto[] | null>(null);
   const [channelError, setChannelError] = useState(false);
@@ -290,6 +292,8 @@ export function AccountsPage(): ReactNode {
           <div className="accounts-list-head">
             <span className="text-xs secondary">共 {accounts.length} 个账号</span>
           </div>
+          <input type="search" className="input account-search" placeholder="搜索账号或人设"
+            aria-label="搜索账号或人设" value={accountQuery} onChange={e => searchAccounts(e.target.value)}/>
           {accounts.length === 0 ? (
             <div className="empty-state" style={{ padding: '32px 16px' }}>
               <div className="empty-state-title">还没有账号</div>
@@ -297,8 +301,10 @@ export function AccountsPage(): ReactNode {
                 填写账号名称即可保存，其他人设资料可稍后补充。
               </div>
             </div>
+          ) : !visibleAccounts.length ? (
+            <p className="workflow-note">没有匹配的账号</p>
           ) : (
-            accounts.map((account) => (
+            visibleAccounts.map((account) => (
               <button
                 key={account.id}
                 type="button"

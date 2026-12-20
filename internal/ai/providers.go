@@ -19,11 +19,12 @@ type ToolCall struct {
 }
 
 type Message struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
-	ToolCalls  []ToolCall `json:"toolCalls,omitempty"`
-	ToolCallID string     `json:"toolCallId,omitempty"`
-	Name       string     `json:"name,omitempty"`
+	Role        string            `json:"role"`
+	Content     string            `json:"content"`
+	Attachments []MediaAttachment `json:"attachments,omitempty"`
+	ToolCalls   []ToolCall        `json:"toolCalls,omitempty"`
+	ToolCallID  string            `json:"toolCallId,omitempty"`
+	Name        string            `json:"name,omitempty"`
 }
 
 type ToolDef struct {
@@ -66,10 +67,15 @@ type ResolvedModel struct {
 	AccountID string // Codex subscription account id (OAuth only)
 }
 
+const retiredProviderID = "ollama"
+
 // Resolve picks the configured selection for a slot, falling back to the
 // first provider that has a key configured.
 func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 	cfg := s.modelsConfig()
+	if sel, ok := cfg[kind].(map[string]any); ok && sel["provider"] == retiredProviderID {
+		return ResolvedModel{}, fmt.Errorf("原模型已停用，请在「设置 → 模型服务」重新选择在线模型")
+	}
 	providers := s.allProviders()
 	pick := func(selRaw any) (ResolvedModel, bool) {
 		sel, _ := selRaw.(map[string]any)
@@ -99,7 +105,7 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 		// configured selection without a key: fall through to a keyed provider if one exists
 		for _, p := range providers {
 			key, authType, accountID := s.providerCredential(p.ID)
-			if p.ID != resolved.Provider.ID && (strings.TrimSpace(key) != "" || p.NoKeyAllowed) && len(p.Models) > 0 {
+			if p.ID != resolved.Provider.ID && strings.TrimSpace(key) != "" && len(p.Models) > 0 {
 				return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil
 			}
 		}
@@ -107,7 +113,7 @@ func (s *Service) Resolve(kind string) (ResolvedModel, error) {
 	}
 	for _, p := range providers {
 		key, authType, accountID := s.providerCredential(p.ID)
-		if (strings.TrimSpace(key) == "" && !p.NoKeyAllowed) || len(p.Models) == 0 {
+		if strings.TrimSpace(key) == "" || len(p.Models) == 0 {
 			continue
 		}
 		return ResolvedModel{Provider: p, ModelID: p.Models[0], APIKey: key, AuthType: authType, AccountID: accountID}, nil
@@ -126,7 +132,8 @@ type chatRequest struct {
 	Stream    bool
 	OnDelta   func(string)
 	// Mode is "chat" or "utility"; consumed by the compat layer.
-	Mode string
+	Mode             string
+	declaredEndpoint bool
 }
 
 func (s *Service) Complete(ctx context.Context, resolved ResolvedModel, req chatRequest) (Message, Usage, error) {
@@ -159,7 +166,7 @@ func (s *Service) CompleteText(ctx context.Context, kind, system, user string, m
 		mode = "utility"
 	}
 	msg, usage, err := s.Complete(ctx, resolved, chatRequest{
-		Messages:  []Message{{Role: "system", Content: system}, {Role: "user", Content: user}},
+		Messages:  []Message{{Role: "system", Content: s.sopPrefixCtx(ctx) + system}, {Role: "user", Content: user}},
 		MaxTokens: maxTokens,
 		Mode:      mode,
 	})
@@ -170,16 +177,63 @@ func (s *Service) CompleteText(ctx context.Context, kind, system, user string, m
 }
 
 // CompleteJSON asks for a JSON object and parses the first JSON object found.
+// Smaller models occasionally emit a stray bracket or a trailing comma, so a
+// single repair round-trip is attempted before giving up.
 func (s *Service) CompleteJSON(ctx context.Context, kind, system, user string, maxTokens int) (map[string]any, Usage, error) {
-	text, usage, err := s.CompleteText(ctx, kind, system, user+"\n\n严格输出一个 JSON 对象，不要 Markdown 代码围栏，不要任何额外解释。", maxTokens)
+	const suffix = "\n\n严格输出一个 JSON 对象，不要 Markdown 代码围栏，不要任何额外解释。"
+	text, usage, err := s.CompleteText(ctx, kind, system, user+suffix, maxTokens)
 	if err != nil {
 		return nil, usage, err
 	}
-	obj, err := ExtractJSONObject(text)
-	if err != nil {
-		return nil, usage, fmt.Errorf("模型返回的不是合法 JSON: %w", err)
+	if strings.TrimSpace(text) == "" && usage.OutputTokens > 0 {
+		// Thinking models can burn the whole budget on reasoning and return no
+		// visible content; retry once with a larger output budget.
+		bigger := maxTokens * 3
+		if bigger > 16000 {
+			bigger = 16000
+		}
+		if bigger > maxTokens {
+			if retryText, retryUsage, retryErr := s.CompleteText(ctx, kind, system, user+suffix, bigger); retryErr == nil && strings.TrimSpace(retryText) != "" {
+				text = retryText
+				usage.add(retryUsage)
+			}
+		}
 	}
-	return obj, usage, nil
+	obj, parseErr := ExtractJSONObject(text)
+	if parseErr == nil {
+		return obj, usage, nil
+	}
+	if usage.OutputTokens >= maxTokens && maxTokens < 16000 {
+		// The answer was cut off by the token cap, so repairing it cannot help:
+		// ask again with a bigger output budget instead.
+		bigger := maxTokens * 2
+		if bigger > 16000 {
+			bigger = 16000
+		}
+		if longer, longerUsage, longerErr := s.CompleteText(ctx, kind, system, user+suffix, bigger); longerErr == nil {
+			usage.add(longerUsage)
+			longerObj, retryErr := ExtractJSONObject(longer)
+			if retryErr == nil {
+				return longerObj, usage, nil
+			}
+			text, parseErr = longer, retryErr
+		}
+	}
+	repairUser := user + suffix +
+		"\n\n你上一次的输出不是合法 JSON（" + parseErr.Error() + "）。请检查数组与对象的括号、逗号是否成对，重新只输出一个合法 JSON 对象，不要解释。\n上一次输出：\n" +
+		truncateRunes(text, 3000)
+	repaired, repairUsage, repairErr := s.CompleteText(ctx, kind, system, repairUser, maxTokens)
+	usage.add(repairUsage)
+	if repairErr == nil {
+		if obj, retryErr := ExtractJSONObject(repaired); retryErr == nil {
+			return obj, usage, nil
+		}
+	}
+	head := strings.TrimSpace(truncateRunes(text, 120))
+	if repairErr != nil {
+		return nil, usage, fmt.Errorf("模型返回的不是合法 JSON: %w（自动重试也失败：%v；开头：%s）", parseErr, repairErr, head)
+	}
+	return nil, usage, fmt.Errorf("模型返回的不是合法 JSON: %w（自动重试后仍不合法；开头：%s）", parseErr, head)
 }
 
 func ExtractJSONObject(text string) (map[string]any, error) {
@@ -260,7 +314,7 @@ func renderOpenAIMessages(messages []Message) []map[string]any {
 			entry["tool_call_id"] = m.ToolCallID
 			entry["content"] = m.Content
 		default:
-			entry["content"] = m.Content
+			entry["content"] = renderOpenAIContent(m)
 		}
 		out = append(out, entry)
 	}
@@ -305,7 +359,7 @@ func (s *Service) completeOpenAI(ctx context.Context, resolved ResolvedModel, re
 		httpReq.Header.Set("authorization", "Bearer "+resolved.APIKey)
 	}
 	applyProviderHeaders(httpReq, resolved.Provider.Headers)
-	resp, err := s.HTTPClient().Do(httpReq)
+	resp, err := s.sendCompletion(httpReq, req.declaredEndpoint)
 	if err != nil {
 		return Message{}, Usage{}, err
 	}
@@ -501,7 +555,7 @@ func (s *Service) completeAnthropic(ctx context.Context, resolved ResolvedModel,
 	}
 	httpReq.Header.Set("anthropic-version", "2023-06-01")
 	applyProviderHeaders(httpReq, resolved.Provider.Headers)
-	resp, err := s.HTTPClient().Do(httpReq)
+	resp, err := s.sendCompletion(httpReq, req.declaredEndpoint)
 	if err != nil {
 		return Message{}, Usage{}, err
 	}
@@ -563,6 +617,13 @@ func (s *Service) completeGoogle(ctx context.Context, resolved ResolvedModel, re
 		if m.Content != "" {
 			parts = append(parts, map[string]any{"text": m.Content})
 		}
+		for _, a := range m.Attachments {
+			if a.DataBase64 != "" && a.MimeType != "" {
+				parts = append(parts, map[string]any{
+					"inline_data": map[string]any{"mime_type": a.MimeType, "data": a.DataBase64},
+				})
+			}
+		}
 		for _, tc := range m.ToolCalls {
 			var args any
 			_ = json.Unmarshal([]byte(tc.Arguments), &args)
@@ -609,7 +670,7 @@ func (s *Service) completeGoogle(ctx context.Context, resolved ResolvedModel, re
 	httpReq.Header.Set("content-type", "application/json")
 	httpReq.Header.Set("x-goog-api-key", resolved.APIKey)
 	applyProviderHeaders(httpReq, resolved.Provider.Headers)
-	resp, err := s.HTTPClient().Do(httpReq)
+	resp, err := s.sendCompletion(httpReq, req.declaredEndpoint)
 	if err != nil {
 		return Message{}, Usage{}, err
 	}

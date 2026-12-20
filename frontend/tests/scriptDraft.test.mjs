@@ -14,6 +14,16 @@ import {
 
 const disk = { content: '磁盘主稿', updatedAt: '2026-01-01T00:00:00Z' };
 
+test('an assisted draft remains manual until explicitly saved and stays scoped to its base', () => {
+  const drafts = new Map();
+  rememberScript(drafts, 'a', '修改版', disk.content, disk.updatedAt, [], true, true);
+  const draft = recoverScript(drafts.get('a'), disk);
+  assert.ok(draft.manual && draft.assisted);
+  assert.ok(!recoverScript(drafts.get('a'), { ...disk, content: '另一份稿' }).assisted);
+  finishSave(drafts, 'a', draft.content, 'v2', disk.content);
+  assert.ok(!drafts.has('a'));
+});
+
 test('project and source version both scope a draft', () => {
   const drafts = new Map();
   rememberScript(drafts, 'a', '正在编辑', disk.content, disk.updatedAt, [], true);

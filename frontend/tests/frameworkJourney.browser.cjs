@@ -74,8 +74,16 @@ async function main() {
   });
   const t = (id) => page.getByTestId(id);
   const go = async (key) => {
-    await t('nav-' + key).click();
-    await t('page-' + key).waitFor();
+    const nav = t('nav-' + key);
+    if (await nav.count()) {
+      if (!await nav.isVisible()) await t('auxiliary-nav').locator('summary').click();
+      await nav.click();
+    } else {
+      await page.locator('.page-finder-trigger').click();
+      await page.getByRole('combobox', { name: '搜索页面' }).fill(key);
+      await page.locator('#finder-' + key).click();
+    }
+    await t('page-' + (key === 'shortcopy' ? 'studio' : key)).waitFor();
   };
   const button = (name) => page.getByRole('button', { name, exact: true });
   const rpcAfter = (method, click) =>
@@ -129,7 +137,7 @@ async function main() {
     assert.ok(A && B && B.accountId);
     await go('shortcopy');
     await page.locator('#script-draft:enabled').fill(origin);
-    const save = await rpcAfter('script.save', () => button('保存主稿').click());
+    const save = await rpcAfter('script.save', () => button('保存版本').click());
     assert.ok(save.ok);
     assert.equal((await api('script.read', B.id)).content, origin);
     console.log('Chrome accounts and two projects; original B saved OK');
@@ -327,6 +335,7 @@ async function launch() {
   await new Promise((r) => portProbe.close(r));
   base = 'http://127.0.0.1:' + port;
   const env = { ...process.env };
+  await require('./director/workspace.cjs').prepareProfile(path.join(tmp, 'profile'));
   for (const name of Object.keys(env))
     if (/^MEDIADESK_|^OPENAI_|^DEEPSEEK_/i.test(name)) delete env[name];
   const child = spawn(exe, ['--serve', '127.0.0.1:' + port], {

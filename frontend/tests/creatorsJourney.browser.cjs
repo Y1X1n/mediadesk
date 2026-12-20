@@ -65,10 +65,24 @@ async function main() {
   });
   const t = (id) => page.getByTestId(id);
   const go = async (key) => {
+    if (key === 'creators') {
+      await page.locator('.page-finder-trigger').click();
+      await page.getByRole('combobox', {name:'搜索页面'}).fill('discover');
+      await page.locator('#finder-discover').click();
+      await page.getByRole('button', { name: '选择采集账号', exact: true }).click();
+      await t('page-creators').waitFor();
+      return;
+    }
+    if (!await t('nav-' + key).isVisible()) await t('auxiliary-nav').locator('summary').click();
     await t('nav-' + key).click();
     await t('page-' + key).waitFor();
   };
   const button = (name) => page.getByRole('button', { name, exact: true });
+  const click = async (name) => {
+    const b = button(name);
+    await b.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await b.click();
+  };
   const rpcAfter = (method, click) =>
     Promise.all([
       page
@@ -97,8 +111,11 @@ async function main() {
     const named = (name) =>
       page.getByRole('checkbox', { name: '勾选 ' + name + ' 参与横向对比', exact: true });
     const add = async (name, platform = 'douyin', followers = '') => {
-      await button('手动添加').click();
-      await label('博主平台').selectOption(platform);
+      await click('添加对标博主');
+      const platforms = label('博主平台');
+      assert.deepEqual(await platforms.locator('option').evaluateAll(opts => opts.map(o => o.value)), ['douyin', 'channels', 'tiktok', 'x']);
+      await platforms.selectOption(platform);
+      if (platform === 'douyin') await label('公开主页链接（可选）').fill('https://www.douyin.com/user/fixture-source');
       await label('博主名称').fill(name);
       if (followers) await label('粉丝数量').fill(followers);
       const r = await rpcAfter('creators.addManual', () => button('添加').click());
@@ -130,7 +147,7 @@ async function main() {
     await page.goto(base);
     onceFail = 'creators.list';
     await go('creators');
-    await button('重试名单').click();
+    await click('重试名单');
     const a = await add(A, 'douyin', '1300');
 
     const show = (s) => page.getByText(s, { exact: false }).first().waitFor();
@@ -141,7 +158,7 @@ async function main() {
       return rpcAfter('creators.importWorksCsv', () => button('确认导入').click());
     };
     await input(csv);
-    await button('取消').click();
+    await click('取消');
     assert.equal(count('creator_works'), 0);
     const first = await imported(csv);
     assert.equal(first.data.inserted, 32);
@@ -150,7 +167,7 @@ async function main() {
       await creators.locator('.creator-work-card .material-title').first().textContent(),
       '早市镜头31',
     );
-    await button('显示更多作品（剩 2）').click();
+    await click('显示更多作品（剩 2）');
     assert.equal(await creators.locator('.creator-record').count(), 32);
     const second = await imported(csv);
     assert.equal(second.data.skipped, 32);
@@ -159,27 +176,29 @@ async function main() {
     const bad = await imported('不是标题,播放\n别名,10');
     assert.equal(bad.ok, false);
     await dialog.getByRole('alert').waitFor();
-    await button('取消').click();
+    await click('取消');
     const partial = await imported('标题,点赞,评论\n,0,0\n非法数,wrong,3\n真实零,0,');
     assert.deepEqual([partial.data.failed, partial.data.inserted], [2, 1]);
     await show('失败 2 条');
     await label('搜索作品').fill('早市镜头31');
-    await button('隐藏作品 早市镜头31').click();
-    await button('已隐藏作品 1').click();
+    const hideBtn = button('隐藏作品 早市镜头31');
+    await hideBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await hideBtn.click();
+    await click('已隐藏作品 1');
     await button('恢复作品 早市镜头31').waitFor();
     await page.reload();
     await go('creators');
-    await button('已隐藏作品 1').click();
-    await button('恢复作品 早市镜头31').click();
-    await button('跟踪作品 33').click();
-    await button('数据概览').click();
+    await click('已隐藏作品 1');
+    await click('恢复作品 早市镜头31');
+    await click('跟踪作品 33');
+    await click('数据概览');
     await label('作品对比指标').selectOption('likes');
     await show('作品点赞');
     await show('有效样本 33');
-    await button('作品集合').click();
-    await button('表格').click();
+    await click('作品集合');
+    await click('表格');
     await label('搜索作品').fill('逐字稿未匹配');
-    await button('重置作品搜索').click();
+    await click('重置作品搜索');
     await label('搜索作品').fill('晨光中的街道记录');
     await show('筛选结果 · 32');
     await rpcAfter('creators.detail', () => button('同步作品').click());
@@ -193,9 +212,13 @@ async function main() {
       label('作品对比指标').selectOption('views'),
     );
     await failedDetail;
-    await button('重新读取').click();
-    await button('作品集合').click();
-    const b = await add(B, 'bilibili', '3500');
+    await click('重新读取');
+    await click('作品集合');
+    const b = await add(B, 'tiktok', '3500');
+    await show('仅导入作品，当前对标账号不支持同步。');
+    assert.equal(await button('同步作品').count(), 0);
+    assert.equal(await button('采集主页作品').count(), 0);
+    await button('导入作品 CSV').waitFor();
     await named(A).check();
     await named(B).check();
     onceFail = 'benchmark.matrix';
@@ -210,19 +233,19 @@ async function main() {
     await dialog.getByText(/请先为/).waitFor();
     assert.ok(await button('生成 AI 对比报告').isDisabled());
     await page.keyboard.press('Escape');
-    await button('隐藏博主').click();
-    await button('已隐藏 1').click();
+    await click('隐藏博主');
+    await click('已隐藏 1');
     await button('恢复跟踪').waitFor();
     await page.reload();
     await go('creators');
-    await button('已隐藏 1').click();
-    await button('恢复跟踪').click();
-    await button('跟踪中 2').click();
+    await click('已隐藏 1');
+    await click('恢复跟踪');
+    await click('跟踪中 2');
     await label('搜索博主').fill('雾中');
     assert.equal(await row(A).count(), 0);
     await creators.locator('.creator-head-card').filter({ hasText: B }).waitFor();
     await label('搜索博主').fill('不存在的名称');
-    await button('重置名单筛选').click();
+    await click('重置名单筛选');
     await select(B).click();
     const last = await imported(
       '标题,点赞,评论,链接\n湖畔001,280,2,https://synth.invalid/garden/0\n湖畔002,80,1,\n湖畔003,50,0,',
@@ -352,10 +375,10 @@ async function main() {
       assert.ok(ok.ok, JSON.stringify(ok.error));
       assert.equal(count('benchmark_comparisons'), 1);
       await dialog.getByText(/合成选题5/).waitFor();
-      await button('完成').click();
+      await click('完成');
       await page.reload();
       await go('creators');
-      await button('历史报告').click();
+      await click('历史报告');
       await dialog.getByText(/合成选题5/).waitFor();
       assert.equal(count('benchmark_comparisons'), 1);
       assert.equal(shots.filter((m) => m === 'benchmark.compare').length, 5);
@@ -368,19 +391,23 @@ async function main() {
       }
       await page.keyboard.press('Escape');
       await button('历史报告').waitFor();
-      await t('creators-add-url').click();
-      await label('博主个人主页链接').fill('https://synth.invalid/profile/demo');
-      await button('解析并添加').click();
-      await dialog.getByRole('alert').waitFor();
-      await button('解析并添加').click();
-      await dialog.getByRole('alert').waitFor();
-      await button('取消').click();
-      assert.equal(count('tracked_creators'), 2);
-      assert.equal(platformRuns.filter((x) => x === 'creators.syncWorks').length, 2);
-      assert.equal(platformRuns.filter((x) => x === 'creators.addFromUrl').length, 2);
-      await button('删除').click();
+      assert.equal(await t('creators-add-url').count(), 0);
+      assert.equal(platformRuns.filter((x) => x === 'creators.syncWorks').length, 3);
+      assert.equal(platformRuns.filter((x) => x === 'creators.addFromUrl').length, 0);
+      await click('删除');
       assert.equal(count('tracked_creators'), 2);
       assert.equal(shots.includes('creators.delete'), false);
+      const legacy = '合成历史频道';
+      const stamp = new Date().toISOString();
+      db.prepare("INSERT INTO tracked_creators (id,platform,name,created_at,updated_at) VALUES ('legacy-x-platform','youtube',?,?,?)").run(legacy, stamp, stamp);
+      db.prepare("INSERT INTO creator_works (id,creator_id,title,created_at,updated_at) VALUES ('legacy-work','legacy-x-platform','历史合成作品',?,?)").run(stamp, stamp);
+      await page.reload();
+      await go('creators');
+      await select(legacy).click();
+      await show('范围外历史账号');
+      await show('历史合成作品');
+      assert.equal(await button('导入作品 CSV').count(), 0);
+      assert.equal(await button('同步作品').count(), 0);
       assert.deepEqual(err, []);
       assert.deepEqual(blocked, []);
       console.log(

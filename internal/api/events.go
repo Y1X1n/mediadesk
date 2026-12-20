@@ -15,7 +15,6 @@ import (
 )
 
 // Broadcast sends an event payload to all connected bridge subscribers.
-// Kinds: "writing" | "portal" | "oauth".
 func (s *Server) Broadcast(kind string, event any) {
 	payload, err := json.Marshal(map[string]any{"kind": kind, "event": event})
 	if err != nil {

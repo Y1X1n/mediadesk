@@ -12,8 +12,8 @@ import (
 // backed up untouched and treated as empty: the Go version never accesses the
 // system keychain, so old encrypted entries must be re-entered here.
 type SecretsFile struct {
-	Version int                          `json:"version"`
-	Entries map[string]json.RawMessage   `json:"entries"`
+	Version int                        `json:"version"`
+	Entries map[string]json.RawMessage `json:"entries"`
 }
 
 type Secrets struct {

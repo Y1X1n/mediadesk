@@ -1,0 +1,27 @@
+.modal:has(.composition) { width: min(780px, calc(100vw - 28px)); max-width: none; }
+.composition { display: grid; gap: 14px; line-height: 1.7; color: var(--md-ink); overflow-wrap: anywhere; }
+.composition p, .composition dd, .composition dl { margin: 0; }
+.composition nav, .composition-actions, .composition-section header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.composition nav button[aria-pressed='true'] { font-weight: 650; border-color: var(--md-ink); color: var(--md-ink); }
+.composition-title { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
+.composition-notes { display: grid; gap: 5px; font-size: 13px; }
+.composition-notes textarea { resize: vertical; width: 100%; min-height: 78px; line-height: 1.6; }
+.composition-recipient, .composition-section, .composition-diagnosis {
+  background: var(--bg-app); font-size: 13px; padding: 14px 16px; border-radius: 10px;
+}
+.composition-recipient, .composition small { color: var(--md-sub); }
+.composition-recipient strong, .composition-diagnosis dt { color: var(--md-ink); font-weight: 650; }
+.composition-recipient ol { margin: 8px 0 0; padding-left: 22px; }
+.composition-section { display: grid; gap: 8px; background: transparent; border: 1px solid var(--md-line); }
+.composition-section header { justify-content: space-between; }
+.composition-original { color: var(--md-sub); }
+.composition-revision { padding: 9px 12px; border-radius: 6px; background: var(--md-spark-soft); }
+.composition-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.composition-check input { margin: 0; accent-color: var(--md-spark-deep); }
+.composition-diagnosis { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+.composition-script { display: grid; gap: 16px; font-size: 15px; line-height: 1.85; padding: 2px 6px; }
+.composition-script small { font-weight: 600; color: var(--md-spark-deep); }
+.composition .composition-actions { justify-content: flex-start; }
+.composition .composition-actions small { font-size: 12px; }

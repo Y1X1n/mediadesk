@@ -24,7 +24,10 @@ func (s *Server) handleTopicsCollections(w http.ResponseWriter) {
 	rows, err := s.Store.DB.Query(
 		`SELECT c.id, c.name, c.description, c.sort_order, c.created_at,
 		 (SELECT COUNT(*) FROM topic_collection_items i WHERE i.collection_id = c.id) AS item_count
-		 FROM topic_collections c ORDER BY c.sort_order, c.created_at`)
+		 FROM topic_collections c WHERE c.description <> '由明日之星数据导入自动创建'
+		 OR EXISTS (SELECT 1 FROM topic_collection_items t JOIN references_items r ON r.id = t.reference_id
+		            WHERE t.collection_id = c.id AND ` + liveReferenceFilter + `)
+		 ORDER BY c.sort_order, c.created_at`)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
@@ -114,6 +117,12 @@ func (s *Server) handleTopicsList(w http.ResponseWriter, args []json.RawMessage)
 	// older than the newest 2,000 rows. Keep the legacy filter contract above.
 	params := []any{}
 	obj := argObject(args, 0)
+	if strField(obj, "collectionId") == "" && obj["referenceIds"] == nil {
+		topicConds = append(topicConds, `(`+liveReferenceFilter+`
+		  OR is_starred = 1 OR deep_breakdown_json IS NOT NULL OR deconstruct_json IS NOT NULL OR comment_analysis_json IS NOT NULL
+		  OR EXISTS (SELECT 1 FROM topic_collection_items t JOIN topic_collections c ON t.collection_id = c.id
+		             WHERE t.reference_id = references_items.id AND c.description <> '由明日之星数据导入自动创建'))`)
+	}
 	if group := strField(obj, "collectionId"); group != "" {
 		topicConds = append(topicConds, `EXISTS (SELECT 1 FROM topic_collection_items i
             WHERE i.collection_id = ? AND i.reference_id = references_items.id)`)
@@ -231,13 +240,34 @@ func (s *Server) handleTopicsAssign(w http.ResponseWriter, args []json.RawMessag
 		s.writeErr(w, "ERR_NOT_FOUND", "参考条目不存在。")
 		return
 	}
-	_, err := s.Store.DB.Exec(
-		`INSERT OR IGNORE INTO topic_collection_items (collection_id, reference_id, added_at) VALUES (?, ?, ?)`,
-		collectionID, refID, store.NowISO())
+	tx, err := s.Store.DB.Begin()
 	if err != nil {
 		s.writeErr(w, "ERR_DB", err.Error())
 		return
 	}
+	defer tx.Rollback()
+	var name string
+	if err := tx.QueryRow(`SELECT name FROM topic_collections WHERE id=?`, collectionID).Scan(&name); err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+	if name == "今日选题池" {
+		if err := checkTodayReference(tx, refID); err != nil {
+			s.writeTodayActionError(w, err)
+			return
+		}
+	}
+	_, err = tx.Exec(
+		`INSERT OR IGNORE INTO topic_collection_items (collection_id, reference_id, added_at) VALUES (?, ?, ?)`,
+		collectionID, refID, store.NowISO())
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		s.writeErr(w, "ERR_DB", err.Error())
+		return
+	}
+
 	writeOK(w, map[string]any{"assigned": true})
 }
 

@@ -1,7 +1,14 @@
-import '../styles/workflows.css';
-import { CollectionDialog } from '../components/CollectionDialog';
+import { useDesk } from '../features/editorial/shared';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChannelConnectModal } from '../components/ChannelConnectModal';
+import { CollectionDialog } from '../components/CollectionDialog';
+import { Icon } from '../components/Icons';
+import { PageHeader } from '../components/PageHeader';
+import { Button } from '../components/ui/Button';
+import { Modal } from '../components/ui/Modal';
+import { useToast } from '../components/ui/Toast';
+import { errorMessage, unwrap } from '../lib/api';
 import type {
   AnalyticsOverviewDto,
   ChannelAccountDto,
@@ -9,19 +16,12 @@ import type {
   ChannelPlatformDto,
   ChannelSnapshotDto,
 } from '../shared/types';
-import { CHANNEL_PLATFORM_LABELS, formatDateTime } from '../shared/types';
+import { CHANNEL_PLATFORM_LABELS } from '../shared/types';
 import { useApp } from '../state/AppContext';
-import { PageHeader } from '../components/PageHeader';
-import { Button } from '../components/ui/Button';
-import { EmptyState } from '../components/ui/EmptyState';
-import { Modal } from '../components/ui/Modal';
-import { Icon } from '../components/Icons';
-import { TrendChart } from '../components/TrendChart';
-import { useToast } from '../components/ui/Toast';
-import { ChannelConnectModal } from '../components/ChannelConnectModal';
-import { errorMessage, unwrap } from '../lib/api';
+import '../styles/workflows.css';
+import { AccountMetricsDashboard } from '../features/review/AccountMetricsDashboard';
 
-interface ChannelDraft {
+export interface ChannelDraft {
   platform: string;
   handleName: string;
   platformUid: string;
@@ -39,7 +39,7 @@ const EMPTY_DRAFT: ChannelDraft = {
   accountId: '',
 };
 
-interface SnapshotDraft {
+export interface SnapshotDraft {
   channelAccountId: string;
   statDate: string;
   followers: string;
@@ -94,6 +94,7 @@ export function SelfMediaDataPage(): ReactNode {
   const [platforms, setPlatforms] = useState<ChannelPlatformDto[]>([]);
   const [overview, setOverview] = useState<AnalyticsOverviewDto | null>(null);
   const [filterPlatform, setFilterPlatform] = useState(returnView?.platformFilter ?? 'all');
+  const [channelQuery, searchChannels] = useState('');
   const [rangeDays, setRangeDays] = useState(returnView?.rangeDays ?? 30);
   const [selectedId, setSelectedId] = useState<string | null>(returnView?.id ?? null);
   const [snapshotsBusy, setSnapshotsBusy] = useState(false);
@@ -109,6 +110,7 @@ export function SelfMediaDataPage(): ReactNode {
   const [scanPlatform,setScanPlatform]=useState<string|null>(null);
   const [editingChannel, setEditingChannel] = useState<ChannelAccountDto | null>(null);
 
+  const {reload:refreshResearch} = useDesk();
   const load = useCallback(async () => {
     const seq = ++loadSequence.current;
     setLoading(true);
@@ -122,6 +124,7 @@ export function SelfMediaDataPage(): ReactNode {
       // The overview carries the last known value of each metric, not a
       // fabricated single-day snapshot built out of several dates.
       const byId = new Map(overviewResult.channels.map((c) => [c.id, c]));
+      void refreshResearch();
       setChannels(channelList.map((channel) => byId.get(channel.id) ?? channel));
       setLoadError('');
       setPlatforms(platformList);
@@ -137,7 +140,7 @@ export function SelfMediaDataPage(): ReactNode {
     } finally {
       if (seq === loadSequence.current) setLoading(false);
     }
-  }, []);
+  }, [refreshResearch]);
 
   useEffect(() => {
     if (returnView) setWorksChannel(null);
@@ -145,7 +148,8 @@ export function SelfMediaDataPage(): ReactNode {
     return () => { ++loadSequence.current; };
   }, [load, returnView, setWorksChannel]);
 
-  const filtered = filterPlatform === 'all' ? channels : channels.filter((c) => c.platform === filterPlatform);
+  const filtered = channels.filter(c => (filterPlatform === 'all' || c.platform === filterPlatform)
+    && c.handleName.toLowerCase().includes(channelQuery.trim().toLowerCase()));
   const selected = filtered.find((c) => c.id === selectedId) ?? filtered[0] ?? null;
   const visibleId = selected?.id;
   useEffect(() => {
@@ -388,38 +392,49 @@ export function SelfMediaDataPage(): ReactNode {
 
   const headerActions = (
     <>
-      {(['douyin', 'channels', 'xiaohongshu', 'bilibili', 'youtube', 'x'] as const).map((platform) => (
-        <Button
-          key={platform}
-          size="sm"
-          variant="secondary"
-          onClick={() => {
-            const matching = channels.filter((c) => c.platform === platform);
-            if (!matching.length) {
-              setScanPlatform(platform);
-              return;
-            }
-            if (matching.length === 1 && matching[0])
-              setCollect({ id: matching[0].id, name: matching[0].handleName });
-            else {
-              setFilterPlatform(platform);
-              toast.notify('请选择目标账号卡片上的「采集作品」。', 'info');
-            }
-          }}
-        >
-          {platform === 'douyin'
-            ? '抖音采集'
-            : platform === 'channels'
-              ? '视频号采集'
-              : platform === 'xiaohongshu'
-                ? '小红书采集'
-                : platform === 'bilibili'
-                  ? 'B站采集'
-                  : platform === 'youtube'
-                    ? 'YouTube采集'
-                    : 'X采集'}
-        </Button>
-      ))}
+      <details className="radar-import-menu" data-testid="selfmedia-collect-menu">
+        <summary className="btn btn-secondary btn-sm">采集作品 ▾</summary>
+        <div className="radar-import-actions">
+          {(['douyin', 'channels', 'xiaohongshu', 'bilibili', 'youtube', 'x'] as const).map((platform) => (
+            <Button
+              key={platform}
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const matching = channels.filter((c) => c.platform === platform);
+                if (!matching.length) {
+                  setScanPlatform(platform);
+                  return;
+                }
+                const manual = matching.filter((c) => c.authMode !== 'douyin_open');
+                if (!manual.length) {
+                  setFilterPlatform(platform);
+                  toast.notify('已绑定的开放平台账号请在情报中心同步研究。', 'info');
+                  return;
+                }
+                if (matching.length === 1 && manual[0])
+                  setCollect({ id: manual[0].id, name: manual[0].handleName });
+                else {
+                  setFilterPlatform(platform);
+                  toast.notify('请选择目标账号卡片上的「采集作品」。', 'info');
+                }
+              }}
+            >
+              {platform === 'douyin'
+                ? '抖音采集'
+                : platform === 'channels'
+                  ? '视频号采集'
+                  : platform === 'xiaohongshu'
+                    ? '小红书采集'
+                    : platform === 'bilibili'
+                      ? 'B站采集'
+                      : platform === 'youtube'
+                        ? 'YouTube采集'
+                        : 'X采集'}
+            </Button>
+          ))}
+        </div>
+      </details>
       <Button
         variant="secondary"
         size="sm"
@@ -482,305 +497,13 @@ export function SelfMediaDataPage(): ReactNode {
           {...collect}
           benchmark={false}
           onClose={() => setCollect(null)}
-          onSaved={() => {
-            void load();
-          }}
         />
       )}
       <PageHeader
-        title="账号数据"
-        subtitle="7 渠道 KPI、CSV 导入、官方同步与 AI 诊断"
+        title="我的账号" subtitle="账号面板 · 渠道数据、粉丝趋势与作品明细"
         actions={headerActions}
       />
-      <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
-        {saved && <div className="workflow-note" role="status" data-testid="snapshot-receipt">
-          {saved}
-          <Button variant="ghost" size="sm" onClick={() => setSaved('')}>知道了</Button>
-        </div>}
-        {loadError && <div className="workflow-note is-warning" role="alert" data-testid="metrics-refresh-error">
-          {channels.length ? '汇总刷新失败，卡片仍为上次读取的数据。' : '账号数据暂未载入。'}{loadError}
-          <Button size="sm" disabled={loading} onClick={() => void load()}>{loading ? '刷新中…' : '重试刷新'}</Button>
-        </div>}
-        {channels.length === 0 && (loading || loadError) ? (
-          loading ? <p role="status">正在读取账号数据…</p> : null
-        ) : <>
-        <div className="kpi-grid">
-          <div className="kpi-card">
-            <span className="kpi-label">总粉丝</span>
-            <span className="kpi-value tabular-nums">
-              {formatNumber(overview?.totalFollowers ?? null)}
-            </span>
-            <span className="kpi-hint">各渠道最新非空粉丝之和</span>
-          </div>
-          <div className="kpi-card">
-            <span className="kpi-label">渠道账号</span>
-            <span className="kpi-value tabular-nums">{channels.length}</span>
-            <span className="kpi-hint">
-              覆盖 {new Set(channels.map((c) => c.platform)).size} 个平台
-            </span>
-          </div>
-          <div className="kpi-card">
-            <span className="kpi-label">近 7 日新增粉丝</span>
-            <span className="kpi-value tabular-nums">
-              {newFollowerValues.length === 0
-                ? '—'
-                : newFollowerValues.reduce((sum, value) => sum + value, 0).toLocaleString('zh-CN')}
-            </span>
-            <span className="kpi-hint">无记录时为 —，不补 0</span>
-          </div>
-          <div className="kpi-card">
-            <span className="kpi-label">已发布记录</span>
-            <span className="kpi-value tabular-nums">{overview?.recentPublishes.length ?? 0}</span>
-            <span className="kpi-hint">最近动态</span>
-          </div>
-        </div>
-
-        <div className="section-title-row">
-          <span className="section-title">渠道账号</span>
-          <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={`chip${filterPlatform === 'all' ? ' is-on' : ''}`}
-              aria-pressed={filterPlatform === 'all'} onClick={() => setFilterPlatform('all')}
-            >
-              全部
-            </button>
-            {platforms.map((platform) => (
-              <button
-                key={platform.id}
-                type="button"
-                className={`chip${filterPlatform === platform.id ? ' is-on' : ''}`}
-                aria-pressed={filterPlatform === platform.id} onClick={() => setFilterPlatform(platform.id)}
-              >
-                {platform.label}
-                {channels.filter((channel) => channel.platform === platform.id).length > 0
-                  ? ` · ${channels.filter((channel) => channel.platform === platform.id).length}`
-                  : ''}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="account-trend-layout" data-single={filtered.length === 1}>
-        {channels.length === 0 ? (
-          <EmptyState
-            icon="chart"
-            title="还没有渠道账号数据"
-            description="添加渠道账号后，可导入 CSV、快录数据，或在公众号/YouTube 上同步官方数据。所有缺失指标显示 —，不会伪造 0。"
-            action={
-              <Button variant="primary" onClick={() => setDraft({ ...EMPTY_DRAFT })}>
-                添加第一个渠道
-              </Button>
-            }
-          />
-        ) : filtered.length === 0 ? (
-          <EmptyState icon="chart" title="当前平台还没添加渠道" description="返回全部账号，或添加该平台的第一个渠道。"
-            action={<div className="row">
-              <Button variant="secondary" onClick={() => setFilterPlatform('all')}>查看全部渠道</Button>
-              <Button variant="primary" onClick={() => setDraft({...EMPTY_DRAFT, platform: filterPlatform})}>添加渠道</Button>
-            </div>} />
-        ) : (
-          <div className="channel-grid">
-            {filtered.map((channel) => (
-              <div
-                key={channel.id}
-                className={`channel-card${channel.id === visibleId ? ' is-selected' : ''}`}
-                onClick={() => setSelectedId(channel.id)}
-              >
-                <div className="channel-head">
-                  <span className="platform-name">
-                    {CHANNEL_PLATFORM_LABELS[channel.platform] ?? channel.platform}
-                  </span>
-                  {channel.platform === 'wechat' ||
-                  channel.platform === 'youtube' ||
-                  channel.platform === 'bilibili' ? (
-                    <button
-                      type="button"
-                      className="chip"
-                      disabled={busy === `sync-${channel.id}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        if (channel.platform === 'wechat' && (channel.authMode !== 'official_api' || !channel.platformUid?.startsWith('wxapp:'))) {
-                          setEditingChannel(channel);
-                        } else {
-                          void syncOfficial(channel);
-                        }
-                      }}
-                    >
-                      {busy === `sync-${channel.id}` ? '同步中…'
-                        : channel.platform === 'wechat' && (channel.authMode !== 'official_api' || !channel.platformUid?.startsWith('wxapp:'))
-                          ? '验证连接' : channel.platform === 'bilibili' ? '同步公开资料' : '同步官方'}
-                    </button>
-                  ) : null}
-                </div>
-                <button type="button" className="channel-name"
-                  ref={channel.id === visibleId ? activeChannel : undefined}
-                  aria-pressed={channel.id === visibleId}
-                  title="查看粉丝趋势"
-                  onClick={() => setSelectedId(channel.id)}>{channel.handleName}</button>
-                {(channel.platform === 'channels' ||
-                  channel.platform === 'douyin' ||
-                  channel.platform === 'xiaohongshu' ||
-                  channel.platform === 'bilibili' ||
-                  channel.platform === 'youtube' ||
-                  channel.platform === 'x') && (
-                  <div className="work-tools">
-                    <button
-                      className="chip"
-                      onClick={() => setCollect({ id: channel.id, name: channel.handleName })}
-                    >
-                      采集作品
-                    </button>
-                    <button
-                      className="chip"
-                      onClick={() => {
-                        const target = { id: channel.id, name: channel.handleName, platformFilter: filterPlatform, rangeDays };
-                        setWorksChannel(target);
-                        setPage('works');
-                      }}
-                    >
-                      作品明细
-                    </button>
-                    <button
-                      className="chip"
-                      disabled={busy === `syncall-${channel.id}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void syncAll(channel);
-                      }}
-                    >
-                      {busy === `syncall-${channel.id}` ? '同步中…' : '全量同步'}
-                    </button>
-                  </div>
-                )}
-                <div className="channel-stats">
-                  <div>
-                    <span className="channel-stat-label">粉丝</span>
-                    <span className="channel-stat-value tabular-nums">
-                      {formatNumber(channel.latest?.followers ?? channel.followers)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="channel-stat-label">阅读</span>
-                    <span className="channel-stat-value tabular-nums">
-                      {formatNumber(channel.latest?.reads ?? channel.totalReads)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="channel-stat-label">播放</span>
-                    <span className="channel-stat-value tabular-nums">
-                      {formatNumber(channel.latest?.plays ?? channel.totalPlays)}
-                    </span>
-                  </div>
-                </div>
-                <div className="channel-meta">
-                  {channel.platform === 'wechat' && channel.authMode !== 'official_api'
-                    ? '本机档案 · 未连接官方同步'
-                    : channel.lastSyncedAt === null
-                    ? '本机档案 · 尚未同步'
-                    : `上次同步 ${formatDateTime(channel.lastSyncedAt)}`}
-                </div>
-                <div className="channel-actions">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy === `diagnose-${channel.id}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void diagnose(channel);
-                    }}
-                  >
-                    {busy === `diagnose-${channel.id}` ? '诊断中…' : 'AI 诊断'}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy === `doctor-${channel.id}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void platformDoctor(channel);
-                    }}
-                  >
-                    {busy === `doctor-${channel.id}` ? '体检中…' : '平台体检'}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void openPortal(channel.platform);
-                    }}
-                  >
-                    官方后台 ↗
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setEditingChannel(channel);
-                    }}
-                  >
-                    编辑
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setDeleteTarget(channel);
-                    }}
-                  >
-                    删除
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {selected === null ? null : (
-          <section className="bento-card">
-            <div className="card-head-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <span className="card-title">
-                {selected.handleName} · 粉丝趋势（{visibleCount} 条快照）
-              </span>
-              <select className="select" style={{ width: 'auto' }} aria-label="粉丝趋势时间范围"
-                value={rangeDays} onChange={(event) => setRangeDays(Number(event.target.value))}>
-                {[7, 14, 30].map((days) => <option key={days} value={days}>近 {days} 天</option>)}
-                <option value={0}>最近 30 条记录</option>
-              </select>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setSnapshotDraft({
-                    channelAccountId: selected.id,
-                    statDate: todayString(),
-                    followers: '',
-                    newFollowers: '',
-                    reads: '',
-                    plays: '',
-                  });
-                }}
-              >
-                补录数据
-              </Button>
-            </div>
-            {snapshotsBusy ? <p role="status">正在读取趋势…</p>
-              : snapshotsError ? <div className="workflow-note is-warning">{snapshotsError}
-                <Button size="sm" onClick={() => setSnapshotRevision((v) => v + 1)}>重试</Button></div>
-              : <TrendChart points={trendPoints} height={208} />}
-            {selected.diagnosis === null ? null : (
-              <div className="diagnosis-inline">
-                <div className="text-sm">{(selected.diagnosis as ChannelDiagnosisDto).summary}</div>
-              </div>
-            )}
-          </section>
-        )}
-        </div>
-        </>}
-      </div>
+      <AccountMetricsDashboard model={{ channelQuery, searchChannels, saved, setSaved, loadError, channels, loading, load, formatNumber, overview, newFollowerValues, filterPlatform, setFilterPlatform, platforms, filtered, setDraft, EMPTY_DRAFT, visibleId, setSelectedId, busy, setEditingChannel, syncOfficial, activeChannel, setCollect, rangeDays, setWorksChannel, setPage, syncAll, diagnose, platformDoctor, openPortal, setDeleteTarget, selected, visibleCount, setRangeDays, setSnapshotDraft, todayString, snapshotsBusy, snapshotsError, setSnapshotRevision, trendPoints }} />
 
       {draft !== null ? (
         <Modal

@@ -46,7 +46,11 @@ type Reference struct {
 	EngageRate  *float64 `json:"engageRate"`
 	CollectRate *float64 `json:"collectRate"`
 	// Topic score (SOP five-dimension model, see computeTopicDims).
-	AccountID       *string  `json:"accountId"`
+	AccountID *string `json:"accountId"`
+	// Duplicate suspicion markers (computed on list reads; never auto-deletes).
+	DuplicateGroup  string   `json:"duplicateGroup,omitempty"`
+	DuplicateCount  int      `json:"duplicateCount,omitempty"`
+	DuplicateReason string   `json:"duplicateReason,omitempty"`
 	TopicScore      *float64 `json:"topicScore"`
 	TopicDemand     *float64 `json:"topicDemand"`
 	TopicTimeliness *float64 `json:"topicTimeliness"`
@@ -264,6 +268,17 @@ func (s *Server) queryReferencesWhere(where string, params []any, limit, offset 
 	return out, nil
 }
 
+// Old bundled rows remain addressable by ID for saved reports.
+const liveReferenceFilter = "source NOT IN ('laowangba', 'discover_sync')"
+const retiredReferenceFilter = "source IN ('laowangba', 'discover_sync')"
+
+func strPtrOrNil(value string) *string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	return &value
+}
+
 func likeEscape(s string) string {
 	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return replacer.Replace(s)
@@ -333,6 +348,7 @@ func (s *Server) upsertParsedRef(p parsedRef) (Reference, bool, error) {
 			if err != nil {
 				return Reference{}, false, err
 			}
+			s.Broadcast("director", struct{}{})
 			ref, err := s.getReference(existingID)
 			return ref, false, err
 		}

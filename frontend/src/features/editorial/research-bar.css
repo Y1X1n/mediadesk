@@ -1,0 +1,40 @@
+.desk-frame .research-line {
+  display:flex;
+  align-items:center;
+  flex:none;
+  gap:6px;
+  padding:10px 0;
+  border-bottom:1px solid var(--line);
+  overflow:auto;
+  scrollbar-width:thin;
+}
+.workspace-tool > .research-line { padding-inline:var(--sys-page-x); background:var(--card); }
+.desk-frame .research-line button,.desk-frame .pick-evidence,.scope-review button {
+  flex:none; display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  padding:7px 11px; min-height:32px; border-radius:9px; border:1px solid transparent;
+  font:500 13px/1.35 var(--md-font-sans); color:var(--ink-2); cursor:pointer;
+}
+.desk-frame .research-line small { color:var(--accent); font-size:11px; font-variant-numeric:tabular-nums; }
+.desk-frame .research-line button:is(:hover,[data-current=true]),.desk-frame .pick-evidence:is(:hover,[aria-pressed=true]) {
+  background:var(--soft); color:var(--accent); border-color:var(--edge);
+}
+.desk-frame .research-line .scope-count,.scope-actions button:last-child {
+  margin-left:auto; color:var(--card); background:var(--accent);
+}
+.desk-frame .pick-evidence { color:var(--accent); border-color:var(--line); background:var(--card); white-space:nowrap; }
+.evidence-row { display:flex; align-items:center; gap:8px; min-width:0; }
+.desk-frame .evidence-row .source { flex:1; min-width:0; overflow-wrap:anywhere; }
+.scope-item,.scope-actions { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:14px 0; border-top:1px solid var(--line); }
+.scope-review { overflow-wrap:anywhere; }
+.scope-review small { display:block; color:var(--ink-2); margin-top:4px; }
+.scope-review ol { list-style:decimal; padding:12px 24px; max-height:34vh; overflow:auto; }
+.scope-actions { position:sticky; bottom:0; background:var(--card); }
+.scope-review button:disabled { opacity:.5; cursor:default; }
+@media(max-width:760px){
+ .desk-frame .research-line { flex-wrap:wrap; gap:2px; padding-block:5px; }
+ .desk-frame .research-line button,.desk-frame .pick-evidence { font-size:12px; padding:5px; min-height:30px; }
+ .desk-frame .research-line small { display:none; }
+ .desk-frame .research-line .scope-count { margin-left:0; }
+ .desk-frame .pick-video .evidence-row { flex-wrap:wrap; gap:0; padding-bottom:6px; }
+ .desk-frame .pick-video .evidence-row .source { flex-basis:100%; }
+}

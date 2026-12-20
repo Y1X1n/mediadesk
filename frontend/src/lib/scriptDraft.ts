@@ -129,6 +129,7 @@ export function recoverScript(draft: ScriptDraft | undefined, disk: ScriptSnapsh
     content: same ? (content ?? disk.content) : disk.content,
     previous,
     manual: !!(same && draft?.manual),
+    ...(same && draft?.assisted === true && content != null && content !== disk.content ? { assisted: true } : {}),
   };
 }
 
@@ -140,6 +141,7 @@ export function rememberScript(
   updatedAt: string | null,
   previous: string[],
   manual: boolean,
+  assisted = false,
 ) {
   const writing = !!pendingScriptWrite(drafts, id);
   if (text === base && !previous.length && !writing) {
@@ -152,6 +154,7 @@ export function rememberScript(
     updatedAt,
     previous,
     manual,
+    ...(assisted && text !== base ? { assisted: true } : {}),
   });
   return backUpManualDraft(drafts, id);
 }

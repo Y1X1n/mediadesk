@@ -2,6 +2,8 @@ package collectors
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -49,5 +51,55 @@ func TestChromeCdpMainWorldEvaluate(t *testing.T) {
 	}
 	if _, err := os.Stat(profileDir); err != nil {
 		t.Fatalf("profile dir not created: %v", err)
+	}
+}
+
+func TestReadChannelsPageExtractsCovers(t *testing.T) {
+	executable := FindChromeExecutable()
+	if executable == "" {
+		t.Skip("Google Chrome not found on this machine")
+	}
+	profileDir := filepath.Join(t.TempDir(), "profile")
+	driver := NewChromeCdpDriver(ChromeCdpOptions{
+		ProfileDir:     profileDir,
+		Port:           ChromePortForKey("cdp-channels-cover-" + profileDir),
+		Headless:       true,
+		ExecutablePath: executable,
+	})
+	ctx := context.Background()
+	html := `<div class="post-feed-item"><img src="https://example.test/cover-1.jpg">` +
+		`<div>视频号作品一</div><div>播放</div><div>1.2万</div><div>点赞</div><div>345</div></div>` +
+		`<div class="post-feed-item"><div style="background-image:url('https://example.test/cover-2.jpg')"></div>` +
+		`<div>视频号作品二</div></div>`
+	page := "data:text/html;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(html))
+	if err := driver.OpenTarget(ctx, page); err != nil {
+		t.Fatalf("open target: %v", err)
+	}
+	defer func() {
+		_ = driver.CloseBrowser(ctx)
+		time.Sleep(1500 * time.Millisecond)
+	}()
+	ex := newExecutor(driver)
+	raw, err := ex.call(ctx, "readChannelsPage")
+	if err != nil {
+		t.Fatalf("readChannelsPage: %v", err)
+	}
+	var snap scrollSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		t.Fatalf("decode: %v (%s)", err, raw)
+	}
+	if len(snap.Rows) != 2 {
+		t.Fatalf("rows = %d: %s", len(snap.Rows), raw)
+	}
+	first := snap.Rows[0]
+	if first.Title != "视频号作品一" || first.Extra["coverUrl"] != "https://example.test/cover-1.jpg" {
+		t.Fatalf("first row wrong: %+v", first)
+	}
+	if first.Views == nil || *first.Views != 12000 || first.Likes == nil || *first.Likes != 345 {
+		t.Fatalf("first row metrics wrong: %+v", first)
+	}
+	second := snap.Rows[1]
+	if second.Title != "视频号作品二" || second.Extra["coverUrl"] != "https://example.test/cover-2.jpg" {
+		t.Fatalf("second row cover wrong: %+v", second)
 	}
 }

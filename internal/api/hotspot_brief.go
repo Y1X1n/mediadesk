@@ -25,7 +25,7 @@ func (s *Server) collectBriefItems() []briefItem {
 	cutoff := time.Now().Add(-24 * time.Hour).UTC().Format("2006-01-02T15:04:05.000Z")
 	rows, err := s.Store.DB.Query(
 		`SELECT title, source_name, url, appear_count, COALESCE(first_seen_at,'') FROM news_items
-		 WHERE first_seen_at >= ? ORDER BY appear_count DESC, last_seen_at DESC LIMIT 40`, cutoff)
+		 WHERE `+liveNewsItemFilter+` AND first_seen_at >= ? ORDER BY appear_count DESC, last_seen_at DESC LIMIT 40`, cutoff)
 	if err != nil {
 		return nil
 	}

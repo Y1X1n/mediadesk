@@ -2,6 +2,7 @@ package api
 
 // RPC 方法分发总表（方法名 -> 处理函数）。新增域接口时在此登记。
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -10,8 +11,156 @@ import (
 
 // ---------- dispatch ----------
 
-func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawMessage) {
+func (s *Server) dispatch(ctx context.Context, w http.ResponseWriter, method string, args []json.RawMessage) {
 	switch method {
+	case "director.prepare", "director.compose":
+		s.handleDirectorWriting(ctx, w, args, method == "director.compose")
+	case "director.shootingSheet":
+		s.handleShootingSheet(w, argString(args, 0))
+	case "director.next":
+		s.handleDirectorNext(w, argString(args, 0))
+	case "director.board":
+		s.handleDirectorBoard(ctx, w, args)
+	case "director.candidates":
+		s.handleDirectorCandidates(w, args)
+	case "director.locate":
+		s.handleDirectorLocate(w, args)
+	case "director.get":
+		s.handleDirectorGet(w, args)
+	case "director.save":
+		s.handleDirectorSave(w, args)
+	case "director.promote":
+		s.handleDirectorPromote(w, args)
+	case "director.generate":
+		s.handleDirectorGenerate(ctx, w, args)
+	case "playbook.summary":
+		s.handlePlaybookSummary(w)
+	case "playbook.list":
+		s.handlePlaybookList(w, args)
+	case "playbook.get":
+		s.handlePlaybookGet(w, args)
+	case "playbook.createProduct":
+		s.handlePlaybookCreateProduct(w, args)
+	case "playbook.updateProduct":
+		s.handlePlaybookUpdateProduct(w, args)
+	case "playbook.saveFact":
+		s.handlePlaybookSaveFact(w, args)
+	case "playbook.saveIdea":
+		s.handlePlaybookSaveIdea(w, args)
+	case "playbook.deleteIdea":
+		s.handlePlaybookDeleteIdea(w, args)
+	case "playbook.promoteIdea":
+		s.handlePlaybookPromoteIdea(w, args)
+	case "playbook.generateMatrix":
+		s.handlePlaybookGenerateMatrix(ctx, w, args)
+	case "playbook.listReferences":
+		s.handlePlaybookListRefs(w, args)
+	case "playbook.addReference":
+		s.handlePlaybookAddRef(w, args)
+	case "playbook.deleteReference":
+		s.handlePlaybookDeleteRef(w, args)
+	case "playbook.importReferencesCSV":
+		s.handlePlaybookImportRefsCSV(w, args)
+	case "playbook.aiScreenReferences":
+		s.handlePlaybookAIScreenRefs(ctx, w, args)
+	case "playbook.aiBreakdownReference":
+		s.handlePlaybookAIBreakdownRef(ctx, w, args)
+	case "playbook.listScripts":
+		s.handlePlaybookListScripts(w, args)
+	case "playbook.getScript":
+		s.handlePlaybookGetScript(w, args)
+	case "playbook.saveScript":
+		s.handlePlaybookSaveScript(w, args)
+	case "playbook.deleteScript":
+		s.handlePlaybookDeleteScript(w, args)
+	case "playbook.aiGenerateScript":
+		s.handlePlaybookAIGenerateScript(ctx, w, args)
+	case "playbook.aiForkHookVariants":
+		s.handlePlaybookAIForkHookVariants(ctx, w, args)
+	case "playbook.syncScriptToProject":
+		s.handlePlaybookSyncScriptToProject(w, args)
+	case "playbook.listReviews":
+		s.handlePlaybookListReviews(w, args)
+	case "playbook.createReview":
+		s.handlePlaybookCreateReview(w, args)
+	case "playbook.aiRunReview":
+		s.handlePlaybookAIRunReview(ctx, w, args)
+	case "playbook.decideReview":
+		s.handlePlaybookDecideReview(w, args)
+	case "playbook.listPublications":
+		s.handlePlaybookListPubs(w, args)
+	case "playbook.bindPublication":
+		s.handlePlaybookBindPub(w, args)
+	case "playbook.syncChannelMetrics":
+		s.handlePlaybookSyncChannelMetrics(w, args)
+	case "playbook.importMetricsCSV":
+		s.handlePlaybookImportMetricsCSV(w, args)
+	case "playbook.aiAnalyzePublication":
+		s.handlePlaybookAIAnalyzePub(ctx, w, args)
+	case "playbook.promoteMother":
+		s.handlePlaybookPromoteMother(w, args)
+	case "playbook.getRules":
+		s.handlePlaybookGetRules(w, args)
+	case "playbook.updateRules":
+		s.handlePlaybookUpdateRules(w, args)
+	case "playbook.listAccounts":
+		s.handlePlaybookListAccounts(w, args)
+	case "playbook.saveAccount":
+		s.handlePlaybookSaveAccount(w, args)
+	case "playbook.deleteAccount":
+		s.handlePlaybookDeleteAccount(w, args)
+	case "playbook.analyzeAccount":
+		s.handlePlaybookAnalyzeAccount(ctx, w, args)
+	case "playbook.saveFinalScript":
+		s.handlePlaybookSaveFinalScript(w, args)
+	case "playbook.clearDraftScripts":
+		s.handlePlaybookClearDraftScripts(w, args)
+	case "playbook.archiveFailedScript":
+		s.handlePlaybookArchiveFailedScript(w, args)
+	case "asset.list":
+		s.handleAssetList(w, args)
+	case "asset.importLocal":
+		s.handleAssetImportLocal(w, args)
+	case "asset.update":
+		s.handleAssetUpdate(w, args)
+	case "asset.delete":
+		s.handleAssetDelete(w, args)
+	case "corpus.list":
+		s.handleCorpusList(w, args)
+	case "corpus.save":
+		s.handleCorpusSave(w, args)
+	case "corpus.importFromBreakdown":
+		s.handleCorpusImportFromBreakdown(w, args)
+	case "corpus.delete":
+		s.handleCorpusDelete(w, args)
+	case "trash.list":
+		s.handleTrashList(w, args)
+	case "trash.restore":
+		s.handleTrashRestore(w, args)
+	case "trash.purge":
+		s.handleTrashPurge(w, args)
+	case "trash.empty":
+		s.handleTrashEmpty(w, args)
+	case "citation.search":
+		s.handleCitationSearch(w, args)
+	case "agent.inbox":
+		s.handleAgentInbox(w, args)
+	case "agent.runs":
+		s.handleAgentRuns(w, args)
+	case "agent.extractFacts":
+		s.handleAgentExtractFacts(ctx, w, args)
+	case "agent.runSourcing":
+		s.handleAgentRunSourcing(ctx, w, args)
+	case "agent.runAutoScript":
+		s.handleAgentRunAutoScript(ctx, w, args)
+	case "agent.runCrossMigrate":
+		s.handleAgentRunCrossMigrate(ctx, w, args)
+	case "extension.ingestNetworkPayload":
+		s.handleExtensionIngest(w, args)
+	case "watcher.status":
+		s.handleWatcherStatus(w, args)
+	case "watcher.scanNow":
+		s.handleWatcherScanNow(w, args)
 	case "breakdown.list":
 		s.handleBreakdownList(w, args)
 	case "breakdown.get":
@@ -43,7 +192,7 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "copy.optimize":
 		s.handleCopyOptimize(w, args)
 	case "discover.sync":
-		s.handleDiscoverSync(w, args)
+		writeOK(w, map[string]any{"fetched": 0, "inserted": 0, "updated": 0, "note": "已停止拉取预置素材，请在对标账号中选择要同步的账号。"})
 	case "radar.importUrl":
 		s.handleRadarImportUrl(w, args)
 	case "radar.search":
@@ -146,7 +295,11 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 	case "script.readVersion":
 		s.handleScriptReadVersion(w, args)
 	case "script.applyVersion":
-		s.handleScriptApplyVersion(w, args)
+		if len(argObject(args, 0)) != 0 {
+			s.handleEditorial(ctx, w, method, args)
+		} else {
+			s.handleScriptApplyVersion(w, args)
+		}
 	case "analytics.platforms":
 		writeOK(w, channelPlatforms)
 	case "analytics.listChannels":
@@ -164,16 +317,46 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleListSnapshots(w, args)
 	case "analytics.recordSnapshot":
 		s.handleRecordSnapshot(w, args)
+	case "douyinTools.status":
+		s.handleDouyinToolsStatus(w)
+	case "douyinTools.parse":
+		s.handleDouyinToolsParse(w, args)
+	case "douyinTools.hot":
+		s.handleDouyinToolsHot(w, args)
+	case "douyinTools.search":
+		s.handleDouyinToolsSearch(w, args)
+	case "douyinTools.doctor":
+		s.handleDouyinToolsDoctor(w)
+	case "douyinTools.inspect":
+		s.handleDouyinToolsInspect(w, args)
+	case "douyinTools.user":
+		s.handleDouyinToolsUser(w, args)
+	case "douyinTools.login":
+		s.handleDouyinToolsLogin(w, args)
+	case "douyinTools.live":
+		s.handleDouyinToolsLive(w, args)
+	case "douyinTools.transcribe":
+		s.handleDouyinToolsTranscribe(w, args)
+	case "douyinTools.download":
+		s.handleDouyinToolsDownload(w, args)
+	case "system.overview":
+		s.handleSystemOverview(w)
+	case "system.doctor":
+		s.handleSystemDoctor(w, args)
+	case "system.setPlatform":
+		s.handleSystemSetPlatform(w, args)
+	case "system.saveSchedules":
+		s.handleSystemSaveSchedules(w, args)
 	case "analytics.overview":
 		s.handleOverview(w, args)
 	case "news.feeds":
-		s.handleNewsFeeds(w)
+		s.handleNewsFeeds(ctx, w)
 	case "news.upsertFeed":
 		s.handleNewsUpsertFeed(w, args)
 	case "news.deleteFeed":
 		s.handleNewsDeleteFeed(w, args)
 	case "news.refresh":
-		s.handleNewsRefresh(w, args)
+		s.refreshFeeds(ctx, w, args, false)
 	case "news.items":
 		s.handleNewsItems(w, args)
 	case "news.toggleBookmark":
@@ -182,12 +365,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleNewsSendToTopic(w, args)
 	case "news.sendToShortCopy":
 		s.handleNewsSendToShortCopy(w, args)
-	case "materials.importLaowangba":
-		s.handleMaterialsImportLaowangba(w, args)
-	case "materials.status":
-		s.handleMaterialsStatus(w, args)
-	case "materials.localizeCovers":
-		s.handleMaterialsLocalizeCovers(w, args)
+	case "materials.importLaowangba", "materials.localizeCovers":
+		s.writeErr(w, "ERR_UNSUPPORTED", "已停用旧素材包导入，请在对标账号中添加你想采集的账号。")
 	case "hotspot.sources":
 		s.handleHotspotSources(w)
 	case "hotspot.dailyBrief":
@@ -196,12 +375,30 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleHotspotBriefInfo(w, args)
 	case "settings.saveHotspotBrief":
 		s.handleSaveHotspotBrief(w, args)
+	case "hotspot.digest":
+		s.handleHotspotDigest(ctx, w, args)
+	case "hotspot.shortlist":
+		s.handleShortlistHotspot(ctx, w, args)
+	case "hotspot.trace":
+		s.handleHotspotTrace(ctx, w, args)
+	case "hotspot.trends":
+		s.handleHotspotTrends(ctx, w, args)
 	case "hotspot.items":
 		s.handleHotspotItems(w, args)
 	case "hotspot.refresh":
-		s.handleHotspotRefresh(w, args)
+		s.refreshFeeds(ctx, w, args, true)
 	case "hotspot.setEnabled":
 		s.handleHotspotSetEnabled(w, args)
+	case "frameworks.handbook":
+		s.handleFrameworksHandbook(w)
+	case "workflow.get", "workflow.list", "workflow.read", "workflow.start", "workflow.claim", "workflow.submit", "workflow.decide", "workflow.control",
+		"editorial.previewFeed", "editorial.importFeed", "editorial.sync", "editorial.compare", "editorial.reject", "editorial.view", "editorial.profile", "editorial.source", "editorial.topic", "editorial.method", "editorial.search", "editorial.schedule", "editorial.save",
+		"script.saveCandidate", "script.finalize", "methods.list", "methods.get":
+		s.handleEditorial(ctx, w, method, args)
+	case "sop.get":
+		s.handleSopGet(w, args)
+	case "sop.update":
+		s.handleSopUpdate(w, args)
 	case "frameworks.list":
 		s.handleFrameworksList(w, args)
 	case "frameworks.get":
@@ -252,6 +449,8 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleBenchmarkCompare(w, args)
 	case "benchmark.comparisons":
 		s.handleBenchmarkComparisons(w, args)
+	case "radar.autoTranscript":
+		s.handleRadarAutoTranscript(w, args)
 	case "radar.list":
 		s.handleRadarList(w, args)
 	case "radar.get":
@@ -272,6 +471,10 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleRadarGenerateViralCopy(w, args)
 	case "discover.columns":
 		s.handleDiscoverColumns(w)
+	case "discover.duplicates":
+		s.handleDiscoverDuplicates(w, args)
+	case "discover.creatorWorks":
+		s.handleDiscoverCreatorWorks(w, args)
 	case "discover.list":
 		s.handleDiscoverList(w, args)
 	case "discover.setStatus":
@@ -308,8 +511,12 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleAnglesCreateProject(w, args)
 	case "creators.setHidden":
 		s.handleCreatorsSetHidden(w, args)
+	case "creators.setMeta":
+		s.handleCreatorsSetMeta(w, args)
 	case "creators.list":
 		s.handleCreatorsList(w, args)
+	case "creators.capabilities":
+		s.handleCreatorsCapabilities(w)
 	case "creators.detail":
 		s.handleCreatorsDetail(w, args)
 	case "creators.addManual":
@@ -390,8 +597,6 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleMediaSuggestCoverPrompt(w, args)
 	case "media.generateCover":
 		s.handleMediaGenerateCover(w, args)
-	case "media.plan":
-		s.writeErr(w, "ERR_UNSUPPORTED", "AI 剪辑计划按当前优先级暂缓开发。")
 	case "media.readPlan":
 		s.handleMediaReadPlan(w, args)
 	case "media.savePlan":
@@ -472,14 +677,16 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handleAnalyticsSyncOfficial(w, args)
 	case "analytics.inspectProfile":
 		s.handleAnalyticsInspectProfile(w, args)
-	case "analytics.oauthConnect":
-		s.writeErr(w, "ERR_UNSUPPORTED", "渠道 OAuth 将在发布里程碑接入；当前可用采集与官方同步（公众号/YouTube/B站公开资料）。")
 	case "creators.addFromUrl":
 		s.handleCreatorsAddFromUrl(w, args)
 	case "creators.syncWorks":
 		s.handleCreatorsSyncWorks(w, args)
 	case "analytics.listWorks":
 		s.handleAnalyticsListWorks(w, args)
+	case "analytics.exportWorksJson":
+		s.handleAnalyticsExportWorksJson(w, args)
+	case "analytics.researchOverview":
+		s.handleAnalyticsResearchOverview(w)
 	case "analytics.workSnapshots":
 		s.handleAnalyticsWorkSnapshots(w, args)
 	case "analytics.platformDoctor":
@@ -494,6 +701,22 @@ func (s *Server) dispatch(w http.ResponseWriter, method string, args []json.RawM
 		s.handlePortalSessionStatus(w)
 	case "portal.collect":
 		s.handlePortalCollect(w, args)
+	case "sources.list":
+		s.handleSourcesList(w, args)
+	case "sources.test":
+		s.handleSourcesTest(w, args)
+	case "jobs.create":
+		s.handleJobsCreate(w, args)
+	case "jobs.get":
+		s.handleJobsGet(w, args)
+	case "jobs.list":
+		s.handleJobsList(w, args)
+	case "jobs.cancel":
+		s.handleJobsCancel(w, args)
+	case "jobs.retry":
+		s.handleJobsRetry(w, args)
+	case "jobs.resume":
+		s.handleJobsResume(w, args)
 	default:
 		s.unsupported(w, method)
 	}

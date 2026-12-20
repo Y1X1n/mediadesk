@@ -11,9 +11,18 @@ import type {
 import { bindScriptDrafts } from '../lib/scriptDraft';
 import { errorMessage, unwrap } from '../lib/api';
 import { useToast } from '../components/ui/Toast';
+import type { ProjectRoute } from '../shared/composition';
 
 export type PageKey =
+  | 'desk'
+  | 'inbox'
+  | 'assets'
   | 'home'
+  | 'playbook'
+  | 'sourcing'
+  | 'scripts'
+  | 'review'
+  | 'performance'
   | 'workspace'
   | 'studio'
   | 'radar'
@@ -32,10 +41,14 @@ export type PageKey =
   | 'frameworks'
   | 'research'
   | 'cards'
+  | 'tasks'
+  | 'sources'
+  | 'system'
   | 'works';
 
 export interface ScriptDraft {
   manual?: boolean;
+  assisted?: boolean;
   content: string | null;
   updatedAt: string | null;
   base: string;
@@ -50,7 +63,14 @@ interface WorkspaceView {
   movedId: string | null;
 }
 
+type ProjectHandoff = { projectId: string; route: ProjectRoute; recordId?: string } | null;
+type ScriptSeed = { productId: string; referenceId?: string; ideaId?: string; scriptId?: string } | null;
+
 interface AppContextValue {
+  handoff: ProjectHandoff;
+  setHandoff: (value: ProjectHandoff) => void;
+  scriptSeed: ScriptSeed;
+  setScriptSeed: (value: ScriptSeed) => void;
   newProjectOpen: boolean;
   setNewProjectOpen: (open: boolean) => void;
   scriptDrafts: React.RefObject<Map<string, ScriptDraft>>;
@@ -85,6 +105,9 @@ interface AppContextValue {
   setPendingBreakdownRefId: (referenceId: string | null) => void;
   worksChannel: { id: string; name: string } | null;
   setWorksChannel: (channel: { id: string; name: string } | null) => void;
+  openRadarReference: (referenceId: string) => void;
+  radarReferenceId: string | null;
+  clearRadarReference: () => void;
   navigateToBreakdown: (referenceId: string | null) => void;
 }
 
@@ -102,7 +125,13 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
-  const [page, setPage] = useState<PageKey>('home');
+  const [page, setPage] = useState<PageKey>('desk');
+  const [radarReferenceId, setRadarReferenceId] = useState<string | null>(null);
+  const clearRadarReference = useCallback(() => setRadarReferenceId(null), []);
+  const openRadarReference = useCallback((referenceId: string) => {
+    setRadarReferenceId(referenceId);
+    setPage('radar');
+  }, []);
   const [accounts, setAccounts] = useState<AccountDto[]>([]);
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [catalog, setCatalog] = useState<ModelCatalogDto | null>(null);
@@ -110,6 +139,8 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const [loading, setLoading] = useState(true);
   const [activeAccountId, setActiveAccountId] = useState<string | 'all'>('all');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState<ProjectHandoff>(null);
+  const [scriptSeed, setScriptSeed] = useState<ScriptSeed>(null);
   const [scriptRevision, setScriptRevision] = useState(0);
   const [pendingBreakdownRefId, setPendingBreakdownRefId] = useState<string | null>(null);
   const [worksChannel, setWorksChannel] = useState<{ id: string; name: string } | null>(null);
@@ -223,6 +254,7 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null;
 
   const openStudio = useCallback((projectId: string) => {
+    setHandoff(null);
     setActiveProjectId(projectId);
     setPage('studio');
   }, []);
@@ -252,6 +284,10 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
   return (
     <AppContext.Provider
       value={{
+        handoff,
+        setHandoff,
+        scriptSeed,
+        setScriptSeed,
         page,
         setPage,
         accounts,
@@ -286,6 +322,9 @@ export function AppProvider({ children }: { children: ReactNode }): ReactNode {
         setPendingBreakdownRefId,
         worksChannel,
         setWorksChannel,
+        openRadarReference,
+        radarReferenceId,
+        clearRadarReference,
         navigateToBreakdown,
       }}
     >

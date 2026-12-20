@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"mediadesk-go/internal/analytics"
+	"mediadesk-go/internal/corpus"
 	"mediadesk-go/internal/store"
 )
 
@@ -26,6 +27,7 @@ import (
 var PlatformURLs = map[string]string{
 	"douyin":      "https://creator.douyin.com/creator-micro/content/manage",
 	"channels":    "https://channels.weixin.qq.com/platform/post/list",
+	"tiktok":      "https://www.tiktok.com/tiktokstudio/content",
 	"xiaohongshu": "https://creator.xiaohongshu.com/new/note-manager",
 	"bilibili":    "https://member.bilibili.com/platform/upload-manager/article",
 	"youtube":     "https://studio.youtube.com/",
@@ -38,6 +40,7 @@ var PortalURLs = map[string]string{
 	"xiaohongshu": "https://creator.xiaohongshu.com/",
 	"douyin":      "https://creator.douyin.com/",
 	"channels":    "https://channels.weixin.qq.com/",
+	"tiktok":      "https://www.tiktok.com/tiktokstudio",
 	"bilibili":    "https://member.bilibili.com/",
 	"youtube":     "https://studio.youtube.com/",
 	"x":           "https://x.com/",
@@ -48,6 +51,7 @@ var PortalDomains = map[string][]string{
 	"xiaohongshu": {"creator.xiaohongshu.com", "xiaohongshu.com", "xhslink.com"},
 	"douyin":      {"creator.douyin.com", "douyin.com", "sso.douyin.com", "open.douyin.com", "bytedance.com", "snssdk.com"},
 	"channels":    {"channels.weixin.qq.com", "mp.weixin.qq.com", "open.weixin.qq.com", "weixin.qq.com", "qq.com"},
+	"tiktok":      {"tiktok.com", "www.tiktok.com", "studio.tiktok.com"},
 	"bilibili":    {"member.bilibili.com", "passport.bilibili.com", "bilibili.com"},
 	"youtube":     {"studio.youtube.com", "youtube.com", "accounts.google.com", "myaccount.google.com", "google.com"},
 	"x":           {"x.com", "twitter.com", "accounts.google.com", "appleid.apple.com"},
@@ -78,12 +82,13 @@ type Service struct {
 	UserData  string
 	Analytics *analytics.Service
 
-	mu      sync.Mutex
-	drivers map[string]*ChromeCdpDriver
-	locks   map[string]bool
-	cancel  context.CancelFunc
-	bridge  *http.Server
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	drivers   map[string]*ChromeCdpDriver
+	locks     map[string]bool
+	loginBusy map[string]bool
+	cancel    context.CancelFunc
+	bridge    *http.Server
+	wg        sync.WaitGroup
 }
 
 func NewService(st *store.Store, secrets *store.Secrets, userDataDir string) *Service {
@@ -92,6 +97,7 @@ func NewService(st *store.Store, secrets *store.Secrets, userDataDir string) *Se
 		Analytics: analytics.New(st),
 		drivers:   map[string]*ChromeCdpDriver{},
 		locks:     map[string]bool{},
+		loginBusy: map[string]bool{},
 	}
 }
 
@@ -123,59 +129,6 @@ func (s *Service) unlock(key string) {
 	s.mu.Lock()
 	delete(s.locks, key)
 	s.mu.Unlock()
-}
-
-func (s *Service) driverFor(mode, id string) *ChromeCdpDriver {
-	key := lockKey(s.Store.WorkspaceRoot, mode, id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if d, ok := s.drivers[key]; ok {
-		return d
-	}
-	profileKey := CollectionKey(s.Store.WorkspaceRoot, mode, id)
-	driver := NewChromeCdpDriver(ChromeCdpOptions{
-		ProfileDir: filepath.Join(s.UserData, "chrome-profiles", profileKey),
-		Port:       ChromePortForKey(profileKey),
-	})
-	s.drivers[key] = driver
-	return driver
-}
-
-func (s *Service) portalDriverFor(platform string) *ChromeCdpDriver {
-	return s.driverFor("portal", platform)
-}
-
-// OpenTargetFor opens (or navigates) the dedicated Chrome tab for a target.
-func (s *Service) OpenTargetFor(ctx context.Context, target Target) error {
-	driver := s.driverFor(target.Mode, target.ID)
-	return driver.OpenTarget(ctx, target.URL)
-}
-
-// OpenPortal opens the official backend in the shared portal Chrome profile.
-func (s *Service) OpenPortal(ctx context.Context, platform, url string) error {
-	driver := s.portalDriverFor(platform)
-	return driver.OpenTarget(ctx, url)
-}
-
-// PortalSessionStatus reports per-platform login presence without reading values.
-func (s *Service) PortalSessionStatus(ctx context.Context) map[string]bool {
-	out := map[string]bool{}
-	s.mu.Lock()
-	driversCopy := map[string]*ChromeCdpDriver{}
-	for k, v := range s.drivers {
-		driversCopy[k] = v
-	}
-	s.mu.Unlock()
-	for platform := range PortalURLs {
-		key := lockKey(s.Store.WorkspaceRoot, "portal", platform)
-		driver, ok := driversCopy[key]
-		if !ok {
-			out[platform] = false
-			continue
-		}
-		out[platform] = driver.HasCookiesForDomains(ctx, PortalDomains[platform])
-	}
-	return out
 }
 
 func (s *Service) lockKeyFor(mode, id string) string {
@@ -308,7 +261,7 @@ func splitOriginPath(raw string) (string, string) {
 }
 
 func (s *Service) Capture(ctx context.Context, target Target) (CaptureResult, error) {
-	key := lockKey(s.Store.WorkspaceRoot, target.Mode, target.ID)
+	key := s.driverKeyFor(target.Mode, target.ID)
 	s.mu.Lock()
 	driver, hasDriver := s.drivers[key]
 	s.mu.Unlock()
@@ -428,7 +381,11 @@ func (s *Service) PlatformDoctor(ctx context.Context, platform, channelID string
 	if channelID != "" {
 		driver = s.driverFor(platform, channelID)
 	} else {
-		profileKey := CollectionKey(s.Store.WorkspaceRoot, platform, "doctor-"+platform)
+		// Doctor reads the same persistent login profile the portal window
+		// writes, so a login done there is recognized immediately. When the
+		// portal Chrome is already running this attaches to it and opens a
+		// temporary tab there; otherwise it launches headless and closes itself.
+		profileKey := CollectionKey(s.Store.WorkspaceRoot, "portal", platform)
 		driver = NewChromeCdpDriver(ChromeCdpOptions{
 			ProfileDir: filepath.Join(s.UserData, "chrome-profiles", profileKey),
 			Port:       ChromePortForKey(profileKey),
@@ -454,12 +411,12 @@ func (s *Service) PlatformDoctor(ctx context.Context, platform, channelID string
 		}
 		return nil, err
 	}
-	loggedIn := driver.HasCookiesForDomains(ctx, PortalDomains[platform])
+	loggedIn := HasPlatformSession(platform, driver.CookiesForDomains(ctx, PortalDomains[platform]))
 	state := "ok"
 	reason := ""
 	if !loggedIn {
 		state = "needs_human_action"
-		reason = "未检测到登录 Cookie，请在专用 Chrome 窗口完成登录"
+		reason = "未检测到登录 Cookie：点「去登录」在 MediaDesk 专用 Chrome 窗口登录后再检查"
 	}
 	return map[string]any{
 		"platform": platform, "loggedIn": loggedIn,
@@ -472,7 +429,7 @@ func (s *Service) SyncAll(ctx context.Context, channelID string) (map[string]any
 	var platform, handleName string
 	var profileURL, platformUID sql.NullString
 	err := s.Store.DB.QueryRow(
-		`SELECT platform, handle_name, profile_url, platform_uid FROM channel_accounts WHERE id = ?`, channelID).
+		`SELECT platform, handle_name, profile_url, platform_uid FROM channel_accounts WHERE id = ? AND auth_mode<>'douyin_open'`, channelID).
 		Scan(&platform, &handleName, &profileURL, &platformUID)
 	if err != nil {
 		return nil, fmt.Errorf("渠道账号不存在")
@@ -659,42 +616,32 @@ func (s *Service) handleBridgeImport(token string) http.HandlerFunc {
 func (s *Service) resolveBridgeTarget(payload bridgePayload, platform string) (Target, int, []map[string]any, error) {
 	benchmark := payload.Mode == "benchmark" || payload.Benchmark
 	if benchmark {
-		var id, creatorPlatform, profileURL string
-		query := `SELECT id, platform, COALESCE(profile_url,'') FROM tracked_creators`
-		// resolve by targetId first, then profileUrl
-		find := func(where string, arg any) (string, string, bool) {
-			var cid, cplatform, curl string
-			err := s.Store.DB.QueryRow(query+where, arg).Scan(&cid, &cplatform, &curl)
-			if err != nil {
-				return "", "", false
-			}
-			id, creatorPlatform, profileURL = cid, cplatform, curl
-			return cid, cplatform, true
+		if !corpus.IsPlatform(platform) {
+			return Target{}, http.StatusBadRequest, nil, fmt.Errorf("该平台只保留对标历史，不接收新采集。")
 		}
-		found := false
+		var id string
+		query := `SELECT id, COALESCE(profile_url,'') FROM tracked_creators WHERE ` + store.CreatorCanCollect + ` AND platform=?`
 		if payload.TargetID != "" {
-			_, _, found = find(` WHERE id = ?`, payload.TargetID)
-		}
-		if !found && payload.ProfileURL != "" {
+			var profile string
+			_ = s.Store.DB.QueryRow(query+` AND id=?`, platform, payload.TargetID).Scan(&id, &profile)
+		} else if payload.ProfileURL != "" {
 			wanted := strings.TrimSuffix(payload.ProfileURL, "/")
-			rws, err := s.Store.DB.Query(`SELECT id, platform, COALESCE(profile_url,'') FROM tracked_creators`)
+			rows, err := s.Store.DB.Query(query, platform)
 			if err == nil {
-				defer rws.Close()
-				for rws.Next() {
-					var cid, cplatform, curl string
-					if rws.Scan(&cid, &cplatform, &curl) == nil && strings.TrimSuffix(curl, "/") == wanted {
-						id, creatorPlatform, profileURL = cid, cplatform, curl
-						found = true
+				defer rows.Close()
+				for rows.Next() {
+					var candidate, profile string
+					if rows.Scan(&candidate, &profile) == nil && strings.TrimSuffix(profile, "/") == wanted {
+						id = candidate
 						break
 					}
 				}
 			}
 		}
-		if !found {
-			return Target{}, 409, nil, fmt.Errorf("未找到对应的对标账号。请先在 MediaDesk 添加该博主，或在扩展中填写其账号 ID。")
+		if id == "" {
+			return Target{}, http.StatusConflict, nil, fmt.Errorf("未找到已选择且平台一致的对标账号。请先在 MediaDesk 核对账号，或在扩展中填写其账号 ID。")
 		}
-		_ = profileURL
-		return Target{Kind: "creator", ID: id, Platform: creatorPlatform, Mode: "benchmark"}, 0, nil, nil
+		return Target{Kind: "creator", ID: id, Platform: platform, Mode: "benchmark"}, 0, nil, nil
 	}
 	type channelBrief struct {
 		ID, HandleName string
@@ -741,18 +688,48 @@ func (s *Service) StartScheduler() {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		timer := time.NewTimer(20 * time.Second)
-		defer timer.Stop()
-		ticker := time.NewTicker(5 * time.Minute)
+		first := time.NewTimer(20 * time.Second)
+		defer first.Stop()
+		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
+		var lastRun time.Time
+		lastDailyKey := ""
+		run := func() {
+			lastRun = time.Now()
+			s.runDueCollections(ctx)
+		}
+		handle := func() {
+			mode, minutes, times := s.readCollectSchedule()
+			now := time.Now()
+			switch mode {
+			case "off":
+				return
+			case "daily":
+				loc := time.FixedZone("CST", 8*3600)
+				local := now.In(loc)
+				hm := local.Format("15:04")
+				key := local.Format("2006-01-02") + " " + hm
+				for _, t := range times {
+					if t == hm && lastDailyKey != key {
+						lastDailyKey = key
+						run()
+						return
+					}
+				}
+			default:
+				if lastRun.IsZero() || now.Sub(lastRun) >= time.Duration(minutes)*time.Minute {
+					run()
+				}
+			}
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-timer.C:
-				s.runDueCollections(ctx)
+			case <-first.C:
+				handle()
 			case <-ticker.C:
-				s.runDueCollections(ctx)
+				handle()
 			}
 		}
 	}()

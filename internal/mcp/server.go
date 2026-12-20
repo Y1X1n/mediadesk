@@ -20,13 +20,17 @@ import (
 	"time"
 
 	"mediadesk-go/internal/edit"
+	"mediadesk-go/internal/playbook"
 	"mediadesk-go/internal/store"
+	"mediadesk-go/internal/workflow"
 )
 
 type Manager struct {
-	Store   *store.Store
-	Secrets *store.Secrets
-	Edit    *edit.Manager
+	Editorial func(context.Context, string, json.RawMessage) (any, error)
+	Store     *store.Store
+	Secrets   *store.Secrets
+	Edit      *edit.Manager
+	Shortlist func(context.Context, string, string) (string, bool, error)
 
 	mu       sync.Mutex
 	server   *http.Server
@@ -67,8 +71,9 @@ func (m *Manager) Apply(enabled bool, port int) {
 	m.listener = listener
 	m.port = port
 	m.server = &http.Server{Handler: m.handler()}
+	server := m.server
 	go func() {
-		_ = m.server.Serve(listener)
+		_ = server.Serve(listener)
 	}()
 }
 
@@ -146,9 +151,9 @@ func (m *Manager) handler() http.Handler {
 		case "ping":
 			writeRPCResult(w, req.ID, map[string]any{})
 		case "tools/list":
-			writeRPCResult(w, req.ID, map[string]any{"tools": toolDefinitions()})
+			writeRPCResult(w, req.ID, map[string]any{"tools": m.toolDefinitions()})
 		case "tools/call":
-			m.handleToolCall(w, req)
+			m.handleToolCall(r.Context(), w, req)
 		default:
 			writeRPCError(w, req.ID, -32601, "method not found: "+req.Method)
 		}
@@ -178,23 +183,30 @@ func toolResult(text string, isError bool) map[string]any {
 	}
 }
 
-func toolDefinitions() []map[string]any {
-	schema := func(props map[string]any, required ...string) map[string]any {
-		return map[string]any{"type": "object", "properties": props, "required": required}
+func schema(props map[string]any, required ...string) map[string]any {
+	input := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		input["required"] = required
 	}
+	return input
+}
+
+func (m *Manager) toolDefinitions() []map[string]any {
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "number"}
 	boolean := map[string]any{"type": "boolean"}
 	obj := map[string]any{"type": "object", "additionalProperties": true}
 	arr := map[string]any{"type": "array", "items": map[string]any{}}
-	return []map[string]any{
+	base := []map[string]any{
 		{"name": "list_references", "description": "列出参考素材条目（可按关键词过滤）", "inputSchema": schema(map[string]any{"keyword": str, "source": str, "limit": num})},
 		{"name": "resolve_link", "description": "解析分享链接为结构化内容（里程碑 5 接入解析服务）", "inputSchema": schema(map[string]any{"url": str}, "url")},
 		{"name": "list_topics", "description": "列出选题集及其条目数", "inputSchema": schema(map[string]any{})},
 		{"name": "get_breakdown", "description": "读取一条参考素材的拆解结果", "inputSchema": schema(map[string]any{"referenceId": str}, "referenceId")},
+		{"name": "get_workflow_sop", "description": "按 flowId 查看 A 至 E 的步骤和输出要求。空参数保留旧流程", "inputSchema": schema(map[string]any{"flowId": str})},
+		{"name": "get_sop_rules", "description": "读取全局内容 SOP 规则（结构/钩子/禁词/问候语/字数/反例/补充规则）；生成式 AI 每次调用都遵守它", "inputSchema": schema(map[string]any{})},
 		{"name": "list_projects", "description": "列出全部项目", "inputSchema": schema(map[string]any{})},
 		{"name": "read_script", "description": "读取项目主稿内容", "inputSchema": schema(map[string]any{"projectId": str}, "projectId")},
-		{"name": "save_draft_version", "description": "把给定内容保存为项目的一个新版本快照", "inputSchema": schema(map[string]any{"projectId": str, "content": str, "label": str}, "projectId", "content")},
+		{"name": "save_draft_version", "description": "把给定内容保存为项目的一个新版本快照", "inputSchema": schema(map[string]any{"projectId": str, "content": str, "label": str, "trackId": str, "runId": str, "stepId": str, "leaseId": str, "revision": num, "requestId": str, "executor": str}, "projectId", "content")},
 		{"name": "create_card_deck", "description": "为项目创建贴图卡片组（封面页）", "inputSchema": schema(map[string]any{"projectId": str, "themeId": str, "title": str}, "projectId")},
 		{"name": "get_edit_timeline", "description": "读取项目剪辑时间线（轨/片段/字幕/清理与渲染设置），返回 timeline、cutList 与 outputCues", "inputSchema": schema(map[string]any{"projectId": str}, "projectId")},
 		{"name": "update_edit_timeline", "description": "更新项目剪辑时间线。可传完整 timeline，或只传 cues/removed/silences/cleanOptions/subtitleStyle/render；默认重建 cut list，rebuild=false 时保留显式 clips", "inputSchema": schema(map[string]any{
@@ -212,6 +224,11 @@ func toolDefinitions() []map[string]any {
 			"preset": str, "burnSubtitles": boolean, "outputName": str,
 		}, "projectId")},
 	}
+	base = append(base, memoryToolDefinitions()...)
+	if m.Editorial != nil {
+		base = append(base, editorialTools()...)
+	}
+	return append(base, m.hotspotTools()...)
 }
 
 type toolCallParams struct {
@@ -219,14 +236,14 @@ type toolCallParams struct {
 	Arguments map[string]any `json:"arguments"`
 }
 
-func (m *Manager) handleToolCall(w http.ResponseWriter, req rpcRequest) {
+func (m *Manager) handleToolCall(ctx context.Context, w http.ResponseWriter, req rpcRequest) {
 	var params toolCallParams
 	_ = json.Unmarshal(req.Params, &params)
 	args := params.Arguments
 	if args == nil {
 		args = map[string]any{}
 	}
-	text, isError := m.callTool(params.Name, args)
+	text, isError := m.callTool(ctx, params.Name, args)
 	writeRPCResult(w, req.ID, toolResult(text, isError))
 }
 
@@ -237,8 +254,24 @@ func argStr(args map[string]any, key string) string {
 	return ""
 }
 
-func (m *Manager) callTool(name string, args map[string]any) (string, bool) {
+func (m *Manager) callTool(ctx context.Context, name string, args map[string]any) (string, bool) {
+	if m.Editorial != nil {
+		if op := editorialOperation(name, args); op != "" {
+			raw, _ := json.Marshal(args)
+			v, err := m.Editorial(ctx, op, raw)
+			if err != nil {
+				return err.Error(), true
+			}
+			b, err := json.Marshal(v)
+			if err != nil {
+				return err.Error(), true
+			}
+			return string(b), false
+		}
+	}
 	switch name {
+	case "get_hotspot_digest", "shortlist_hotspot":
+		return m.hotspotTool(ctx, name, args)
 	case "list_references":
 		limit := 50
 		if v, ok := args["limit"].(float64); ok && v > 0 {
@@ -288,6 +321,15 @@ func (m *Manager) callTool(name string, args map[string]any) (string, bool) {
 			}
 		}
 		return jsonText(items), false
+	case "get_workflow_sop":
+		return workflow.JSON(), false
+	case "get_sop_rules":
+		var r playbook.ProductRules
+		if ok, _ := m.Store.GetSetting("sop.rules", &r); !ok || r.Version == 0 {
+			r = playbook.DefaultProductRules()
+		}
+		raw, _ := json.Marshal(r)
+		return string(raw), false
 	case "get_breakdown":
 		var raw sql.NullString
 		err := m.Store.DB.QueryRow(`SELECT deconstruct_json FROM references_items WHERE id = ?`, argStr(args, "referenceId")).Scan(&raw)
@@ -340,6 +382,20 @@ func (m *Manager) callTool(name string, args map[string]any) (string, bool) {
 		return m.autoCleanTranscript(args)
 	case "render_timeline":
 		return m.renderTimeline(args)
+	case "list_creators":
+		return m.memoryListCreators(args)
+	case "search_works":
+		return m.memorySearchWorks(args)
+	case "get_work":
+		return m.memoryGetWork(args)
+	case "list_sources":
+		return m.memoryListSources()
+	case "create_job":
+		return m.memoryCreateJob(args)
+	case "get_job":
+		return m.memoryGetJob(args)
+	case "cancel_job":
+		return m.memoryCancelJob(args)
 	default:
 		return "未知工具: " + name, true
 	}
@@ -459,6 +515,10 @@ func jsonText(v any) string {
 
 func (m *Manager) saveDraftVersion(args map[string]any) (string, bool) {
 	projectID := argStr(args, "projectId")
+	var managed bool
+	if err := m.Store.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM editorial_projects WHERE project_id=?)", projectID).Scan(&managed); err != nil || managed {
+		return "请通过已领取的编导步骤提交候选稿", true
+	}
 	content := argStr(args, "content")
 	label := argStr(args, "label")
 	if label == "" {

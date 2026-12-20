@@ -92,3 +92,54 @@ func TestBridgeImportPersistsRows(t *testing.T) {
 	}
 	var _ = analytics.New
 }
+
+func TestBenchmarkBridgePreservesHistoricalWorksWithoutNewImports(t *testing.T) {
+	workspace := t.TempDir()
+	userData := t.TempDir()
+	st, err := store.Open(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	now := store.NowISO()
+	for _, c := range []struct{ id, platform, profile string }{
+		{"legacy", "bilibili", "https://space.bilibili.com/7"},
+		{"active", "douyin", "https://www.douyin.com/user/fixture"},
+	} {
+		if _, err := st.DB.Exec(`INSERT INTO tracked_creators (id,platform,name,profile_url,created_at,updated_at)
+			VALUES (?,?, '合成对标',?,?,?)`, c.id, c.platform, c.profile, now, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.DB.Exec(`INSERT INTO creator_works (id,creator_id,title,created_at,updated_at)
+		VALUES ('archive','legacy','原有历史',?,?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	h := NewService(st, store.NewSecrets(userData), userData).handleBridgeImport("fixture-token")
+	send := func(platform, id, profile string, want int) {
+		t.Helper()
+		payload, _ := json.Marshal(map[string]any{"platform": platform, "mode": "benchmark", "targetId": id, "profileUrl": profile,
+			"rows": []map[string]any{{"id": "01", "title": "合成新作品", "url": "https://www.douyin.com/video/01"}}})
+		req := httptest.NewRequest(http.MethodPost, "/api/collect/import", bytes.NewReader(payload))
+		req.Header.Set("authorization", "Bearer fixture-token")
+		out := httptest.NewRecorder()
+		h(out, req)
+		if out.Code != want {
+			t.Fatalf("platform=%s target=%s: got %d need %d: %s", platform, id, out.Code, want, out.Body.String())
+		}
+	}
+	send("bilibili", "legacy", "", http.StatusBadRequest)
+	send("bilibili", "", "https://space.bilibili.com/7", http.StatusBadRequest)
+	send("douyin", "legacy", "https://www.douyin.com/user/fixture", http.StatusConflict)
+	send("x", "active", "", http.StatusConflict)
+	send("douyin", "", "https://space.bilibili.com/7", http.StatusConflict)
+	var count int
+	var title string
+	if err := st.DB.QueryRow(`SELECT COUNT(*),min(title) FROM creator_works`).Scan(&count, &title); err != nil || count != 1 || title != "原有历史" {
+		t.Fatalf("rejected bridge requests changed storage: count=%d title=%s err=%v", count, title, err)
+	}
+	send("douyin", "", "https://www.douyin.com/user/fixture/", http.StatusOK)
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM creator_works WHERE creator_id='active'`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("selected account lost bridge writes: count=%d err=%v", count, err)
+	}
+}

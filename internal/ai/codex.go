@@ -91,7 +91,7 @@ func (s *Service) completeCodex(ctx context.Context, resolved ResolvedModel, req
 	httpReq.Header.Set("originator", "mediadesk-go")
 	applyProviderHeaders(httpReq, resolved.Provider.Headers)
 
-	resp, err := s.HTTPClient().Do(httpReq)
+	resp, err := s.sendCompletion(httpReq, req.declaredEndpoint)
 	if err != nil {
 		return Message{}, Usage{}, err
 	}

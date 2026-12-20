@@ -320,6 +320,26 @@ function readChannelsPage() {
   ];
   let followers = null;
   let loginHint = false;
+  const pickCover = (card) => {
+    const usable = (raw) => {
+      const value = String(raw || '').trim();
+      return value && !value.startsWith('data:') ? value : '';
+    };
+    for (const img of card.querySelectorAll('img')) {
+      const src = usable(img.currentSrc || img.src || img.getAttribute('data-src') || img.getAttribute('data-original'));
+      if (src) return src;
+    }
+    for (const video of card.querySelectorAll('video[poster]')) {
+      const poster = usable(video.getAttribute('poster'));
+      if (poster) return poster;
+    }
+    for (const el of card.querySelectorAll('[style*="background"]')) {
+      const m = (el.getAttribute('style') || '').match(/url\(["']?([^"')]+)["']?\)/);
+      const bg = m ? usable(m[1]) : '';
+      if (bg) return bg;
+    }
+    return null;
+  };
   const rows = [];
   const texts = [];
   for (const root of roots) {
@@ -362,6 +382,8 @@ function readChannelsPage() {
           if (parsed !== null) row[key] = parsed;
         }
       }
+      const cover = pickCover(card);
+      if (cover) row.extra = { coverUrl: cover };
       rows.push(row);
     }
   }
@@ -647,13 +669,28 @@ function benchmarkDouyinRaw() {
   };
   const seen = new Set();
   const works = [];
-  for (const anchor of all('a[href*="/video/"]')) {
+  const postRoots = all('[data-e2e="user-post-item"]').concat(all('[data-e2e="user-post-list"]'));
+  const anchorPool = [];
+  for (const root of postRoots) for (const anchor of root.querySelectorAll('a[href*="/video/"]')) anchorPool.push(anchor);
+  const badgeRe = /^(置顶|已置顶|共创|合集|短剧|广告|直播回放|昨天|前天|\d+(?:\.\d+)?\s*[万亿wW]?|\d+\s*(?:分钟|小时|天|周)前)$/;
+  const pickDouyinTitle = (a, card, anchorText, cardText) => {
+    const lines = (t) => (t || '').split('\n').map((s) => s.trim()).filter((s) => s && !badgeRe.test(s));
+    const pool = [];
+    const titleNode = a.querySelector('[class*="title"], [data-e2e*="title"]') || (card && card.querySelector('[class*="title"], [data-e2e*="title"]'));
+    if (titleNode) pool.push(...lines(txt(titleNode)));
+    const altImg = a.querySelector('img[alt]') || (card && card.querySelector('img[alt]'));
+    if (altImg && (altImg.getAttribute('alt') || '').trim()) pool.push(altImg.getAttribute('alt').trim());
+    pool.push(...lines(anchorText));
+    pool.push(...lines(cardText));
+    return pool.reduce((best, cur) => (cur.length > best.length ? cur : best), '');
+  };
+  for (const anchor of anchorPool) {
     const href = anchor.href;
     if (!href || seen.has(href)) continue;
     seen.add(href);
     const card = anchor.closest('[data-e2e="user-post-item"]') || anchor.closest('li') || anchor.parentElement;
     const cardText = txt(card);
-    const title = (txt(anchor).split('\n').map((line) => line.trim()).filter(Boolean)[0] || cardText.split('\n').map((line) => line.trim()).filter(Boolean)[0] || '');
+    const title = pickDouyinTitle(anchor, card, txt(anchor), cardText);
     if (!title) continue;
     const likeNode = card ? card.querySelector('[data-e2e*="like"], [class*="like"], [class*="digg"]') : null;
     const likesText = likeNode ? numberFromNode(likeNode) : numberFromNode(card || anchor);
@@ -772,4 +809,42 @@ function benchmarkBilibiliSpaceRaw() {
 }
 
 
-globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, detectHumanGate, readYoutubeWorks, readXWorks, benchmarkDouyinRaw, benchmarkXhsRaw, benchmarkBilibiliSpaceRaw};
+function readTikTokWorks() {
+  const txt = (el) => (el && el.innerText ? el.innerText : '').trim();
+  if (/login|sign\s*in/i.test(location.pathname)) {
+    return { error: '请先在专用窗口登录 TikTok Studio 后再同步作品。', items: [] };
+  }
+  const items = [];
+  const seen = new Set();
+  const rows = Array.from(document.querySelectorAll('tr, [role="row"], [data-e2e*="video-item"], [class*="video-row"]'));
+  for (const row of rows) {
+    const linkEl = row.querySelector('a[href*="/video/"], a[href*="/tiktokstudio/analytics/"]');
+    const href = linkEl ? linkEl.href : '';
+    const idMatch = href.match(/\/(?:video|analytics)\/(\d{8,})/);
+    const id = idMatch ? idMatch[1] : '';
+    const rowText = txt(row);
+    if (!id && !rowText) continue;
+    const key = id || href || rowText.slice(0, 60);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const lines = rowText.split('\n').map((s) => s.trim()).filter(Boolean);
+    const title = (linkEl && txt(linkEl)) || lines[0] || '';
+    if (!title) continue;
+    const nums = lines.filter((l) => /^[\d.,]+\s*[KkMmBb万亿]?$/.test(l));
+    const dateLine = lines.find((l) => /\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2}\s+\d{1,2},\s+\d{4}/.test(l)) || '';
+    items.push({
+      id,
+      title: title.slice(0, 140),
+      url: href,
+      publishedText: dateLine,
+      viewsText: nums[0] || '',
+      likesText: nums[1] || '',
+      commentsText: nums[2] || '',
+      sharesText: nums[3] || '',
+    });
+    if (items.length >= 100) break;
+  }
+  return { error: '', items };
+}
+
+globalThis.__mediadeskExtractors = {scrollWorkList, clickDouyinNext, readDouyinPage, clickXhsNext, xhsScroll, readXhsPage, bilibiliFetchPage, bilibiliNavUid, readChannelsPage, readBenchmarkPage, bilibiliFollowersFetch, douyinFollowersFetch, xhsFollowersFetch, channelsFollowersText, youtubeFollowersText, xFollowersText, detectHumanGate, readYoutubeWorks, readXWorks, readTikTokWorks, benchmarkDouyinRaw, benchmarkXhsRaw, benchmarkBilibiliSpaceRaw};

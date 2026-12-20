@@ -99,8 +99,11 @@ func TestCreatorYouTubeLocalFixture(t *testing.T) {
 	}
 	defer st.Close()
 	srv := &Server{Store: st, Version: "test"}
-	handler := srv.Handler()
-	id := mustData(t, call(t, handler, "creators.addManual", map[string]any{"name": "合成频道", "platform": "youtube", "uid": "fake-channel"}))["id"].(string)
+	id := "archived-youtube-fixture"
+	if _, err := st.DB.Exec(`INSERT INTO tracked_creators (id,platform,uid,name,created_at,updated_at)
+		VALUES (?,'youtube','fake-channel','合成频道',?,?)`, id, store.NowISO(), store.NowISO()); err != nil {
+		t.Fatal(err)
+	}
 	creator, err := srv.getCreator(id)
 	if err != nil {
 		t.Fatal(err)

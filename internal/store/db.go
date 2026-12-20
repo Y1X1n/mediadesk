@@ -20,20 +20,21 @@ func NowISO() string {
 
 type Store struct {
 	DB            *sql.DB
+	ReadDB        *sql.DB
 	WorkspaceRoot string
 	DBPath        string
 	SchemaVersion int
 }
 
-// Open opens (creating if needed) the workspace SQLite database and applies
-// any pending migrations. The file format is identical to the Node version.
+// Open opens (creating if needed) the workspace SQLite database with a
+// single-writer pool and a concurrent read-only pool in WAL mode.
 func Open(workspaceRoot string) (*Store, error) {
 	if err := os.MkdirAll(workspaceRoot, 0o755); err != nil {
 		return nil, err
 	}
 	dbPath := filepath.Join(workspaceRoot, "mediadesk.db")
-	dsn := "file:" + dbPath + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
-	db, err := sql.Open("sqlite", dsn)
+	writeDSN := "file:" + dbPath + "?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=cache_size(-64000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)"
+	db, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
 		return nil, err
 	}
@@ -47,10 +48,36 @@ func Open(workspaceRoot string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	readDSN := "file:" + dbPath + "?mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(5000)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)"
+	rdb, err := sql.Open("sqlite", readDSN)
+	if err == nil {
+		rdb.SetMaxOpenConns(8)
+		rdb.SetMaxIdleConns(4)
+		if rdb.Ping() == nil {
+			s.ReadDB = rdb
+		} else {
+			_ = rdb.Close()
+		}
+	}
+	if s.ReadDB == nil {
+		s.ReadDB = db
+	}
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.DB.Close() }
+func (s *Store) Reader() *sql.DB {
+	if s.ReadDB != nil {
+		return s.ReadDB
+	}
+	return s.DB
+}
+
+func (s *Store) Close() error {
+	if s.ReadDB != nil && s.ReadDB != s.DB {
+		_ = s.ReadDB.Close()
+	}
+	return s.DB.Close()
+}
 
 func (s *Store) currentVersion() (int, error) {
 	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   DiscoverColumnDto,
+  DiscoverCreatorWorkDto,
   MaterialFilterDto,
   ReferenceDto,
   ResolvedContentItemDto,
@@ -19,6 +20,8 @@ import { useApp } from '../state/AppContext';
 import { DouyinResult, isDouyinInput } from '../components/DouyinResult';
 import { PAGE_SIZE, errorMessage, unwrap, pctText } from '../lib/api';
 import { readMaterialWindow } from '../lib/materialWindow';
+import { DiscoverSignals } from '../features/discover/DiscoverSignals';
+import '../styles/dashboard-kit.css';
 
 type BrowseView = { filter: MaterialFilterDto; rows: ReferenceDto[]; request: number };
 type RowChange = { id: string; kind: 'star' | 'status'; response: Promise<ReferenceDto> };
@@ -32,7 +35,7 @@ function metricText(value: number | null): string {
 
 export function DiscoverMaterialsPage(): ReactNode {
   const toast = useToast();
-  const { navigateToBreakdown } = useApp();
+  const { navigateToBreakdown, openRadarReference, setPage } = useApp();
   const [columns, setColumns] = useState<DiscoverColumnDto[]>([]);
   const [column, setColumn] = useState('douyin');
   const [items, setItems] = useState<ReferenceDto[]>([]);
@@ -43,11 +46,13 @@ export function DiscoverMaterialsPage(): ReactNode {
   const [lowFansOnly, setLowFansOnly] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [materialsStatus, setMaterialsStatus] = useState('');
+  const [sourceView, setSourceView] = useState<'references' | 'creatorWorks'>('references');
+  const [cwWorks, setCwWorks] = useState<DiscoverCreatorWorkDto[]>([]);
+  const [cwKeyword, setCwKeyword] = useState('');
+  const [cwBusy, setCwBusy] = useState(false);
+  const [cwError, setCwError] = useState('');
 
   const [status, setListStatus] = useState<'active' | 'hidden' | 'junk'>('active');
-  const [showImport, setShowImport] = useState(false);
-  const [importDir, setImportDir] = useState('');
   const view = useRef<BrowseView | null>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const [changing, setChanging] = useState<string | null>(pendingChange?.id ?? null);
@@ -132,77 +137,6 @@ export function DiscoverMaterialsPage(): ReactNode {
       window.clearTimeout(timer);
     };
   }, [filter, load]);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const status = (await unwrap(window.mediadesk.materials.status())) as {
-          referencesByPlatform?: Record<string, number>;
-          trackedCreators?: number;
-          aihotNewsItems?: number;
-        };
-        const byPlatform = status.referencesByPlatform ?? {};
-        const parts = Object.entries(byPlatform).filter(([, n]) => n > 0);
-        const extra: string[] = [];
-        if (status.trackedCreators) extra.push(`追踪创作者 ${status.trackedCreators}`);
-        if (status.aihotNewsItems) extra.push(`AI 热点 ${status.aihotNewsItems}`);
-        if (parts.length > 0 || extra.length > 0) {
-          const totalRefs = parts.reduce((sum, [, n]) => sum + n, 0);
-          setMaterialsStatus(
-            `本地素材 ${totalRefs} 条${extra.length > 0 ? ` · ${extra.join(' · ')}` : ''}`,
-          );
-        }
-      } catch {
-        // 状态行仅作提示，失败不打扰。
-      }
-    })();
-  }, []);
-
-  const importLaowangba = async (): Promise<void> => {
-    if (!importDir.trim() || busy) return;
-    setBusy('lw-import');
-    try {
-      const result = await unwrap(
-        window.mediadesk.materials.importLaowangba({
-          dir: importDir.trim(),
-        }),
-      );
-      setShowImport(false);
-      const materials = (result.materials ?? {}) as Record<
-        string,
-        { inserted?: number; updated?: number }
-      >;
-      const part = (name: string): string => {
-        const stats = materials[name];
-        return stats ? `新增 ${stats.inserted ?? 0}、更新 ${stats.updated ?? 0}` : '';
-      };
-      toast.notify(
-        `明日之星导入完成：抖音 ${part('douyin')}；小红书 ${part('xiaohongshu')}。`,
-        'success',
-      );
-      await load();
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const sync = async (): Promise<void> => {
-    setBusy('sync');
-    try {
-      const result = await unwrap(window.mediadesk.discover.sync(column));
-      toast.notify(
-        `${result.note}：新增 ${result.inserted}，更新 ${result.updated}`,
-        result.fetched > 0 ? 'success' : 'info',
-      );
-      await load();
-    } catch (error) {
-      toast.notify(errorMessage(error), 'error');
-    } finally {
-      setBusy(null);
-    }
-  };
 
   const parseShare = async (): Promise<void> => {
     if (shareInput.trim().length === 0) {
@@ -314,6 +248,41 @@ export function DiscoverMaterialsPage(): ReactNode {
     return columns.find((entry) => entry.key === key)?.count ?? 0;
   };
 
+  const loadCreatorWorks = useCallback(async (kw: string): Promise<void> => {
+    setCwBusy(true);
+    setCwError('');
+    try {
+      const rows = await unwrap(
+        window.mediadesk.discover.creatorWorks({ keyword: kw || undefined, limit: 200 }),
+      );
+      setCwWorks(rows ?? []);
+    } catch (error) {
+      setCwError(errorMessage(error));
+    } finally {
+      setCwBusy(false);
+    }
+  }, []);
+
+  const openCreatorWork = async (id: string): Promise<void> => {
+    if (busy) return;
+    setBusy('open-work');
+    try {
+      const ref = await unwrap(
+        window.mediadesk.topics.useTodayPick({ kind: 'work', id, toPool: false }),
+      );
+      openRadarReference(ref.referenceId);
+    } catch (error) {
+      toast.notify(errorMessage(error), 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const switchSource = (next: 'references' | 'creatorWorks'): void => {
+    setSourceView(next);
+    if (next === 'creatorWorks') void loadCreatorWorks(cwKeyword.trim());
+  };
+
   const fileRef = useRef<HTMLInputElement>(null);
   const fileImport = useMaterialFiles('discover', busy !== null, load, fileRef);
   const fileExport = useMaterialExport(
@@ -326,34 +295,135 @@ export function DiscoverMaterialsPage(): ReactNode {
       style={{ display: 'flex', flexDirection: 'column', height: '100%' }}
     >
       <PageHeader
-        title="超爆选题"
-        subtitle="粘贴分享链接入库，按平台、互动率和收藏筛选素材。"
+        title="作品发现"
         actions={
           <>
             {fileImport.controls}
             {fileExport.controls}
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="discover-import-laowangba"
-              disabled={busy === 'lw-import'}
-              onClick={() => setShowImport(true)}
-            >
-              {busy === 'lw-import' ? '导入中…' : '导入明日之星数据'}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="discover-sync"
-              disabled={busy !== null}
-              onClick={() => void sync()}
-            >
-              {busy === 'sync' ? '拉取中…' : '拉取最新'}
+            <Button variant="primary" size="sm" onClick={() => setPage('creators')}>
+              选择采集账号
             </Button>
           </>
         }
       />
       <div className="page-canvas" style={{ padding: '4px 24px 24px', overflowY: 'auto' }}>
+        <div className="discover-source-tabs" role="tablist" aria-label="作品来源">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceView === 'references'}
+            className={'chip' + (sourceView === 'references' ? ' is-on' : '')}
+            onClick={() => switchSource('references')}
+          >
+            参考素材（链接/导入）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sourceView === 'creatorWorks'}
+            className={'chip' + (sourceView === 'creatorWorks' ? ' is-on' : '')}
+            onClick={() => switchSource('creatorWorks')}
+          >
+            对标达人作品{cwWorks.length > 0 ? `（${cwWorks.length}）` : ''}
+          </button>
+        </div>
+        {sourceView === 'creatorWorks' ? (
+          <div className="creator-works-view" data-testid="discover-creator-works">
+            <div className="radar-toolbar" style={{ paddingLeft: 0, paddingRight: 0 }}>
+              <input
+                className="input"
+                style={{ maxWidth: 260 }}
+                type="search"
+                aria-label="搜索对标作品标题或达人"
+                placeholder="搜索标题或达人…"
+                value={cwKeyword}
+                onChange={(event) => setCwKeyword(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && !cwBusy) {
+                    event.preventDefault();
+                    void loadCreatorWorks(cwKeyword.trim());
+                  }
+                }}
+              />
+              <Button size="sm" disabled={cwBusy} onClick={() => void loadCreatorWorks(cwKeyword.trim())}>
+                {cwBusy ? '加载中…' : '搜索'}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={cwBusy}
+                onClick={() => {
+                  setCwKeyword('');
+                  void loadCreatorWorks('');
+                }}
+              >
+                刷新列表
+              </Button>
+              <div className="spacer" />
+              <span className="text-xs muted">{cwBusy ? '读取中…' : `共 ${cwWorks.length} 条`}</span>
+            </div>
+            {cwError ? (
+              <div className="workflow-note is-warning" role="alert">
+                {cwError}
+              </div>
+            ) : cwBusy && cwWorks.length === 0 ? (
+              <div className="trend-empty">正在读取对标作品…</div>
+            ) : cwWorks.length === 0 ? (
+              <EmptyState
+                icon="users"
+                title="还没有抓取到对标达人作品"
+                description="去『达人库』添加对标博主，然后在右侧详情点「同步作品」（需本机 Chrome 已登录）或「导入作品 CSV」；抓到的作品会出现在这里。"
+                action={
+                  <Button variant="primary" size="sm" onClick={() => setPage('creators')}>
+                    去达人库抓取
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="material-list" data-testid="creator-works-list">
+                {cwWorks.map((work, index) => (
+                  <div key={work.id} className="material-row">
+                    <span className="material-rank tabular-nums">{String(index + 1).padStart(2, '0')}</span>
+                    {work.coverUrl ? (
+                      <img
+                        className="material-cover"
+                        src={work.coverUrl}
+                        alt=""
+                        loading="lazy"
+                        style={{ width: 88, height: 64, objectFit: 'cover', borderRadius: 6, flexShrink: 0 }}
+                      />
+                    ) : null}
+                    <div className="material-main">
+                      <div className="material-title">{work.title}</div>
+                      <div className="material-meta">
+                        <span className="badge is-accent">
+                          {CHANNEL_PLATFORM_LABELS[work.platform] ?? work.platform}
+                        </span>
+                        <span>{work.creatorName || '未关联达人'}</span>
+                        <span>播放 {metricText(work.views)}</span>
+                        <span>赞 {metricText(work.likes)}</span>
+                        <span>藏 {metricText(work.collects)}</span>
+                        {work.publishedAt ? <span>发布 {work.publishedAt.slice(0, 10)}</span> : null}
+                        {work.hasTranscript ? <span className="badge is-success">含逐字稿</span> : null}
+                      </div>
+                    </div>
+                    <div className="material-actions">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy === 'open-work'}
+                        onClick={() => void openCreatorWork(work.id)}
+                      >
+                        {busy === 'open-work' ? '打开中…' : '选题拆解'}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {fileImport.notice}
         <div className="share-box">
           <input
@@ -381,7 +451,7 @@ export function DiscoverMaterialsPage(): ReactNode {
         </div>
 
         {isDouyin && <p className="field-hint" role="status">
-          {busy === 'resolve' ? '正在定位作品并读取公开资料…' : '仅连接抖音官方公开地址，无需密钥，不调用代解析或 AI。'}
+          {busy === 'resolve' ? '正在解析抖音公开链接…' : '抖音公开链接直连，无需密钥。'}
         </p>}
         {savedDouyin && (
           <div className="workflow-note" data-testid="douyin-saved">
@@ -402,11 +472,21 @@ export function DiscoverMaterialsPage(): ReactNode {
             </button>
           </div>
         )}
-        {materialsStatus ? (
-          <p className="text-xs muted" style={{ margin: '0 0 8px' }} data-testid="discover-materials-status">
-            {materialsStatus}
-          </p>
-        ) : null}
+
+        {(items.length > 0 || columns.some((entry) => (entry.count ?? 0) > 0)) && (
+          <details className="discover-signals-fold" data-testid="discover-signals">
+            <summary>样本概览 · 本页排行与栏目分布</summary>
+            <DiscoverSignals
+              columns={columns}
+              items={items}
+              sort={sort}
+              loading={loading}
+              activeColumn={column}
+              onColumn={setColumn}
+            />
+          </details>
+        )}
+
         <div className="discover-tabs">
           {columns
             .map((entry) => (
@@ -519,6 +599,9 @@ export function DiscoverMaterialsPage(): ReactNode {
                     {item.lowFanScore !== null && item.lowFanScore >= 10 ? (
                       <span className="badge is-accent">低粉分 {Math.round(item.lowFanScore)}</span>
                     ) : null}
+                    {item.duplicateCount && item.duplicateCount > 1 ? (
+                      <span className="badge is-warning">疑似重复 ×{item.duplicateCount}</span>
+                    ) : null}
                     {item.engageRate !== null ? <span>互动 {pctText(item.engageRate)}</span> : null}
                     <span>入库 {formatDateTime(item.observedAt)}</span>
                   </div>
@@ -577,6 +660,8 @@ export function DiscoverMaterialsPage(): ReactNode {
             )}
           </div>
         )}
+          </>
+        )}
       </div>
 
       {viewingDouyin && (
@@ -599,18 +684,6 @@ export function DiscoverMaterialsPage(): ReactNode {
           </section>
         </Modal>
       )}
-      {showImport ? (
-        <Modal title="导入明日之星数据" onClose={() => setShowImport(false)} footer={<>
-          <Button variant="ghost" onClick={() => setShowImport(false)}>取消</Button>
-          <Button variant="primary" disabled={busy !== null || !importDir.trim()} onClick={() => void importLaowangba()}>
-            {busy === 'lw-import' ? '导入中…' : '开始导入'}
-          </Button>
-        </>}>
-          <label className="field-label" htmlFor="discover-data-path">本机 data 目录完整路径</label>
-          <input id="discover-data-path" className="input" value={importDir} onChange={(e) => setImportDir(e.target.value)} disabled={busy !== null} />
-          <p className="field-hint">只导入你选择的目录。已有素材可能会更新，确认路径后再继续。</p>
-        </Modal>
-      ) : null}
       {resolved === null ? null : (
         <Modal
           title={direct ? '核对抖音作品' : '解析结果确认与接续'}

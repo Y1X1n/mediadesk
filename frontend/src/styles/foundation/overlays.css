@@ -1,0 +1,193 @@
+/* ===== 弹层 ===== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: clamp(12px, 3vw, 36px);
+  background: transparent;
+  color: inherit;
+  border: 0;
+}
+.modal-backdrop[open] {
+  display: grid;
+  place-items: center;
+}
+.modal-backdrop::backdrop {
+  background: rgb(12 25 23 / 40%);
+  backdrop-filter: blur(4px);
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(560px, 100%);
+  min-width: 0;
+  max-height: min(900px, 100%);
+  background: var(--bg-surface);
+  border-radius: var(--md-radius-xl);
+  box-shadow: var(--shadow-popover);
+}
+.modal-header,
+.modal-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 22px;
+  flex: none;
+}
+.modal-header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--md-line);
+}
+.modal-header .icon-btn {
+  flex: none;
+}
+.modal-title {
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 20px 22px;
+  gap: 16px;
+}
+.modal-body > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+.modal-footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--md-line);
+  background: var(--md-surface-2);
+}
+.modal-footer .btn {
+  min-height: 36px;
+}
+@media (max-width: 600px) {
+  .modal-body,
+  .modal-footer,
+  .modal-header {
+    padding: 12px 14px;
+  }
+  .modal-header .modal-title {
+    font-size: 16px;
+  }
+  .modal-footer {
+    gap: 6px;
+  }
+  .modal-footer .btn {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .modal-body .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Toast ===== */
+.toast-stack {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 28px);
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+}
+
+body:has(.modal-backdrop[open]) #root > .toast-stack {
+  display: none;
+}
+.toast-stack {
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: none;
+  min-width: 220px;
+  max-width: min(420px, 100%);
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--text-primary);
+  color: var(--md-p-fff);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  box-shadow: var(--shadow-popover);
+}
+
+.toast.is-error {
+  background: var(--danger);
+}
+
+.toast.is-success {
+  background: var(--success);
+}
+
+/* ===== 滚动条 ===== */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ===== 工具类 ===== */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.secondary {
+  color: var(--text-secondary);
+}
+
+.text-xs {
+  font-size: var(--text-xs);
+}
+
+.text-sm {
+  font-size: var(--text-sm);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.spacer {
+  flex: 1;
+}

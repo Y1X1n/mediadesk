@@ -1,0 +1,499 @@
+{
+  "format": "mediadesk.director-rules.v1",
+  "id": "kawakami-catch-copy-zh-2018",
+  "revision": 2,
+  "scope": "outline_only",
+  "source": {
+    "title": "编导结构复核",
+    "author": "MediaDesk"
+  },
+  "guardrails": [
+    "规则卡是人工转译的方法建议，不是对真实项目事实的证据。",
+    "按当前任务选择少量适用规则；不强制所有规则同时通过，不给爆款预测分。",
+    "只交选题判断、证据关系、段落作用和待证项；不输出标题、金句、稿件或发布内容。",
+    "威胁、硬命令、夸大、套现成名句、无证据的排名与伪稀缺不进入首批规则。",
+    "故意误导、恐吓、强命令、未证实预测、制造虚假紧迫感不作为默认策略。"
+  ],
+  "rules": [
+    {
+      "id": "kawakami-2018.audience-moment",
+      "version": 1,
+      "phase": "selection",
+      "origin": [
+        {
+          "chapter": 1,
+          "techniques": [
+            1
+          ]
+        },
+        {
+          "chapter": 3,
+          "techniques": [
+            22,
+            24
+          ]
+        }
+      ],
+      "name": "找到会对号入座的人和情境",
+      "applies_when": "材料里有反复出现的困扰，或项目已经确认受众与使用情境。",
+      "required_evidence": [
+        "现成的受众设定，或至少一条相关原始评论、访谈、观察记录"
+      ],
+      "structure_action": "先聚合相同情境中的人和问题；把过宽主题缩成一个具体的观众困扰。不重复向用户索要已有受众设定。",
+      "skip_when": "只有年龄、职业等画像，不能说明为什么在这个时刻会关心；或缩小范围后与已有定位冲突。",
+      "on_missing": "先标候选人群及推断，保留其它有据分支；分歧会改变方向时才问一个问题。",
+      "review_check": "能指出谁、在哪个情境、遇到什么问题，并说出依据。"
+    },
+    {
+      "id": "kawakami-2018.audience-words",
+      "version": 1,
+      "phase": "selection",
+      "origin": [
+        {
+          "chapter": 3,
+          "techniques": [
+            22
+          ]
+        },
+        {
+          "chapter": 6,
+          "techniques": [
+            55
+          ]
+        }
+      ],
+      "name": "从观众原话找到真实问题",
+      "applies_when": "已有留言、对话或访谈能说明观众如何描述同类困扰。",
+      "required_evidence": [
+        "可定位的原始表达；观点和人群覆盖面要分开"
+      ],
+      "structure_action": "归并不同说法中同一个问题，保留代表性原话定位；把观众自己关心的事排在编导猜测之前。",
+      "skip_when": "只有创作者代说、平台热度或单条与主题无关的留言，不能据此认定整个受众都这样想。",
+      "on_missing": "保留为待验证假设，不捏造留言，不把猜测填进人设或事实库。",
+      "review_check": "能区分一条原话说了什么，以及我们对这句话的解释。"
+    },
+    {
+      "id": "kawakami-2018.question-payoff",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 1,
+          "techniques": [
+            3
+          ]
+        },
+        {
+          "chapter": 3,
+          "techniques": [
+            18,
+            20
+          ]
+        },
+        {
+          "chapter": 4,
+          "techniques": [
+            37,
+            43
+          ]
+        },
+        {
+          "chapter": 9,
+          "techniques": [
+            77
+          ]
+        }
+      ],
+      "name": "先有真实疑问，再安排兑现",
+      "applies_when": "观众已有一个真问题，或材料显示预期与实际之间有可解释的落差。",
+      "required_evidence": [
+        "一个可提出的疑问或真实对照",
+        "同一作品中能呈现的回答、解释过程或证据"
+      ],
+      "structure_action": "先标记触发疑问的节点，再排兑现该疑问的节点；对照条件不足时，只保留问题和检验方式。",
+      "skip_when": "正文没有答案、靠故意省略关键信息拖时长，或只把常识反过来说。",
+      "on_missing": "没有答案就把结构标为待证；不写钩子文句，不塞虚假反转。",
+      "review_check": "前面提出的问题在后面得到对应回答；对照并不冒充因果。"
+    },
+    {
+      "id": "kawakami-2018.observable-proof",
+      "version": 1,
+      "phase": "evidence",
+      "origin": [
+        {
+          "chapter": 1,
+          "techniques": [
+            2
+          ]
+        },
+        {
+          "chapter": 2,
+          "techniques": [
+            8,
+            9,
+            10
+          ]
+        },
+        {
+          "chapter": 5,
+          "techniques": [
+            51
+          ]
+        }
+      ],
+      "name": "把抽象评价换成看得见的证据",
+      "applies_when": "材料或结构里出现快、稳、轻松、有效等判断，值得用具体画面、动作或记录说明。",
+      "required_evidence": [
+        "项目自身可核对的镜头、测量记录、步骤或受众获得的实际结果",
+        "涉及数字或时长时的口径、条件与来源"
+      ],
+      "structure_action": "把抽象节点换成可观察的动作、过程或前后对照；把预计用时、观测用时、见效承诺分开。",
+      "skip_when": "数字无出处、条件不可比、只看到他人案例，或用修辞代替看不到的过程。",
+      "on_missing": "没有口径就标待核，必要时保留定性描述。不填假统计、不承诺固定时间见效。",
+      "review_check": "具体细节能回到材料，并且没有把个案写成保证。"
+    },
+    {
+      "id": "kawakami-2018.one-backbone",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 2,
+          "techniques": [
+            4
+          ]
+        },
+        {
+          "chapter": 7,
+          "techniques": [
+            62,
+            63
+          ]
+        }
+      ],
+      "name": "按同一观众问题聚合素材",
+      "applies_when": "一堆资料看似各讲各的，但至少有一组在回答同一个观众问题。",
+      "required_evidence": [
+        "素材之间可解释的共同问题、共同过程或对照关系"
+      ],
+      "structure_action": "先按观众要解决的问题聚合，再为主线排序；同作用节点能合并就合并，重要反例或限制保留为专门的节点。",
+      "skip_when": "只有同一个标签、同一平台或相邻发布时间，没有共同问题；也不强行凑固定段数。",
+      "on_missing": "先留材料簇，不把松散并列包装成规律，待补关联再重组。",
+      "review_check": "能解释每段为何留下，去掉哪段会让证据或理解断掉。"
+    },
+    {
+      "id": "kawakami-2018.real-person-change",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 7,
+          "techniques": [
+            64
+          ]
+        },
+        {
+          "chapter": 9,
+          "techniques": [
+            75,
+            76
+          ]
+        }
+      ],
+      "name": "有真实经历时才采用人物变化",
+      "applies_when": "现成素材能追到一个真实人物的想法、目标和阻力，且人物经历有助于回答选题。",
+      "required_evidence": [
+        "可回查的人物与处境",
+        "实际发生的行动、阻力或观察到的变化"
+      ],
+      "structure_action": "挑最能让观众理解问题的主角；按起点、目标、真实阻力和可观察变化排节点。没有结果就停在观察处。",
+      "skip_when": "商品参数、知识流程本身更清楚，或手里只有别人的故事和不确定结局。",
+      "on_missing": "换成解释或对照结构，或只保留已核实片段。不补人物动机、障碍、私事或成功结局。",
+      "review_check": "节点里的事件都能定位；不要求每条视频硬套同一故事模版。"
+    },
+    {
+      "id": "kawakami-2018.testimony-limit",
+      "version": 1,
+      "phase": "evidence",
+      "origin": [
+        {
+          "chapter": 7,
+          "techniques": [
+            68
+          ]
+        }
+      ],
+      "name": "把真实反馈放回具体条件",
+      "applies_when": "需要用一位使用者的体验解释过程，且已有项目允许使用的可定位反馈。",
+      "required_evidence": [
+        "反馈来源、实际经历及对使用范围的说明"
+      ],
+      "structure_action": "在需要印证的节点绑定真实反馈；保留局限、有条件的效果和重要反面意见。",
+      "skip_when": "匿名转述、只见广告赞美、对标评论或无意使用来源不明的背书。",
+      "on_missing": "不纳入本项目事实，只能记为选题信号或留出验证位置。",
+      "review_check": "反馈只能说明那位使用者在给定条件下的体验；没有外推普遍效果。"
+    },
+    {
+      "id": "kawakami-2018.small-next-step",
+      "version": 1,
+      "phase": "review",
+      "origin": [
+        {
+          "chapter": 2,
+          "techniques": [
+            10
+          ]
+        },
+        {
+          "chapter": 3,
+          "techniques": [
+            25
+          ]
+        }
+      ],
+      "name": "把观众的所得和第一步说清",
+      "applies_when": "这个题确实能给观众一个可做的动作，或有明确的理解收益。",
+      "required_evidence": [
+        "一个实际可做且先决条件明确的动作，或一项可说明的理解收益"
+      ],
+      "structure_action": "在结构末尾安排可尝试的一小步或一项明确收获，和开头问题相扣，不硬加购买或关注动作。",
+      "skip_when": "材料不支持轻松就能完成、受众目标不是行动，或关键限制还没核实。",
+      "on_missing": "只交代目前能理解什么；没有动作不硬加，不说人人都能得到某结果。",
+      "review_check": "第一步的成本和条件对受众说得通；没有把入门容易和达到效果混为一谈。"
+    },
+    {
+      "id": "kawakami-2018.visible-limit",
+      "version": 1,
+      "phase": "evidence",
+      "origin": [
+        {
+          "chapter": 2,
+          "techniques": [
+            9,
+            10
+          ]
+        },
+        {
+          "chapter": 3,
+          "techniques": [
+            26
+          ]
+        },
+        {
+          "chapter": 7,
+          "techniques": [
+            68
+          ]
+        }
+      ],
+      "name": "把真实限制放回相关段落",
+      "applies_when": "素材里有会改变适用性、成本、成功条件或结果范围的限制。",
+      "required_evidence": [
+        "本项目可以回查的反面情况或限制",
+        "它对哪一类观众、动作或结果有影响"
+      ],
+      "structure_action": "把限制和所支持的结论放在同一个节点；若限制直接决定能不能做，放在观众开始行动之前。",
+      "skip_when": "只有用来显得真诚的小缺点，或试图以一条不相关缺点掩盖更严重的不足。",
+      "on_missing": "缺范围就标「待证」，允许先做其它段落；不把不知道的限制写成没有。",
+      "review_check": "拿掉限制是否会让观众作出不同判断？如果会，它不应被藏到结尾。"
+    },
+    {
+      "id": "kawakami-2018.information-beats",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 2,
+          "techniques": [
+            7,
+            11
+          ]
+        },
+        {
+          "chapter": 4,
+          "techniques": [
+            33,
+            38,
+            39
+          ]
+        }
+      ],
+      "name": "一段只推进一件关键事",
+      "applies_when": "材料过密、并列例子过多，或某个概念反复出现却没有推进。",
+      "required_evidence": [
+        "输入中每段承担的主要功能",
+        "至少一个新的事实、角度、条件或选择"
+      ],
+      "structure_action": "按功能拆节点，把并列素材分别标出新增信息；同义或无新增信息的节点合并，不能为追求速度删掉证据。",
+      "skip_when": "单个完整演示拆开会破坏理解；或者多一段的功能是提供关键限制，不应只为字数删掉。",
+      "on_missing": "先标角色与待补内容，不预写台词、节拍和镜头秒数。",
+      "review_check": "复述每段功能时，没有两段只是把同一句判断换个说法。"
+    },
+    {
+      "id": "kawakami-2018.comparable-contrast",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 1,
+          "techniques": [
+            3
+          ]
+        },
+        {
+          "chapter": 4,
+          "techniques": [
+            37,
+            40,
+            43
+          ]
+        },
+        {
+          "chapter": 7,
+          "techniques": [
+            69
+          ]
+        }
+      ],
+      "name": "先确认可比条件，再排反差",
+      "applies_when": "素材包含两个状态、做法、预测与观察结果中的任意一组差异。",
+      "required_evidence": [
+        "比较对象的来源",
+        "共有比较维度",
+        "实测条件或不一致处"
+      ],
+      "structure_action": "在结构里先说明相同条件，给两侧相称的证据，再排解释或限制；证据只到差异时不下因果断言。",
+      "skip_when": "虚构常识、只选极端对手、前后口径变了，或两类本来能共存却被立成二选一。",
+      "on_missing": "将不一致条件列为待证，退回解释或观察型结构。",
+      "review_check": "保留了比较维度、条件与差异；任何转折都能回查到原始材料。"
+    },
+    {
+      "id": "kawakami-2018.analogy-boundary",
+      "version": 1,
+      "phase": "structure",
+      "origin": [
+        {
+          "chapter": 5,
+          "techniques": [
+            46,
+            47,
+            48,
+            49,
+            50,
+            51
+          ]
+        }
+      ],
+      "name": "类比只映射一个明确方面",
+      "applies_when": "专业概念太抽象，手里有受众熟悉的场景或可观察的细节能够撑起理解。",
+      "required_evidence": [
+        "要解释的概念",
+        "参照项的共同属性",
+        "类比不成立的边界"
+      ],
+      "structure_action": "为理解节点选择一个日常参照，标明映射和限制；另留项目证据节点，不能以类比替代事实。",
+      "skip_when": "参照更难懂、会把不相似属性也让观众当真，或感官描写没有来源。",
+      "on_missing": "退回直接解释与可核动作，不擅自补感官体验或效果。",
+      "review_check": "即使拿掉类比，结论仍能由自己的证据支持。"
+    },
+    {
+      "id": "kawakami-2018.reference-function",
+      "version": 1,
+      "phase": "evidence",
+      "origin": [
+        {
+          "chapter": 6,
+          "techniques": [
+            52,
+            53,
+            54,
+            55,
+            56
+          ]
+        },
+        {
+          "chapter": 8,
+          "techniques": [
+            74
+          ]
+        }
+      ],
+      "name": "记录别人一句话起的作用，不搬用它",
+      "applies_when": "对标中有让观众理解、愿意跟下去或记住的具体原句或片段。",
+      "required_evidence": [
+        "可追溯原句或区间",
+        "清楚的片段功能与采用条件"
+      ],
+      "structure_action": "把原句作为可回查的对标锚点，转成抽象的段落功能，再用本项目材料验证适不适合；不复制原句、角色或具体情节。",
+      "skip_when": "缺原文和语境、离开特定梗就看不懂、或想拿别人的证词和数字充当自己项目的事实。",
+      "on_missing": "只留为候选或待验证手法，不能把模仿当作一种证据。",
+      "review_check": "结构节点即使不看参考原话也成立，并能指向本项目独立素材。"
+    },
+    {
+      "id": "kawakami-2018.stable-concept",
+      "version": 1,
+      "phase": "review",
+      "origin": [
+        {
+          "chapter": 7,
+          "techniques": [
+            60,
+            62,
+            63,
+            66
+          ]
+        },
+        {
+          "chapter": 8,
+          "techniques": [
+            70,
+            73
+          ]
+        }
+      ],
+      "name": "同一个概念始终用同一范围",
+      "applies_when": "材料来自多个来源，有多个词在描述同一问题，或一个词在各段实际代表不同概念。",
+      "required_evidence": [
+        "该概念的范围",
+        "各段围绕它新增的解释、事实或条件"
+      ],
+      "structure_action": "先归一概念，再检查每段对同一主轴的作用；引入专业概念先安排可理解的定义，不为标新立异强造词。",
+      "skip_when": "两个概念看似同名却不能合并，或术语含义因平台、地区、方法不同而变化。",
+      "on_missing": "分条保留有实际差异的概念；缺定义时先标待解释，不替作者去定一个硬名。",
+      "review_check": "把各段连起来读时，同一概念没有中途改变对象、单位或含义。"
+    },
+    {
+      "id": "kawakami-2018.external-signal-scope",
+      "version": 1,
+      "phase": "evidence",
+      "origin": [
+        {
+          "chapter": 3,
+          "techniques": [
+            30,
+            31
+          ]
+        },
+        {
+          "chapter": 7,
+          "techniques": [
+            65,
+            67,
+            68
+          ]
+        }
+      ],
+      "name": "排名、时效与背书都要核口径",
+      "applies_when": "素材包含排行、时间窗口、限定条件、专家或第三方证词。",
+      "required_evidence": [
+        "可复查出处或原记录",
+        "范围、时间、对象、适用条件",
+        "若提及权威则有对口的专业依据"
+      ],
+      "structure_action": "分别记录是当时的排名、当前可用的条件、一般知识，还是某人一次使用体验。只把它接到能支撑的段落。",
+      "skip_when": "排名和对象不同、期限已过、来源不明、头衔并不对口，或用热度、人多人少证明爆款原因。",
+      "on_missing": "放在候选信号或待核区；不伪造稀缺、不替代自己手里的事实，不把条件说成普遍规则。",
+      "review_check": "即使删去名气或热度，结论的证据边界仍然清楚。"
+    }
+  ]
+}

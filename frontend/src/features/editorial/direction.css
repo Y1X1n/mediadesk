@@ -1,0 +1,142 @@
+.pine {
+  .core-shelf {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 20px;
+  }
+  .core-shelf button {
+    text-align: left;
+    padding: 17px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    line-height: 1.55;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 7px;
+  }
+  .core-shelf button:hover {
+    border-color: var(--accent);
+  }
+  .core-shelf button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--pale);
+    color: var(--accent);
+  }
+  .core-shelf span {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .core-shelf small {
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .linked-note {
+    border-top: 1px solid var(--line);
+    padding-block: 6px;
+    margin-top: 8px;
+  }
+  .linked-note > summary,
+  .path-tip > summary {
+    cursor: pointer;
+    padding: 5px 0;
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+  }
+  .direction,
+  .method-tip {
+    padding: 14px 18px;
+    margin: 12px 0;
+    background: var(--pale);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+    text-align: left;
+    font-size: 14px;
+    line-height: 1.72;
+    min-width: 0;
+  }
+  .direction dl {
+    margin: 5px 0;
+  }
+  .direction h4 {
+    font-size: 14px;
+    margin: 0;
+    color: var(--accent);
+  }
+  .direction dt {
+    color: var(--ink-2);
+    font-size: 13px;
+    margin-top: 8px;
+  }
+  .direction dd {
+    margin: 1px 0 0;
+    white-space: pre-wrap;
+    font-size: 15px;
+  }
+  .field-gap dt {
+    color: var(--amber, #935121);
+  }
+  .direction .path-tip {
+    margin-top: 10px;
+    border-top: 1px solid var(--edge);
+    padding-top: 5px;
+  }
+  .direction-fields {
+    padding-top: 12px;
+  }
+  .direction-fields textarea {
+    font-size: 14px;
+    padding: 8px 10px;
+  }
+  .method-tip p,
+  .direction .path-tip p,
+  .part-notes p,
+  .guidance p {
+    font-size: 14px;
+    line-height: 1.75;
+    margin: 6px 0;
+  }
+  .part-notes b,
+  .method-tip b {
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .part-notes:empty {
+    display: none;
+  }
+  .research-notes {
+    margin: 10px 0 20px;
+  }
+  .research-notes .source {
+    width: 100%;
+  }
+  .guidance > select {
+    margin-top: 10px;
+  }
+}
+@media (max-width: 1080px) {
+  .pine .core-shelf {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 740px) {
+  .pine .core-shelf {
+    gap: 7px;
+  }
+  .pine .core-shelf button {
+    padding: 10px 12px;
+  }
+  .pine .core-shelf span {
+    font-size: 14px;
+  }
+  .pine .core-shelf small {
+    font-size: 12px;
+  }
+  .pine .direction {
+    padding: 12px 14px;
+  }
+}

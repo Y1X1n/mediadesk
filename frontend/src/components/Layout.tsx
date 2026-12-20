@@ -1,276 +1,146 @@
-import type { ReactNode } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrandMark, Icon } from './Icons';
-import { PageFinder } from './PageFinder';
-import { useApp } from '../state/AppContext';
-import { NAV_GROUPS, SYSTEM_NAV, pageMeta, type NavEntry } from '../navigation';
+import { ResearchBar } from '../features/editorial/ResearchBar';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useApp, type PageKey } from '../state/AppContext';
+import { pages, useDesk, type Page } from '../features/editorial/shared';
+import { pageMeta, NAV_PAGES } from '../navigation';
+import { CitationBasketDock } from '../features/scripts/CitationBasket';
+import { PageFinder, type FinderKey } from './PageFinder';
+import { Glyph } from '../features/editorial/Symbol';
+import './workspace.css';
+import './operations.css';
+import './surfaces.css';
+import '../features/collection/collection.css';
 
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const media = window.matchMedia(query);
-    const update = (): void => setMatches(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [query]);
-  return matches;
+const groups: Partial<Record<PageKey, Page>> = {
+  creators: 'intel', discover: 'intel', news: 'intel', research: 'intel', radar: 'intel',
+  home: 'intel', breakdown: 'intel', sourcing: 'intel', tasks: 'flows', assets: 'works',
+  accounts: 'options', settings: 'options', system: 'options', sources: 'options',
+  topics: 'topics', inbox: 'topics', workspace: 'editor', studio: 'editor', shortcopy: 'editor',
+};
+
+export function activeSection(tool: PageKey, page: Page) {
+  if (tool === 'desk') return page;
+  if (tool === 'selfmedia' || tool === 'works' || tool === 'accounts') return 'selfmedia';
+  if (tool === 'home' || tool === 'creators') return tool;
+  if (tool === 'sources' || tool === 'tasks') return 'sources';
+  return groups[tool] ?? page;
 }
 
-export function Layout({ children }: { children: ReactNode }): ReactNode {
-  const { page, setPage, accounts, activeAccountId, setActiveAccountId, catalog } = useApp();
-  const mobile = useMedia('(max-width: 740px)');
-  const compact = useMedia('(max-width: 1050px)');
-  const [pinned, setPinned] = useState<boolean | null>(null);
-  const [menu, setMenu] = useState(false);
-  const [finder, setFinder] = useState(false);
-  const navToggle = useRef<HTMLButtonElement>(null);
-  const closeMenu = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  const returnFocus = useRef<(() => void) | null>(null);
-  const menuOpen = mobile && menu;
-  const collapsed = !mobile && !(pinned ?? !compact);
-  const meta = pageMeta(page);
-  const section = (
-    { studio: 'workspace', works: 'selfmedia', breakdown: 'radar', wechat: 'publish' } as Record<
-      string,
-      string
-    >
-  )[page];
-  useEffect(() => {
-    const current = document.querySelector<HTMLElement>('.sidebar-nav [aria-current]');
-    current?.scrollIntoView({ block: 'nearest' });
-  }, [page, menuOpen]);
-  const selected = catalog?.defaults?.chat;
-  const configured =
-    catalog?.providers.some(
-      (provider) =>
-        !provider.hidden &&
-        provider.configured &&
-        (selected
-          ? provider.id === selected.provider
-          : provider.authType === 'api_key' || provider.authType === 'oauth'),
-    ) ?? false;
-  const modelStatus = configured ? '模型已配置' : selected ? '检查模型设置' : '选择模型';
+export function deskLink() {
+  const [view, query] = location.hash.slice(1).split('?');
+  if (!Object.hasOwn(pages, view)) return;
+  const params = new URLSearchParams(query);
+  const tool = NAV_PAGES.find(p => p.key === params.get('tool'))?.key ?? 'desk';
+  return { view: view as Page, track: params.get('track') || '', tool };
+}
 
-  useEffect(() => {
-    if (!mobile) setMenu(false);
-  }, [mobile]);
+function route(view: Page, track: string, tool: PageKey) {
+  const query = new URLSearchParams();
+  if (track) query.set('track', track);
+  if (tool !== 'desk') query.set('tool',tool);
+  return '#' + view + (query.size ? '?' + query : '');
+}
 
+export function useWorkspaceRoute(page: Page, track: string, ready: boolean) {
+  const { page: tool } = useApp();
+  const prev = useRef(tool);
   useLayoutEffect(() => {
-    if (menuOpen) closeMenu.current?.focus();
-    else if (wasOpen.current) navToggle.current?.focus();
-    wasOpen.current = menuOpen;
-  }, [menuOpen]);
+    if (!ready) return;
+    const from = prev.current;
+    prev.current = tool;
+    if (tool === 'desk' && from === 'desk') return;
+    const url = route(page, track, tool);
+    if (location.hash === url) return;
+    if (from === 'desk' && tool !== 'desk') {
+      history.replaceState(history.state, '', route(page,track,'desk'));
+      history.pushState(null,'',url);
+    } else {
+      history.replaceState(history.state,'',url);
+    }
+  }, [page, track, tool, ready]);
+}
 
-  const openFinder = useCallback(() => {
-    // Capture before showing the native dialog: refocusing a text control alone
-    // can move the caret to the beginning, even when its value is unchanged.
-    const source = menuOpen ? navToggle.current : document.activeElement;
-    const field = source instanceof HTMLTextAreaElement || source instanceof HTMLInputElement
-      ? source : null;
-    const start = field?.selectionStart;
-    const end = field?.selectionEnd;
-    const direction = field?.selectionDirection;
-    const scroll = field && [field.scrollLeft, field.scrollTop];
-    returnFocus.current = () => {
-      if (!(source instanceof HTMLElement) || source === document.body || !source.isConnected ||
-          source.closest('[inert]')) {
-        navToggle.current?.focus({ preventScroll: true });
-        return;
-      }
-      source.focus({ preventScroll: true });
-      if (field && start != null && end != null && scroll) {
-        field.setSelectionRange(start, end, direction ?? undefined);
-        field.scrollTo(scroll[0], scroll[1]);
-      }
-    };
-    setMenu(false);
-    setFinder(true);
-  }, [menuOpen]);
-
-  const closeFinder = (destination?: NavEntry['key']): void => {
-    const restore = returnFocus.current;
-    returnFocus.current = null;
-    const moving = destination !== undefined && destination !== page;
-    setFinder(false);
-    if (moving) setPage(destination);
+export function WorkspaceFinder({ open, close }: { open: boolean; close: () => void }) {
+  const { setPage } = useApp();
+  const { go } = useDesk();
+  const choose = (key?: FinderKey) => {
+    close();
+    if (!key) return;
+    if (key === 'desk') go('today');
+    else if (key.startsWith('desk-')) go(key.slice(5) as Page);
+    else setPage(key as PageKey);
     requestAnimationFrame(() => {
-      if (document.querySelector('dialog[open], .prompter-overlay')) return;
-      if (!moving) restore?.();
-      // The destination may already have restored a more specific focus target.
-      else if (!document.querySelector('#workspace-main .main-body :focus'))
-        document.getElementById('workspace-main')?.focus({ preventScroll: true });
+      if (!document.querySelector('dialog[open], #workspace-main :focus'))
+        document.getElementById('workspace-main')?.focus({preventScroll:true});
     });
   };
+  return open ? <PageFinder onClose={choose} /> : null;
+}
 
+export function useWorkspaceControls(menu: boolean, setMenu: (value: boolean) => void) {
+  const {page} = useApp();
+  const [finder, show] = useState(false);
+  const [dark, theme] = useState(() => {
+    try { return localStorage.getItem('mediadesk.theme') === 'amber-dark'; }
+    catch { return false; }
+  });
+  useLayoutEffect(() => {
+    const key = dark ? 'amber-dark' : 'amber-light';
+    document.documentElement.dataset.theme = document.body.dataset.theme = key;
+    try { localStorage.setItem('mediadesk.theme', key); } catch { /* optional */ }
+  }, [dark]);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (
-        event.isComposing || event.keyCode === 229 ||
-        event.defaultPrevented ||
-        document.querySelector('dialog[open], .prompter-overlay')
-      )
-        return;
-      if (menuOpen && event.key === 'Tab') {
-        const first = closeMenu.current;
-        const last = document.querySelector<HTMLButtonElement>('.sidebar-footer button:last-child');
-        if (first && last && (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        }
-      }
-      if (menuOpen && event.key === 'Escape') {
-        event.preventDefault();
-        setMenu(false);
-      }
+    setMenu(false);
+    document.querySelector<HTMLDetailsElement>('.settings-slot details')?.removeAttribute('open');
+  }, [page, setMenu]);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || document.querySelector('dialog[open], .prompter-overlay')) return;
+      if (menu && event.key === 'Escape') setMenu(false);
       if (event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        if (!event.repeat) openFinder();
+        if (!event.repeat) { setMenu(false); show(true); }
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen, openFinder]);
+    const screen = matchMedia('(max-width:740px)');
+    const reset = () => setMenu(false);
+    screen.addEventListener('change',reset);
+    window.addEventListener('keydown',shortcut);
+    return () => {
+      screen.removeEventListener('change',reset);
+      window.removeEventListener('keydown',shortcut);
+    };
+  }, [menu,setMenu]);
+  return { finder, show, dark, theme };
+}
 
-  const navItem = (entry: NavEntry): ReactNode => (
-    <button
-      key={entry.key}
-      type="button"
-      className="nav-item"
-      data-testid={'nav-' + entry.key}
-      aria-label={entry.label}
-      aria-current={page === entry.key ? 'page' : section === entry.key ? 'location' : undefined}
-      title={entry.key === 'media' ? 'ChatCut · 剪辑与素材' : entry.label}
-      onClick={() => {
-        setPage(entry.key);
-        setMenu(false);
-      }}
-    >
-      <Icon name={entry.icon} size={18} />
-      {!collapsed && <span className="nav-label">{entry.label}</span>}
-      {!collapsed && entry.key === 'media' && <span className="nav-feature">ChatCut</span>}
+export function ToolTitle() {
+  const {page:tool} = useApp();
+  const {page, go} = useDesk();
+  if (tool === 'desk') return <><span>工作区</span><Glyph name="right" size={13}/><b>{pages[page]}</b></>;
+  return <>
+    <button className="tool-back" aria-label={'返回' + pages[page]} onClick={() => go(page)}>
+      <Glyph name="left" size={15}/>{pages[page]}
     </button>
-  );
+    <Glyph name="right" size={13}/><b>{pageMeta(tool).label}</b>
+  </>;
+}
 
-  const navLabel = mobile ? '打开导航' : collapsed ? '展开侧栏' : '收起侧栏';
-  return (
-    <div className="app-shell">
-      <button
-        className="skip-to-page"
-        type="button"
-        onClick={() => document.getElementById('workspace-main')?.focus()}
-        inert={menuOpen}
-      >
-        跳至主要内容
-      </button>
-      {menuOpen && (
-        <div className="shell-scrim" aria-hidden="true" onClick={() => setMenu(false)} />
-      )}
-      <aside
-        id="workspace-navigation"
-        className={`sidebar${collapsed ? ' is-collapsed' : ''}${menuOpen ? ' is-open' : ''}`}
-        data-testid="shell-sidebar"
-        inert={mobile && !menuOpen}
-        role={menuOpen ? 'dialog' : undefined}
-        aria-modal={menuOpen || undefined}
-        aria-label="工作台导航"
-      >
-        <div className="brand">
-          <BrandMark />
-          {!collapsed && <span className="brand-name">MediaDesk</span>}
-          {mobile && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="关闭导航"
-              ref={closeMenu}
-              onClick={() => setMenu(false)}
-            >
-              <Icon name="x" size={19} />
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="page-finder-trigger"
-          title="跳转页面 (Ctrl+K)"
-          aria-label="跳转页面"
-          aria-keyshortcuts="Control+k Meta+k"
-          aria-haspopup="dialog"
-          onClick={openFinder}
-        >
-          <Icon name="search" size={17} />
-          {!collapsed && (
-            <>
-              <span>跳转页面</span>
-              <kbd>Ctrl K</kbd>
-            </>
-          )}
-        </button>
-        <nav className="sidebar-nav" aria-label="工作空间">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.key} className="nav-group" role="group" aria-label={group.label}>
-              {!collapsed && <div className="nav-group-title">{group.label}</div>}
-              {group.entries.map(navItem)}
-            </div>
-          ))}
-          <div className="sidebar-footer" role="group" aria-label="账号与设置">
-            {SYSTEM_NAV.entries.map(navItem)}
-          </div>
-        </nav>
-      </aside>
-      <main className="main-column" id="workspace-main" tabIndex={-1} inert={menuOpen}>
-        <header className="md-topbar">
-          <button
-            type="button"
-            className="icon-btn"
-            title={navLabel}
-            aria-label={navLabel}
-            aria-controls="workspace-navigation"
-            aria-expanded={mobile ? menuOpen : !collapsed}
-            ref={navToggle}
-            data-testid="sidebar-toggle"
-            onClick={() => (mobile ? setMenu(true) : setPinned(collapsed))}
-          >
-            <Icon name={mobile ? 'menu' : 'panel-left'} size={19} />
-          </button>
-          <div className="md-breadcrumb" data-testid="shell-breadcrumb">
-            <span>{meta.group}</span>
-            <Icon name="chevron-right" size={13} />
-            <span className="crumb-now">{meta.label}</span>
-          </div>
-          <div className="md-topbar-right">
-            <select
-              className="account-switcher"
-              data-testid="account-switcher"
-              value={activeAccountId}
-              onChange={(event) => setActiveAccountId(event.target.value)}
-              aria-label="账号快速切换"
-            >
-              <option value="all">全部账号</option>
-              {accounts.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="model-capsule"
-              data-testid="model-status"
-              aria-label={modelStatus + '，打开设置'}
-              title={modelStatus + '，点击打开设置'}
-              onClick={() => setPage('settings')}
-            >
-              <span className={`status-dot ${configured ? 'is-on' : 'is-off'}`} />
-              <span>{modelStatus}</span>
-            </button>
-          </div>
-        </header>
-        <div className="main-body">{children}</div>
-      </main>
-      {finder && <PageFinder onClose={closeFinder} />}
-    </div>
-  );
+export function ToolContent({children}: {children: ReactNode}) {
+  const { page, accounts, activeAccountId, setActiveAccountId } = useApp();
+  const hasAccount = ['home','workspace','studio','shortcopy','playbook','assets','publish','cards','wechat','accounts'].includes(page);
+  const basket = ['scripts','assets','sourcing','playbook','workspace','studio','shortcopy'].includes(page);
+  return <section className="workspace-tool" data-tool={page} aria-label={pageMeta(page).label}>
+    {(hasAccount && accounts.length > 0 || basket) && <div className="tool-filters">
+      {basket && <CitationBasketDock />}
+      {hasAccount && accounts.length > 0 && <select className="account-switcher" data-testid="account-switcher"
+        value={activeAccountId} aria-label="账号快速切换" onChange={e => setActiveAccountId(e.target.value)}>
+        <option value="all">全部账号</option>
+        {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+      </select>}
+    </div>}
+    {['home','sources','tasks','selfmedia','creators','works','news','discover','research'].includes(page) &&
+      <ResearchBar active={page} />}
+    <div className="main-body">{children}</div>
+  </section>;
 }

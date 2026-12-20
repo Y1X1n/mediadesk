@@ -6,9 +6,10 @@ declare global {
   }
 }
 
-async function callApi(method: string, args: unknown[]): Promise<unknown> {
+async function callApi(method: string, args: unknown[], signal?: AbortSignal): Promise<unknown> {
   const resp = await fetch('/api/call', {
     method: 'POST',
+    signal,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method, args }),
   });
@@ -45,7 +46,10 @@ async function connectEventSocket(): Promise<void> {
     }
   };
   ws.onclose = () => {
-    if (eventSocket === ws) eventSocket = null;
+    if (eventSocket === ws) {
+      eventSocket = null;
+      if (subscribers.size) window.setTimeout(() => { if (subscribers.size) ensureEventSocket(); }, 2500);
+    }
   };
 }
 
@@ -64,9 +68,13 @@ function subscribe(kind: string, callback: (event: never) => void): () => void {
 }
 
 function eventKindFor(path: string): string | null {
+  if (path === 'workflow.onChange') return 'workflow';
+  if (path === 'director.onBoardChanged') return 'director';
   if (path === 'writing.onVariantEvent') return 'writing';
   if (path === 'portal.onSessionChanged') return 'portal';
   if (path === 'settings.onProviderOAuthEvent') return 'oauth';
+  if (path === 'agent.onRun') return 'agent-run';
+  if (path === 'watcher.onDropzoneEvent') return 'dropzone-event';
   return null;
 }
 
@@ -88,7 +96,10 @@ function makeNode(path: string): unknown {
         }
         return () => undefined;
       }
-      return callApi(path, args);
+      const signal = args.at(-1);
+      return signal instanceof AbortSignal
+        ? callApi(path, args.slice(0, -1), signal)
+        : callApi(path, args);
     },
   });
 }

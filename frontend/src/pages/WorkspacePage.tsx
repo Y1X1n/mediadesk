@@ -3,6 +3,9 @@ import { useLayoutEffect, useState } from 'react';
 import type { ProjectDto, ProjectStage } from '../shared/types';
 import { STAGE_LABELS, formatDateTime } from '../shared/types';
 import { useApp } from '../state/AppContext';
+import { DirectorDesk } from '../components/director/DirectorDesk';
+import { CurrentProject } from '../features/workspace/CurrentProject';
+import type { DirectorTarget } from '../shared/composition';
 import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -22,6 +25,7 @@ const BOARD_STAGES: ReadonlyArray<{ stage: ProjectStage; label: string }> = [
 export function WorkspacePage(): ReactNode {
   const {
     visibleProjects,
+    handoff, setHandoff,
     projects: allProjects,
     workspaceView,
     updateWorkspaceView,
@@ -44,6 +48,14 @@ export function WorkspacePage(): ReactNode {
   } = useApp();
   const toast = useToast();
   const { query, order, view, moving, movedId } = workspaceView;
+  const [directorTab, setDirectorTab] = useState<DirectorTarget | null>(null);
+  useLayoutEffect(() => {
+    if (handoff && handoff.projectId === activeProjectId &&
+        (handoff.route === 'materials' || handoff.route === 'structure' || handoff.route === 'goal')) {
+      setDirectorTab(handoff.route);
+      setHandoff(null);
+    }
+  }, [handoff, activeProjectId, setHandoff]);
   const [locateId, setLocateId] = useState<string | null>(activeProjectId);
   const [retrying, setRetrying] = useState(false);
   const [overStage, setOverStage] = useState<ProjectStage | null>(null);
@@ -121,7 +133,7 @@ export function WorkspacePage(): ReactNode {
     }
   };
 
-  const createProject = async (openAfter = false): Promise<void> => {
+  const createProject = async (openAfter?: 'studio' | 'director'): Promise<void> => {
     if (creating) return;
     if (title.trim().length === 0) {
       toast.notify('请填写项目标题。', 'error');
@@ -146,7 +158,8 @@ export function WorkspacePage(): ReactNode {
         setActiveAccountId(project.accountId ?? 'all');
       setActiveProjectId(project.id);
       setShowCreate(false);
-      if (openAfter) openStudio(project.id);
+      if (openAfter === 'studio') openStudio(project.id);
+      if (openAfter === 'director') setDirectorTab(project.goal.trim() ? 'materials' : 'goal');
       setTitle('');
       setGoal('');
       setAccountId('');
@@ -216,6 +229,18 @@ export function WorkspacePage(): ReactNode {
       <button
         type="button"
         className="icon-btn"
+        title="整理项目素材与编导结构"
+        aria-label={'编导：' + project.title}
+        onClick={() => {
+          setActiveProjectId(project.id);
+          setDirectorTab('materials');
+        }}
+      >
+        <Icon name="folder" size={15} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
         title="进入短视频创作台"
         aria-label={'写稿：' + project.title}
         onClick={() => openShortCopy(project.id)}
@@ -248,6 +273,8 @@ export function WorkspacePage(): ReactNode {
     </div>
   );
 
+  if (directorTab) return <div data-testid="page-workspace"><DirectorDesk initial={directorTab} onClose={() => setDirectorTab(null)} /></div>;
+  const current = items.find(p => p.id === activeProjectId) ?? items[0];
   return (
     <div
       className="workspace-page"
@@ -311,6 +338,12 @@ export function WorkspacePage(): ReactNode {
                 列表
               </button>
             </div>
+            <Button variant="secondary" data-testid="open-director" onClick={() => {
+              if (current) setActiveProjectId(current.id);
+              setDirectorTab('structure');
+            }}>
+              内容编导
+            </Button>
             <Button
               variant="primary"
               data-testid="new-project"
@@ -326,7 +359,10 @@ export function WorkspacePage(): ReactNode {
         }
       />
 
+
       <div className="page-canvas">
+        {!loading && current && <CurrentProject key={current.id} project={current}
+          paused={!!directorTab || showCreate} openDirector={setDirectorTab} />}
         {projectLoadError && !loading && (
           <div className="workspace-notice" role="alert">
             <span>
@@ -588,7 +624,7 @@ export function WorkspacePage(): ReactNode {
                 取消
               </Button>
               <Button
-                variant="primary"
+                variant="secondary"
                 disabled={creating || !title.trim()}
                 data-testid="create-project-submit"
                 onClick={() => {
@@ -601,9 +637,13 @@ export function WorkspacePage(): ReactNode {
                 variant="secondary"
                 size="sm"
                 disabled={creating || !title.trim()}
-                onClick={() => void createProject(true)}
+                onClick={() => void createProject('studio')}
               >
                 创建并写稿
+              </Button>
+              <Button variant="primary" disabled={creating || !title.trim()}
+                data-testid="create-with-director" onClick={() => void createProject('director')}>
+                创建并编导
               </Button>
             </>
           }
@@ -620,7 +660,7 @@ export function WorkspacePage(): ReactNode {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  void createProject(e.ctrlKey || e.metaKey);
+                  void createProject(e.ctrlKey || e.metaKey ? 'studio' : undefined);
                 }
               }}
               value={title}

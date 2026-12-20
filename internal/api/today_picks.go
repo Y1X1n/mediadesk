@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"sort"
 	"time"
+
+	"mediadesk-go/internal/corpus"
+	"mediadesk-go/internal/store"
 )
 
 type todayOutlierWork struct {
@@ -28,20 +31,22 @@ func (s *Server) handleTopicsTodayPicks(w http.ResponseWriter, args []json.RawMe
 	hotspots := []NewsItem{}
 	rows, err := s.Store.DB.Query(
 		`SELECT `+newsItemColumns+` FROM news_items
-		 WHERE first_seen_at IS NOT NULL AND first_seen_at >= ?
-		 ORDER BY appear_count DESC, last_seen_at DESC LIMIT 5`, cutoff)
+		 WHERE `+liveNewsItemFilter+` AND first_seen_at IS NOT NULL AND first_seen_at >= ?
+		 ORDER BY appear_count DESC, last_seen_at DESC`, cutoff)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", "热点候选读取失败。")
 		return
 	}
-	for rows.Next() {
+	for len(hotspots) < 5 && rows.Next() {
 		item, err := scanNewsItem(rows)
 		if err != nil {
 			rows.Close()
 			s.writeErr(w, "ERR_DB", "热点数据不完整。")
 			return
 		}
-		hotspots = append(hotspots, item)
+		if corpus.PlatformOf(item.URL) != "" {
+			hotspots = append(hotspots, item)
+		}
 	}
 	rows.Close()
 	if rows.Err() != nil {
@@ -50,9 +55,7 @@ func (s *Server) handleTopicsTodayPicks(w http.ResponseWriter, args []json.RawMe
 	}
 
 	// Low-fan high-view references (views/fans >= 20, views >= 10000).
-	lowFanRefs, err := s.queryReferencesWhere(
-		"status = 'active' AND views IS NOT NULL AND fans IS NOT NULL AND fans > 0 AND views >= 10000 AND (views * 1.0 / fans) >= 20",
-		nil, 5, 0, referenceSortOrder("lowfan"))
+	lowFanRefs, err := s.todayLowFanReferences()
 	if err != nil {
 		s.writeErr(w, "ERR_DB", "爆款选题读取失败。")
 		return
@@ -61,16 +64,16 @@ func (s *Server) handleTopicsTodayPicks(w http.ResponseWriter, args []json.RawMe
 	// Outlier works across tracked creators.
 	outliers := []todayOutlierWork{}
 	now := time.Now()
-	creatorRows, err := s.Store.DB.Query(`SELECT id, name FROM tracked_creators`)
+	creatorRows, err := s.Store.DB.Query(`SELECT id, name, platform FROM tracked_creators WHERE ` + store.CreatorCanCollect + ` AND platform IN (` + store.EditorialPlatformsSQL + `)`)
 	if err != nil {
 		s.writeErr(w, "ERR_DB", "博主列表读取失败。")
 		return
 	}
-	type creatorRef struct{ id, name string }
+	type creatorRef struct{ id, name, platform string }
 	creators := []creatorRef{}
 	for creatorRows.Next() {
 		var c creatorRef
-		if err := creatorRows.Scan(&c.id, &c.name); err != nil {
+		if err := creatorRows.Scan(&c.id, &c.name, &c.platform); err != nil {
 			creatorRows.Close()
 			s.writeErr(w, "ERR_DB", "博主数据不完整。")
 			return
@@ -83,7 +86,7 @@ func (s *Server) handleTopicsTodayPicks(w http.ResponseWriter, args []json.RawMe
 		return
 	}
 	for _, c := range creators {
-		works, err := s.creatorWorkOutliers(c.id, c.name, now)
+		works, err := s.creatorWorkOutliers(c.id, c.name, c.platform, now)
 		if err != nil {
 			s.writeErr(w, "ERR_DB", "博主作品读取失败。")
 			return
@@ -117,9 +120,10 @@ func (s *Server) handleTopicsTodayPicks(w http.ResponseWriter, args []json.RawMe
 	})
 }
 
-func (s *Server) creatorWorkOutliers(creatorID, creatorName string, now time.Time) ([]todayOutlierWork, error) {
+func (s *Server) creatorWorkOutliers(creatorID, creatorName, platform string, now time.Time) ([]todayOutlierWork, error) {
 	rows, err := s.Store.DB.Query(
-		`SELECT id, title, url, views, likes, published_at FROM creator_works WHERE creator_id = ?`, creatorID)
+		`SELECT id, title, url, views, likes, published_at FROM creator_works WHERE creator_id = ?
+         AND NOT EXISTS (SELECT 1 FROM settings WHERE key=? || creator_works.id)`, creatorID, workHiddenKey)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +145,9 @@ func (s *Server) creatorWorkOutliers(creatorID, creatorName string, now time.Tim
 			return nil, err
 		}
 		rw.url = scanNullableString(urlRaw)
+		if !todayWorkPlatform(platform, rw.url) {
+			continue
+		}
 		rw.views = scanNullableInt(viewsRaw)
 		rw.likes = scanNullableInt(likesRaw)
 		rw.published = scanNullableString(pubRaw)
@@ -174,4 +181,26 @@ func (s *Server) creatorWorkOutliers(creatorID, creatorName string, now time.Tim
 		})
 	}
 	return out, nil
+}
+
+func (s *Server) todayLowFanReferences() ([]Reference, error) {
+	rows, err := s.Store.DB.Query(`SELECT ` + referenceSelect + ` FROM references_items WHERE ` +
+		liveReferenceFilter + ` AND status='active' AND fans > 0 AND views >= 10000
+		AND (views * 1.0 / fans) >= 20 ORDER BY ` + referenceSortOrder("lowfan"))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []Reference{}
+	for len(result) < 5 && rows.Next() {
+		ref, err := scanReference(rows)
+		if err != nil {
+			return nil, err
+		}
+		if todayReferencePlatform(ref.Platform, ref.URL) {
+			computeReferenceMetrics(&ref)
+			result = append(result, ref)
+		}
+	}
+	return result, rows.Err()
 }

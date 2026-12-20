@@ -22,31 +22,48 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"mediadesk-go/internal/ai"
 	"mediadesk-go/internal/analytics"
 	"mediadesk-go/internal/collectors"
 	"mediadesk-go/internal/edit"
+	"mediadesk-go/internal/editorial"
+	"mediadesk-go/internal/jobs"
+	"mediadesk-go/internal/sources"
 	"mediadesk-go/internal/store"
+	"mediadesk-go/internal/watcher"
 )
 
 type Server struct {
+	deskOnce      sync.Once
+	desk          *editorial.Service
 	frameworkRuns frameworkSessions
 
-	Store       *store.Store
-	Secrets     *store.Secrets
-	UserDataDir string
-	Version     string
-	Collector   *collectors.Service
-	Analytics   *analytics.Service
-	MCPChange   func(enabled bool, port int)
-	MCPStatus   func() (bool, int)
-	AI          *ai.Service
-	Edit        *edit.Manager
-	hubMu       sync.Mutex
-	hubSubs     map[chan []byte]bool
-	editMu      sync.Mutex
-	scriptMu    sync.Mutex // Short disk commits only. Never held over a model request.
+	Store             *store.Store
+	Secrets           *store.Secrets
+	UserDataDir       string
+	Version           string
+	Collector         *collectors.Service
+	Analytics         *analytics.Service
+	Sources           *sources.Service
+	Jobs              *jobs.Service
+	MCPChange         func(enabled bool, port int)
+	MCPStatus         func() (bool, int)
+	AI                *ai.Service
+	Edit              *edit.Manager
+	hubMu             sync.Mutex
+	hubSubs           map[chan []byte]bool
+	editMu            sync.Mutex
+	directorMu        sync.Mutex
+	feedRuns          sync.Map
+	feedPool          feedPool
+	directorRuns      sync.Map
+	scriptMu          sync.Mutex // Short disk commits only. Never held over a model request.
+	scriptGenerations map[string]string
+	watcherMu         sync.Mutex
+	dropWatcher       *watcher.Watcher
+	douyinLoginFn     func(timeout time.Duration) (map[string]string, error)
 }
 
 // TimelineManager exposes the shared timeline/render service so the MCP
@@ -130,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/call", s.handleCall)
 	mux.HandleFunc("/media-covers/", s.handleMediaCovers)
 	mux.HandleFunc("/project-media/", s.handleProjectMedia)
+	mux.HandleFunc("/playbook-assets/", s.handlePlaybookAssetFile)
 	mux.HandleFunc("/api/events", s.handleEvents)
 	return mux
 }
@@ -149,7 +167,7 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, "ERR_INVALID_ARGUMENT", "请求 JSON 无效")
 		return
 	}
-	s.dispatch(w, req.Method, req.Args)
+	s.dispatch(r.Context(), w, req.Method, req.Args)
 }
 
 // ---------- argument helpers ----------
